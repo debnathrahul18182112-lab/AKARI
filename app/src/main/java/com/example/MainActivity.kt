@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -8,6 +9,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -18,16 +20,27 @@ import com.example.ui.AurisViewModel
 import com.example.ui.theme.AurisTheme
 
 class MainActivity : ComponentActivity() {
+    private val pendingSharedLink = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        captureIncomingIntent(intent)
 
         setContent {
             val vm: AurisViewModel = viewModel()
             val settings by vm.settings.collectAsStateWithLifecycle()
+            val incoming = pendingSharedLink.value
+
+            LaunchedEffect(incoming) {
+                if (!incoming.isNullOrBlank()) {
+                    pendingSharedLink.value = null
+                    vm.handleIncomingSharedText(incoming)
+                }
+            }
 
             LaunchedEffect(settings.fullScreen) {
                 val controller = WindowCompat.getInsetsController(window, window.decorView)
@@ -47,6 +60,24 @@ class MainActivity : ComponentActivity() {
             ) {
                 AurisShell(vm = vm)
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        captureIncomingIntent(intent)
+    }
+
+    private fun captureIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        val extracted = when (intent.action) {
+            Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
+            Intent.ACTION_VIEW -> intent.dataString
+            else -> null
+        }
+        if (!extracted.isNullOrBlank()) {
+            pendingSharedLink.value = extracted
         }
     }
 }

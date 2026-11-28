@@ -65,13 +65,24 @@ data class PlaylistSummary(
     val previewArtworks: List<String> = emptyList(),
 )
 
+enum class StreamManifest {
+    NONE,
+    HLS,
+    DASH,
+}
+
 @Immutable
 data class PlayableStream(
     val url: String,
     val mimeType: String? = null,
+    val codec: String? = null,
     val bitrateBps: Int = 0,
     val sampleRateHz: Int = 0,
+    val contentLength: Long? = null,
     val headers: Map<String, String> = emptyMap(),
     val expiresAtMs: Long = Long.MAX_VALUE,
     val isLocal: Boolean = false,
+    val manifest: StreamManifest = StreamManifest.NONE,
+    val cacheKey: String? = null,
 )
+

@@ -117,6 +117,29 @@ class LibraryRepository(private val dao: AurisDao) {
         return id
     }
 
+    suspend fun upsertPlaylistWithTracks(
+        playlistId: String,
+        title: String,
+        note: String,
+        tracks: List<Track>,
+    ): String {
+        dao.upsertPlaylist(PlaylistEntity(id = playlistId, title = title.trim(), note = note.trim()))
+        dao.clearPlaylistTracks(playlistId)
+        if (tracks.isNotEmpty()) {
+            dao.upsertTracks(tracks.map { TrackEntity.fromDomain(it) })
+            tracks.forEachIndexed { idx, track ->
+                dao.insertPlaylistTrack(
+                    PlaylistTrackEntity(
+                        playlistId = playlistId,
+                        trackId = track.id,
+                        position = idx,
+                    ),
+                )
+            }
+        }
+        return playlistId
+    }
+
     suspend fun renamePlaylist(playlistId: String, newTitle: String, newNote: String = "") {
         dao.upsertPlaylist(PlaylistEntity(id = playlistId, title = newTitle.trim(), note = newNote.trim()))
     }

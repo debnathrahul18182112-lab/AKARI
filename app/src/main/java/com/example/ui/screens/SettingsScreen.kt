@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.HorizontalDivider
@@ -82,6 +83,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onOpenEqualiser: () -> Unit,
     onOpenMusicFolders: () -> Unit,
+    onOpenSpotifyBridge: () -> Unit,
     onUpdateSettings: ((AurisSettings) -> AurisSettings) -> Unit,
     onClearHistory: () -> Unit,
     onClearSearches: () -> Unit,
@@ -242,6 +244,18 @@ fun SettingsScreen(
         // Library & Data Section
         item(key = "data_group") {
             SettingsCardGroup(title = "LIBRARY & PRIVACY") {
+                SettingsNavRow(
+                    title = "Spotify Link Bridge",
+                    subtitle = if (settings.spotifyLinks.isEmpty()) {
+                        "Paste or share free Spotify links from Brave to sync & play"
+                    } else {
+                        "${settings.spotifyLinks.size} connected Spotify ${if (settings.spotifyLinks.size == 1) "playlist" else "playlists"}"
+                    },
+                    icon = Icons.Rounded.Link,
+                    onClick = onOpenSpotifyBridge,
+                    testTag = "settings_spotify_bridge_row",
+                )
+                HorizontalDivider(color = AurisColors.Hairline)
                 SettingsNavRow(
                     title = "Local music folders",
                     subtitle = "Choose which device folders appear in On this phone",

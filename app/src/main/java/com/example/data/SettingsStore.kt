@@ -10,6 +10,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 @Immutable
+data class SpotifyLinkedEntry(
+    val playlistId: String,
+    val title: String,
+    val url: String,
+)
+
+@Immutable
 data class AurisSettings(
     val welcomeDone: Boolean = false,
     val listenerName: String = "Listener",
@@ -27,6 +34,7 @@ data class AurisSettings(
     val excludedFolders: Set<String> = emptySet(),
     val addonBaseUrl: String = "",
     val cardMetallicSilver: Boolean = false,
+    val spotifyLinks: List<SpotifyLinkedEntry> = emptyList(),
 ) {
     companion object {
         val DEFAULT_LYRIC_PROVIDERS = setOf(
@@ -71,6 +79,7 @@ class SettingsStore(context: Context) {
         excludedFolders = prefs.getStringSet("excluded_folders", emptySet()) ?: emptySet(),
         addonBaseUrl = prefs.getString("addon_url", "") ?: "",
         cardMetallicSilver = prefs.getBoolean("card_silver", false),
+        spotifyLinks = decodeSpotifyLinks(prefs.getStringSet("spotify_links", emptySet()).orEmpty()),
     )
 
     fun update(transform: (AurisSettings) -> AurisSettings) {
@@ -93,8 +102,18 @@ class SettingsStore(context: Context) {
             .putStringSet("excluded_folders", updated.excludedFolders)
             .putString("addon_url", updated.addonBaseUrl)
             .putBoolean("card_silver", updated.cardMetallicSilver)
+            .putStringSet("spotify_links", encodeSpotifyLinks(updated.spotifyLinks))
             .apply()
     }
+
+    private fun decodeSpotifyLinks(raw: Set<String>): List<SpotifyLinkedEntry> =
+        raw.mapNotNull { line ->
+            val parts = line.split("\u001F")
+            if (parts.size >= 3) SpotifyLinkedEntry(parts[0], parts[1], parts[2]) else null
+        }.sortedBy { it.title.lowercase() }
+
+    private fun encodeSpotifyLinks(entries: List<SpotifyLinkedEntry>): Set<String> =
+        entries.map { "${it.playlistId}\u001F${it.title}\u001F${it.url}" }.toSet()
 
     fun setLastQueueIndex(index: Int) {
         prefs.edit().putInt("last_queue_index", index).apply()

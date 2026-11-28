@@ -3,26 +3,35 @@ package com.example.player
 import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.dash.DashMediaSource
+import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.example.data.LibraryRepository
 import com.example.data.SettingsStore
 import com.example.model.HeardFormat
+import com.example.model.PlayableStream
 import com.example.model.PlaybackState
 import com.example.model.RepeatMode
 import com.example.model.SourceOrigin
+import com.example.model.StreamManifest
 import com.example.model.Track
 import com.example.ytmusic.YtMusicClient
 import com.example.ytmusic.YtStreamResolver
@@ -61,6 +70,9 @@ class PlaybackController(
     private var lastRecordedTrackId: String? = null
     private var playedAccumulatedMs: Long = 0L
 
+    /** Tracks automatic recovery attempts per track within [RECOVERY_WINDOW_MS]. */
+    private var recoveryState: Triple<String, Int, Long>? = null
+
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _state.update { it.copy(isPlaying = isPlaying) }
@@ -68,7 +80,13 @@ class PlaybackController(
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             val buffering = playbackState == Player.STATE_BUFFERING
-            _state.update { it.copy(isBuffering = buffering) }
+            _state.update {
+                if (playbackState == Player.STATE_READY) {
+                    it.copy(isBuffering = false, error = null)
+                } else {
+                    it.copy(isBuffering = buffering)
+                }
+            }
             if (playbackState == Player.STATE_ENDED) {
                 onTrackEnded()
             }
@@ -81,11 +99,32 @@ class PlaybackController(
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            val track = _state.value.currentTrack
+            val player = exoPlayer
+            if (track != null && track.source != SourceOrigin.LOCAL) {
+                val now = SystemClock.elapsedRealtime()
+                val last = recoveryState?.takeIf { it.first == track.id && now - it.third < RECOVERY_WINDOW_MS }
+                val attempts = last?.second ?: 0
+                if (attempts < MAX_RECOVERIES) {
+                    recoveryState = Triple(track.id, attempts + 1, now)
+                    val resumeMs = player?.currentPosition?.coerceAtLeast(0L) ?: _state.value.positionMs
+                    val resumePlay = player?.playWhenReady ?: true
+                    Log.w(TAG, "Playback error (${error.errorCodeName}) for ${track.id}; retrying #${attempts + 1}", error)
+                    ytStreamResolver.forget(track.id)
+                    loadCurrentTrack(
+                        autoPlay = resumePlay,
+                        startPositionMs = resumeMs,
+                        isRecovery = true,
+                    )
+                    return
+                }
+            }
+
             _state.update {
                 it.copy(
                     isBuffering = false,
                     isPlaying = false,
-                    error = error.localizedMessage ?: "Unable to play stream",
+                    error = friendlyError(error),
                 )
             }
         }
@@ -126,6 +165,7 @@ class PlaybackController(
     fun playTrack(track: Track, queue: List<Track> = listOf(track), autoRadio: Boolean = true) {
         val list = if (queue.any { it.id == track.id }) queue else listOf(track) + queue
         val idx = list.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+        recoveryState = null
         _state.update {
             it.copy(
                 queue = list,
@@ -161,6 +201,7 @@ class PlaybackController(
         if (tracks.isEmpty()) return
         val ordered = if (shuffleFirst) tracks.shuffled() else tracks
         val idx = startIndex.coerceIn(0, ordered.lastIndex)
+        recoveryState = null
         _state.update {
             it.copy(
                 queue = ordered,
@@ -184,8 +225,13 @@ class PlaybackController(
             if (st.currentTrack != null) loadCurrentTrack(autoPlay = true)
             return
         }
-        if (player.mediaItemCount == 0 && st.currentTrack != null) {
-            loadCurrentTrack(autoPlay = true)
+        val current = st.currentTrack
+        if (current != null && (st.error != null || player.mediaItemCount == 0 || player.playbackState == Player.STATE_IDLE)) {
+            if (st.error != null && current.source != SourceOrigin.LOCAL) {
+                ytStreamResolver.forget(current.id)
+            }
+            recoveryState = null
+            loadCurrentTrack(autoPlay = true, startPositionMs = st.positionMs)
             return
         }
         if (player.isPlaying) {
@@ -233,6 +279,7 @@ class PlaybackController(
     fun selectQueueIndex(index: Int) {
         val st = _state.value
         if (index !in st.queue.indices) return
+        recoveryState = null
         _state.update {
             it.copy(
                 currentIndex = index,
@@ -343,19 +390,25 @@ class PlaybackController(
         skipNext()
     }
 
-    private fun loadCurrentTrack(autoPlay: Boolean) {
+    private fun loadCurrentTrack(
+        autoPlay: Boolean,
+        startPositionMs: Long = 0L,
+        isRecovery: Boolean = false,
+    ) {
         val track = _state.value.currentTrack ?: return
         loadJob?.cancel()
         ensureConnected()
-        playedAccumulatedMs = 0L
-        lastRecordedTrackId = null
+        if (!isRecovery) {
+            playedAccumulatedMs = 0L
+            lastRecordedTrackId = null
+        }
 
         loadJob = scope.launch {
             _state.update { it.copy(isBuffering = true, error = null) }
 
             // Wait briefly for PlaybackService to attach ExoPlayer
             var attempts = 0
-            while (exoPlayer == null && attempts < 30) {
+            while (exoPlayer == null && attempts < 60) {
                 delay(80)
                 attempts++
             }
@@ -381,8 +434,9 @@ class PlaybackController(
                     .setMediaMetadata(metadata)
                     .build()
                 withContext(Dispatchers.Main) {
+                    if (_state.value.currentTrack?.id != track.id) return@withContext
                     player.volume = 1f
-                    player.setMediaItem(item)
+                    player.setMediaItem(item, startPositionMs)
                     player.prepare()
                     if (autoPlay) player.play()
                 }
@@ -399,41 +453,33 @@ class PlaybackController(
                     it.copy(
                         isBuffering = false,
                         isPlaying = false,
-                        error = "Could not load stream for ${track.title}",
+                        error = "Unable to stream \"${track.title}\" right now",
                     )
                 }
                 return@launch
             }
 
-            val item = MediaItem.Builder()
-                .setMediaId(track.id)
-                .setUri(stream.url)
-                .apply {
-                    if (!stream.mimeType.isNullOrBlank()) setMimeType(stream.mimeType)
-                }
-                .setMediaMetadata(metadata)
-                .build()
-
-            val okHttpFactory = OkHttpDataSource.Factory(httpClient).apply {
-                if (stream.headers.isNotEmpty()) {
-                    setDefaultRequestProperties(stream.headers)
-                }
-            }
-            val sourceFactory = DefaultMediaSourceFactory(DefaultDataSource.Factory(context, okHttpFactory))
-            val mediaSource = sourceFactory.createMediaSource(item)
+            val mediaSource = buildMediaSource(track.id, stream, metadata)
 
             withContext(Dispatchers.Main) {
+                if (_state.value.currentTrack?.id != track.id) return@withContext
                 player.volume = 1f
-                player.setMediaSource(mediaSource)
+                if (startPositionMs > 0L) {
+                    player.setMediaSource(mediaSource, startPositionMs)
+                } else {
+                    player.setMediaSource(mediaSource)
+                }
                 player.prepare()
                 if (autoPlay) player.play()
             }
 
             if (stream.bitrateBps > 0 || stream.sampleRateHz > 0) {
+                val codecHint = (stream.codec ?: stream.mimeType).orEmpty()
                 val codec = when {
-                    stream.mimeType?.contains("opus", true) == true -> "OPUS"
-                    stream.mimeType?.contains("mp4", true) == true -> "AAC"
-                    stream.mimeType?.contains("flac", true) == true -> "FLAC"
+                    codecHint.contains("opus", true) -> "OPUS"
+                    codecHint.contains("mp4a", true) || codecHint.contains("aac", true) || codecHint.contains("mp4", true) -> "AAC"
+                    codecHint.contains("flac", true) -> "FLAC"
+                    stream.manifest == StreamManifest.HLS -> "HLS"
                     else -> "AUDIO"
                 }
                 _state.update { st ->
@@ -451,6 +497,67 @@ class PlaybackController(
                     }
                 }
             }
+        }
+    }
+
+    private fun buildMediaSource(
+        mediaId: String,
+        stream: PlayableStream,
+        metadata: MediaMetadata,
+    ): androidx.media3.exoplayer.source.MediaSource {
+        val userAgent = stream.headers["User-Agent"]
+        val okHttpFactory = OkHttpDataSource.Factory(httpClient).apply {
+            if (!userAgent.isNullOrBlank()) {
+                setUserAgent(userAgent)
+            }
+            if (stream.headers.isNotEmpty()) {
+                setDefaultRequestProperties(stream.headers)
+            }
+        }
+        val dataSourceFactory = DefaultDataSource.Factory(context, okHttpFactory)
+
+        return when (stream.manifest) {
+            StreamManifest.HLS -> {
+                val item = MediaItem.Builder()
+                    .setMediaId(mediaId)
+                    .setUri(stream.url)
+                    .setMimeType(MimeTypes.APPLICATION_M3U8)
+                    .setMediaMetadata(metadata)
+                    .build()
+                HlsMediaSource.Factory(dataSourceFactory).createMediaSource(item)
+            }
+            StreamManifest.DASH -> {
+                val item = MediaItem.Builder()
+                    .setMediaId(mediaId)
+                    .setUri(stream.url)
+                    .setMimeType(MimeTypes.APPLICATION_MPD)
+                    .setMediaMetadata(metadata)
+                    .build()
+                DashMediaSource.Factory(dataSourceFactory).createMediaSource(item)
+            }
+            StreamManifest.NONE -> {
+                // Never pass container MIME types like audio/webm to MediaItem.setMimeType();
+                // let DefaultExtractorsFactory sniff Matroska/WebM/MP4/OGG/FLAC natively.
+                val item = MediaItem.Builder()
+                    .setMediaId(mediaId)
+                    .setUri(stream.url)
+                    .setMediaMetadata(metadata)
+                    .build()
+                val extractors = DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)
+                ProgressiveMediaSource.Factory(dataSourceFactory, extractors).createMediaSource(item)
+            }
+        }
+    }
+
+    private fun friendlyError(error: PlaybackException): String {
+        val cause = error.cause
+        return when {
+            cause is HttpDataSource.InvalidResponseCodeException ->
+                "Stream temporarily unavailable (${cause.responseCode}). Tap play to retry."
+            error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ->
+                "Network connection lost. Tap play to retry."
+            else -> "Couldn't play this track right now. Tap play to retry."
         }
     }
 
@@ -549,5 +656,11 @@ class PlaybackController(
         scope.launch(Dispatchers.IO) {
             libraryRepository.saveQueue(tracks)
         }
+    }
+
+    private companion object {
+        const val TAG = "PlaybackController"
+        const val MAX_RECOVERIES = 2
+        const val RECOVERY_WINDOW_MS = 60_000L
     }
 }

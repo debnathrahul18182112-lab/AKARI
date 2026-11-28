@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.AlertDialog
@@ -65,6 +66,7 @@ fun LibraryScreen(
     onOpenAlbum: (AlbumSummary) -> Unit,
     onOpenArtist: (ArtistSummary) -> Unit,
     onOpenMusicFolders: () -> Unit,
+    onOpenSpotifyBridge: () -> Unit,
     onPlayTrack: (Track, List<Track>) -> Unit,
     onPlayQueue: (List<Track>, Boolean) -> Unit,
     onTrackMore: (Track) -> Unit,
@@ -112,25 +114,37 @@ fun LibraryScreen(
             // 0: Playlists (Glass Folders) + Recent History
             0 -> {
                 item(key = "new_folio_btn") {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            GlassPillButton(
+                                text = "New Folio",
+                                leadingIcon = Icons.Rounded.Add,
+                                onClick = { showCreateDialog = true },
+                                testTag = "library_create_playlist_button",
+                                modifier = Modifier.weight(1f),
+                            )
+                            GlassPillButton(
+                                text = "Folders",
+                                leadingIcon = Icons.Rounded.FolderOpen,
+                                onClick = onOpenMusicFolders,
+                                testTag = "library_folders_button",
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                         GlassPillButton(
-                            text = "New Folio",
-                            leadingIcon = Icons.Rounded.Add,
-                            onClick = { showCreateDialog = true },
-                            testTag = "library_create_playlist_button",
-                            modifier = Modifier.weight(1f),
-                        )
-                        GlassPillButton(
-                            text = "Folders",
-                            leadingIcon = Icons.Rounded.FolderOpen,
-                            onClick = onOpenMusicFolders,
-                            testTag = "library_folders_button",
-                            modifier = Modifier.weight(1f),
+                            text = "Connect Spotify Link (Brave / Free)",
+                            leadingIcon = Icons.Rounded.Link,
+                            onClick = onOpenSpotifyBridge,
+                            testTag = "library_spotify_bridge_button",
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
                 }

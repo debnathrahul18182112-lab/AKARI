@@ -84,6 +84,7 @@ import com.example.ui.screens.PlaylistDetailScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.QueueOverlay
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.SpotifyBridgeOverlay
 import com.example.ui.screens.TrackMenuOverlay
 import com.example.ui.theme.AurisColors
 import com.example.ui.theme.AurisMotion
@@ -106,6 +107,7 @@ fun AurisShell(vm: AurisViewModel) {
     val addToPlaylistTrack by vm.addToPlaylistTrack.collectAsStateWithLifecycle()
     val memberCardOpen by vm.memberCardOpen.collectAsStateWithLifecycle()
     val shareTrackCard by vm.shareTrackCard.collectAsStateWithLifecycle()
+    val spotifyBridgeState by vm.spotifyBridgeState.collectAsStateWithLifecycle()
 
     val hasAudioPermission by vm.hasAudioPermission.collectAsStateWithLifecycle()
     val localTracks by vm.localTracks.collectAsStateWithLifecycle()
@@ -254,6 +256,7 @@ fun AurisShell(vm: AurisViewModel) {
                     onBack = { vm.popDetail() },
                     onOpenEqualiser = { vm.openDetail(DetailRoute.Equaliser) },
                     onOpenMusicFolders = { vm.openDetail(DetailRoute.MusicFolders) },
+                    onOpenSpotifyBridge = vm::openSpotifyBridge,
                     onUpdateSettings = vm::updateSettings,
                     onClearHistory = vm::clearHistory,
                     onClearSearches = vm::clearRecentSearches,
@@ -339,6 +342,7 @@ fun AurisShell(vm: AurisViewModel) {
                     onOpenAlbum = { alb -> vm.openDetail(DetailRoute.Album(alb.id, alb.title)) },
                     onOpenArtist = { art -> vm.openDetail(DetailRoute.Artist(art.id, art.name)) },
                     onOpenMusicFolders = { vm.openDetail(DetailRoute.MusicFolders) },
+                    onOpenSpotifyBridge = vm::openSpotifyBridge,
                     onPlayTrack = vm::playTrack,
                     onPlayQueue = { list, shuf -> vm.playQueue(list, 0, shuf) },
                     onTrackMore = vm::openTrackMenu,
@@ -520,6 +524,22 @@ fun AurisShell(vm: AurisViewModel) {
                 onDismiss = vm::closeAddToPlaylist,
                 onPickPlaylist = { pid -> vm.addTrackToPlaylist(pid, t) },
                 onCreateNew = { name -> vm.createPlaylist(name, initialTrack = t) },
+            )
+        }
+
+        // Spotify Link Bridge Overlay (Brave / Free Spotify links)
+        if (spotifyBridgeState.isOpen) {
+            SpotifyBridgeOverlay(
+                state = spotifyBridgeState,
+                linkedEntries = settings.spotifyLinks,
+                onDismiss = vm::closeSpotifyBridge,
+                onImportLink = { url -> vm.importSpotifyLink(url) },
+                onOpenLinkedPlaylist = { entry ->
+                    vm.closeSpotifyBridge()
+                    vm.selectRoom(RoomTab.LIBRARY)
+                    vm.openDetail(DetailRoute.Playlist(entry.playlistId, isLocal = true, previewTitle = entry.title))
+                },
+                onRemoveLinked = vm::removeLinkedSpotify,
             )
         }
     }

@@ -6,7 +6,9 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.AurisApp
 import com.example.data.AurisSettings
+import com.example.data.SpotifyLinkedEntry
 import com.example.lyrics.LyricsDocument
+import com.example.sources.SpotifyLinkKind
 import com.example.model.AlbumPage
 import com.example.model.AlbumSummary
 import com.example.model.ArtistPage
@@ -63,6 +65,17 @@ data class DetailLoadState<T>(
     val loading: Boolean = false,
     val data: T? = null,
     val error: String? = null,
+)
+
+@Immutable
+data class SpotifyBridgeState(
+    val isOpen: Boolean = false,
+    val isImporting: Boolean = false,
+    val statusText: String = "",
+    val matchedCount: Int = 0,
+    val totalCount: Int = 0,
+    val error: String? = null,
+    val lastSuccess: String? = null,
 )
 
 class AurisViewModel(application: Application) : AndroidViewModel(application) {
@@ -125,6 +138,10 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _shareTrackCard = MutableStateFlow<Track?>(null)
     val shareTrackCard: StateFlow<Track?> = _shareTrackCard.asStateFlow()
+
+    private val _spotifyBridgeState = MutableStateFlow(SpotifyBridgeState())
+    val spotifyBridgeState: StateFlow<SpotifyBridgeState> = _spotifyBridgeState.asStateFlow()
+    private var spotifyImportJob: Job? = null
 
     // Home Catalogue
     private val _homeState = MutableStateFlow(DetailLoadState<HomePage>(loading = true))
@@ -373,6 +390,12 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
     fun submitSearch(query: String = _searchQuery.value, filter: SearchFilter = _searchFilter.value) {
         val trimmed = query.trim()
         if (trimmed.isBlank()) return
+        if (app.spotifyBridge.containsSpotifyLink(trimmed)) {
+            _searchQuery.value = ""
+            _searchSuggestions.value = emptyList()
+            importSpotifyLink(trimmed, openModal = true)
+            return
+        }
         _searchQuery.value = trimmed
         _searchFilter.value = filter
         _searchSuggestions.value = emptyList()
@@ -563,4 +586,102 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
     fun selectEqProfile(id: String) = app.equaliserStore.selectProfile(id)
     fun importEqText(fileName: String, content: String): EqProfile? = app.equaliserStore.importFromText(fileName, content)
     fun deleteImportedEq(id: String) = app.equaliserStore.deleteImported(id)
+
+    // Spotify Link Bridge (Brave / Spotify web free link import & sync)
+    fun openSpotifyBridge() {
+        _spotifyBridgeState.update { it.copy(isOpen = true, error = null) }
+    }
+
+    fun closeSpotifyBridge() {
+        _spotifyBridgeState.update { it.copy(isOpen = false, error = null, lastSuccess = null) }
+    }
+
+    fun handleIncomingSharedText(text: String?) {
+        val clean = text?.trim().orEmpty()
+        if (clean.isBlank()) return
+        if (app.spotifyBridge.containsSpotifyLink(clean)) {
+            if (!settings.value.welcomeDone) {
+                app.settingsStore.update { it.copy(welcomeDone = true) }
+            }
+            importSpotifyLink(clean, openModal = true)
+        }
+    }
+
+    fun importSpotifyLink(rawInput: String, openModal: Boolean = true) {
+        val clean = rawInput.trim()
+        if (clean.isBlank()) {
+            _spotifyBridgeState.update { it.copy(error = "Paste a Spotify track, album, or playlist link first.") }
+            return
+        }
+        spotifyImportJob?.cancel()
+        spotifyImportJob = viewModelScope.launch {
+            _spotifyBridgeState.value = SpotifyBridgeState(
+                isOpen = openModal || _spotifyBridgeState.value.isOpen,
+                isImporting = true,
+                statusText = "Connecting to Spotify link…",
+            )
+            val result = app.spotifyBridge.importLink(clean) { status, matched, total ->
+                _spotifyBridgeState.update {
+                    it.copy(
+                        isImporting = true,
+                        statusText = status,
+                        matchedCount = matched,
+                        totalCount = total,
+                    )
+                }
+            }
+            if (result == null || result.matchedTracks.isEmpty()) {
+                _spotifyBridgeState.update {
+                    it.copy(
+                        isImporting = false,
+                        statusText = "",
+                        error = "Could not read songs from that Spotify link. Make sure the playlist is public and try again.",
+                    )
+                }
+                return@launch
+            }
+
+            if (result.ref.kind == SpotifyLinkKind.TRACK) {
+                val track = result.matchedTracks.first()
+                playTrack(track)
+                setNowPlayingOpen(true)
+                _spotifyBridgeState.value = SpotifyBridgeState(
+                    isOpen = false,
+                    isImporting = false,
+                    lastSuccess = "Playing \"${track.title}\"",
+                )
+            } else {
+                val playlistId = "spotify_${result.ref.kind.pathSegment}_${result.ref.id}"
+                val note = "Synced from Spotify · ${result.matchedTracks.size} songs"
+                app.libraryRepository.upsertPlaylistWithTracks(
+                    playlistId = playlistId,
+                    title = result.title,
+                    note = note,
+                    tracks = result.matchedTracks,
+                )
+                app.settingsStore.update { s ->
+                    val entry = SpotifyLinkedEntry(
+                        playlistId = playlistId,
+                        title = result.title,
+                        url = result.ref.canonicalUrl,
+                    )
+                    val others = s.spotifyLinks.filterNot { it.playlistId == playlistId }
+                    s.copy(spotifyLinks = listOf(entry) + others)
+                }
+                _spotifyBridgeState.value = SpotifyBridgeState(
+                    isOpen = false,
+                    isImporting = false,
+                    lastSuccess = "Synced \"${result.title}\" (${result.matchedTracks.size} songs)",
+                )
+                selectRoom(RoomTab.LIBRARY)
+                openDetail(DetailRoute.Playlist(playlistId, isLocal = true, previewTitle = result.title))
+            }
+        }
+    }
+
+    fun removeLinkedSpotify(playlistId: String) {
+        app.settingsStore.update { s ->
+            s.copy(spotifyLinks = s.spotifyLinks.filterNot { it.playlistId == playlistId })
+        }
+    }
 }
