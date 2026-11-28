@@ -38,7 +38,9 @@ class SaavnClient(private val http: OkHttpClient) {
             val url = "$BASE?__call=search.getResults&_format=json&_marker=0&api_version=4&ctx=web6dot0&n=$limit&p=1&q=$encoded"
             val root = getJson(url) ?: return@withContext emptyList()
             val arr = root.optJSONArray("results") ?: return@withContext emptyList()
-            parseSongArray(arr)
+            val parsed = parseSongArray(arr)
+            val originals = parsed.filterNot { OriginalTrackMatcher.isUnwantedVariant(it.title, it.artistText, trimmed) }
+            originals.ifEmpty { parsed }
         }.getOrDefault(emptyList())
     }
 
@@ -107,22 +109,30 @@ class SaavnClient(private val http: OkHttpClient) {
         }
 
     /**
-     * Cross-platform fallback: finds a track by title & artist on JioSaavn and returns
-     * its direct 320 kbps AAC stream when YouTube Music cannot serve that track.
+     * Strict cross-platform lookup: ONLY resolves from JioSaavn when the candidate matches
+     * the exact original artist and title (never substitutes a cover or wrong singer).
      */
-    suspend fun resolveByQuery(title: String, artist: String, dataSaver: Boolean = false): PlayableStream? =
-        withContext(Dispatchers.IO) {
-            val query = listOf(title, artist.substringBefore(","))
-                .filter { it.isNotBlank() }
-                .joinToString(" ")
-                .trim()
-            if (query.isBlank()) return@withContext null
-            val hits = searchSongs(query, limit = 5)
-            val best = hits.firstOrNull { h ->
-                h.title.contains(title, ignoreCase = true) || title.contains(h.title, ignoreCase = true)
-            } ?: hits.firstOrNull() ?: return@withContext null
-            resolveStream(best.id, dataSaver)
-        }
+    suspend fun resolveByQuery(
+        title: String,
+        artist: String,
+        durationMs: Long = 0L,
+        dataSaver: Boolean = false,
+    ): PlayableStream? = withContext(Dispatchers.IO) {
+        val primaryArtist = artist.substringBefore(",").trim()
+        val query = listOf(title, primaryArtist)
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+            .trim()
+        if (query.isBlank()) return@withContext null
+        val hits = searchSongs(query, limit = 10)
+        val best = OriginalTrackMatcher.pickBestOriginal(
+            candidates = hits,
+            targetTitle = title,
+            targetArtist = artist,
+            targetDurationMs = durationMs,
+        ) ?: return@withContext null
+        resolveStream(best.id, dataSaver)
+    }
 
     private fun fetchEncryptedMediaUrl(rawId: String): String? = runCatching {
         val encoded = URLEncoder.encode(rawId, "UTF-8")

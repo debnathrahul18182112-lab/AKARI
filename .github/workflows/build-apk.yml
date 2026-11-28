@@ -1,4 +1,4 @@
-name: Build Auris APK
+name: Build AKARI APK
 
 on:
   push:
@@ -18,7 +18,7 @@ permissions:
 
 jobs:
   build:
-    name: Build Auris v2.0.0 APK
+    name: Build AKARI v2.1.0 APK
     runs-on: ubuntu-latest
 
     steps:
@@ -45,7 +45,7 @@ jobs:
         with:
           gradle-version: 9.3.1
 
-      - name: Prepare signing keystore
+      - name: Prepare consistent signing keystore for in-place updates
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           SECRET_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
@@ -56,6 +56,26 @@ jobs:
             echo "$KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
             echo "STORE_PASSWORD=$SECRET_STORE_PASSWORD" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=$SECRET_KEY_PASSWORD" >> "$GITHUB_ENV"
+          elif [ -f debug.keystore.base64 ]; then
+            # Reuse the repository's stable signing certificate on every build so
+            # future APKs install directly over existing Auris without uninstalling.
+            base64 -d debug.keystore.base64 > /tmp/auris-stable.keystore
+            rm -f my-upload-key.jks
+            keytool -importkeystore \
+              -srckeystore /tmp/auris-stable.keystore \
+              -srcstoretype JKS \
+              -srcstorepass android \
+              -srcalias androiddebugkey \
+              -srckeypass android \
+              -destkeystore my-upload-key.jks \
+              -deststoretype PKCS12 \
+              -deststorepass android \
+              -destalias upload \
+              -destkeypass android \
+              -noprompt
+            rm -f /tmp/auris-stable.keystore
+            echo "STORE_PASSWORD=android" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=android" >> "$GITHUB_ENV"
           else
             CI_PASS="auris-ci-signing-key"
             keytool -genkeypair -v \
@@ -71,19 +91,19 @@ jobs:
             echo "KEY_PASSWORD=$CI_PASS" >> "$GITHUB_ENV"
           fi
 
-      - name: Build single Auris APK
+      - name: Build single AKARI APK
         run: gradle :app:assembleRelease --no-daemon --stacktrace
 
       - name: Package single APK
         shell: bash
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-release.apk dist/Auris-v2.0.0.apk
-          ls -lh dist/Auris-v2.0.0.apk
+          cp app/build/outputs/apk/release/app-release.apk dist/AKARI-v2.1.0.apk
+          ls -lh dist/AKARI-v2.1.0.apk
 
-      - name: Upload Auris APK
+      - name: Upload AKARI APK
         uses: actions/upload-artifact@v4
         with:
-          name: Auris-v2.0.0-APK
-          path: dist/Auris-v2.0.0.apk
+          name: AKARI-v2.1.0-APK
+          path: dist/AKARI-v2.1.0.apk
           retention-days: 30

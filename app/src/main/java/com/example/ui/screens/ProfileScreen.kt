@@ -114,7 +114,7 @@ fun ProfileScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(AurisColors.Void)
+            .background(AurisColors.ScreenCanvas)
             .statusBarsPadding()
             .testTag("profile_list"),
         verticalArrangement = Arrangement.spacedBy(26.dp),
@@ -126,7 +126,7 @@ fun ProfileScreen(
                     .fillMaxWidth()
                     .padding(top = 56.dp, start = 20.dp, end = 20.dp),
             ) {
-                Text(text = "AURIS · ROOM IV", style = AurisType.MicroCaps)
+                Text(text = "AKARI · ROOM IV", style = AurisType.MicroCaps)
                 Text(text = "Profile", style = AurisType.RoomScript)
                 Spacer(Modifier.height(6.dp))
                 Row(
@@ -148,7 +148,7 @@ fun ProfileScreen(
                 }
                 Spacer(Modifier.height(16.dp))
                 GlassPillButton(
-                    text = "Auris Metallic Card",
+                    text = "AKARI Metallic Card",
                     leadingIcon = Icons.Rounded.CreditCard,
                     filled = true,
                     onClick = onOpenMemberCard,
@@ -543,7 +543,7 @@ fun MemberCardOverlay(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = if (featuredTrack != null) "SONG EDITION CARD" else "AURIS MEMBER CARD",
+                    text = if (featuredTrack != null) "SONG EDITION CARD" else "AKARI MEMBER CARD",
                     style = AurisType.MicroCaps,
                 )
                 GlassCircleButton(
@@ -623,7 +623,7 @@ fun MemberCardOverlay(
                             LightCross(size = 20.dp, tint = inkColor, glow = false)
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = "Auris",
+                                text = "AKARI",
                                 style = AurisType.WordmarkScript.copy(fontSize = 30.sp, color = inkColor),
                             )
                         }
@@ -670,7 +670,7 @@ fun MemberCardOverlay(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(text = memberNumber, style = AurisType.MonoData.copy(color = subInk))
-                        Text(text = "EDITION 2.0.0", style = AurisType.MonoData.copy(color = subInk))
+                        Text(text = "EDITION 2.1.0", style = AurisType.MonoData.copy(color = subInk))
                     }
                 }
             }
@@ -758,7 +758,7 @@ private fun renderChargeCardBitmap(
         textSize = 72f
         typeface = Typeface.SERIF
     }
-    canvas.drawText("Auris", 76f, 130f, brandPaint)
+    canvas.drawText("AKARI", 76f, 130f, brandPaint)
 
     val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = ink
@@ -774,17 +774,17 @@ private fun renderChargeCardBitmap(
     }
     canvas.drawText(subtitle.take(44), 76f, 492f, subPaint)
     canvas.drawText(serial, 76f, 670f, subPaint)
-    canvas.drawText("EDITION 2.0.0", w - 340f, 670f, subPaint)
+    canvas.drawText("EDITION 2.1.0", w - 340f, 670f, subPaint)
     return bmp
 }
 
 private fun saveCardToPictures(context: Context, bmp: Bitmap) {
     runCatching {
         val values = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, "Auris_${System.currentTimeMillis()}.png")
+            put(MediaStore.Images.Media.DISPLAY_NAME, "AKARI_${System.currentTimeMillis()}.png")
             put(MediaStore.Images.Media.MIME_TYPE, "image/png")
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/AURIS")
+                put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/AKARI")
             }
         }
         val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
@@ -792,7 +792,7 @@ private fun saveCardToPictures(context: Context, bmp: Bitmap) {
             context.contentResolver.openOutputStream(uri)?.use { out ->
                 bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
             }
-            Toast.makeText(context, "Saved to Pictures/AURIS", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Saved to Pictures/AKARI", Toast.LENGTH_SHORT).show()
         }
     }.onFailure {
         Toast.makeText(context, "Could not save image", Toast.LENGTH_SHORT).show()
@@ -802,7 +802,7 @@ private fun saveCardToPictures(context: Context, bmp: Bitmap) {
 private fun shareCardBitmap(context: Context, bmp: Bitmap) {
     runCatching {
         val dir = File(context.cacheDir, "shared_cards").apply { mkdirs() }
-        val file = File(dir, "auris_card.png")
+        val file = File(dir, "akari_card.png")
         FileOutputStream(file).use { out ->
             bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
         }
@@ -812,7 +812,7 @@ private fun shareCardBitmap(context: Context, bmp: Bitmap) {
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(Intent.createChooser(intent, "Share Auris Card"))
+        context.startActivity(Intent.createChooser(intent, "Share AKARI Card"))
     }.onFailure {
         Toast.makeText(context, "Unable to share card", Toast.LENGTH_SHORT).show()
     }

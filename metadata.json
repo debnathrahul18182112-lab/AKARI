@@ -1,6 +1,6 @@
 {
-  "name": "Auris",
-  "description": "A luxury, sound-first editorial music player for Android with YouTube Music streaming, local audio playback, parametric AutoEq equaliser, synced lyrics, and listening analytics.",
+  "name": "AKARI",
+  "description": "AKARI — a sound-first music player by Rahul Debnath with multi-platform original studio streaming, custom wallpaper auto-matching Glowy Themes, Studio Voice Clarity DSP, parametric AutoEq equaliser, and synced lyrics.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

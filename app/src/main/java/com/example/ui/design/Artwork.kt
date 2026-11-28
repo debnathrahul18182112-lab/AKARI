@@ -1,108 +1,57 @@
 package com.example.ui.design
 
-import android.graphics.RenderEffect
-import android.graphics.RuntimeShader
-import android.os.Build
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
-import androidx.compose.ui.graphics.asComposeRenderEffect
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import coil.compose.AsyncImage
-import com.example.R
+import coil.request.ImageRequest
 import com.example.model.ArtworkTreatment
 import com.example.ui.theme.AurisColors
 import kotlin.math.abs
-
-private const val MONOCHROME_GRAIN_AGSL = """
-uniform shader contents;
-uniform float2 resolution;
-float hash(float2 p) {
-    return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453);
-}
-half4 main(float2 coord) {
-    half4 c = contents.eval(coord);
-    float l = dot(float3(c.rgb), float3(0.299, 0.587, 0.114));
-    l = smoothstep(0.06, 0.94, l);
-    float g = (hash(floor(coord * 0.75)) - 0.5) * 0.09;
-    float v = clamp(l + g, 0.0, 1.0);
-    return half4(v, v, v, c.a);
-}
-"""
-
-private const val HALFTONE_AGSL = """
-uniform shader contents;
-uniform float2 resolution;
-half4 main(float2 coord) {
-    float cell = 8.0;
-    float2 idx = floor(coord / cell);
-    float2 center = (idx + 0.5) * cell;
-    half4 c = contents.eval(center);
-    float l = dot(float3(c.rgb), float3(0.299, 0.587, 0.114));
-    float d = length((coord - center) / cell);
-    float r = sqrt(clamp(l, 0.0, 1.0)) * 0.54;
-    float v = 1.0 - smoothstep(r - 0.08, r + 0.08, d);
-    return half4(v, v, v, c.a);
-}
-"""
-
-private const val DITHER_AGSL = """
-uniform shader contents;
-uniform float2 resolution;
-half4 main(float2 coord) {
-    float2 px = floor(coord / 2.5);
-    half4 c = contents.eval(px * 2.5 + 1.25);
-    float l = dot(float3(c.rgb), float3(0.299, 0.587, 0.114));
-    int x = int(mod(px.x, 4.0));
-    int y = int(mod(px.y, 4.0));
-    int idx = x + y * 4;
-    float b = 0.5;
-    if (idx == 0) b = 0.0625; else if (idx == 1) b = 0.5625; else if (idx == 2) b = 0.1875; else if (idx == 3) b = 0.6875;
-    else if (idx == 4) b = 0.8125; else if (idx == 5) b = 0.3125; else if (idx == 6) b = 0.9375; else if (idx == 7) b = 0.4375;
-    else if (idx == 8) b = 0.2500; else if (idx == 9) b = 0.7500; else if (idx == 10) b = 0.1250; else if (idx == 11) b = 0.6250;
-    else if (idx == 12) b = 0.9999; else if (idx == 13) b = 0.4999; else if (idx == 14) b = 0.8750; else b = 0.3750;
-    float v = l > b ? 0.96 : 0.04;
-    return half4(v, v, v, c.a);
-}
-"""
-
-private const val ASCII_BLOCK_AGSL = """
-uniform shader contents;
-uniform float2 resolution;
-half4 main(float2 coord) {
-    float cell = 10.0;
-    float2 idx = floor(coord / cell);
-    float2 uv = fract(coord / cell);
-    half4 c = contents.eval((idx + 0.5) * cell);
-    float l = dot(float3(c.rgb), float3(0.299, 0.587, 0.114));
-    float2 d = abs(uv - 0.5);
-    float glyph = 0.0;
-    if (l > 0.78) glyph = step(max(d.x, d.y), 0.38);
-    else if (l > 0.56) glyph = max(step(d.x, 0.10) * step(d.y, 0.38), step(d.y, 0.10) * step(d.x, 0.38));
-    else if (l > 0.36) glyph = step(d.y, 0.09) * step(d.x, 0.32);
-    else if (l > 0.18) glyph = step(length(d), 0.14);
-    float v = glyph * mix(0.35, 1.0, l);
-    return half4(v, v, v, c.a);
-}
-"""
 
 private val grayscaleColorFilter: ColorFilter by lazy {
     val matrix = ColorMatrix().apply { setToSaturation(0f) }
     ColorFilter.colorMatrix(matrix)
 }
 
+private val highContrastMonoFilter: ColorFilter by lazy {
+    // Crisp high-contrast monochrome without unstable device-specific RuntimeShader artifacts
+    val matrix = ColorMatrix(
+        floatArrayOf(
+            0.36f, 0.70f, 0.14f, 0f, -22f,
+            0.36f, 0.70f, 0.14f, 0f, -22f,
+            0.36f, 0.70f, 0.14f, 0f, -22f,
+            0f, 0f, 0f, 1f, 0f,
+        ),
+    )
+    ColorFilter.colorMatrix(matrix)
+}
+
+/**
+ * Stabilized album/track artwork composable.
+ *
+ * - Normalizes `http://` URLs to `https://` for reliable Android TLS loading.
+ * - Renders a smooth generative architectural backdrop while loading or if a cover URL fails,
+ *   preventing blank/black squares or layout flicker.
+ * - Uses GPU-safe ColorMatrix filters and deterministic Compose overlays for editorial artwork
+ *   treatments so scrolling never glitches on MIUI/HyperOS or Android 13–15 GPUs.
+ */
 @Composable
 fun AurisArtwork(
     url: String?,
@@ -119,75 +68,88 @@ fun AurisArtwork(
         treatment
     }
 
-    val shaderEffect = remember(effectiveTreatment) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return@remember null
-        val src = when (effectiveTreatment) {
-            ArtworkTreatment.ORIGINAL -> return@remember null
-            ArtworkTreatment.MONOCHROME -> MONOCHROME_GRAIN_AGSL
-            ArtworkTreatment.HALFTONE -> HALFTONE_AGSL
-            ArtworkTreatment.ASCII -> ASCII_BLOCK_AGSL
-            ArtworkTreatment.DITHER -> DITHER_AGSL
-        }
-        runCatching {
-            val shader = RuntimeShader(src)
-            shader.setFloatUniform("resolution", 800f, 800f)
-            RenderEffect.createRuntimeShaderEffect(shader, "contents").asComposeRenderEffect()
-        }.getOrNull()
+    val safeUrl = remember(url) {
+        url?.trim()
+            ?.takeIf { it.isNotBlank() }
+            ?.replace("http://", "https://")
     }
 
-    val fallbackColorFilter = if (shaderEffect == null && effectiveTreatment != ArtworkTreatment.ORIGINAL) {
-        grayscaleColorFilter
-    } else {
-        null
+    val colorFilter = when (effectiveTreatment) {
+        ArtworkTreatment.ORIGINAL -> null
+        ArtworkTreatment.MONOCHROME -> grayscaleColorFilter
+        ArtworkTreatment.HALFTONE,
+        ArtworkTreatment.ASCII,
+        ArtworkTreatment.DITHER -> highContrastMonoFilter
+    }
+
+    // 0 = loading, 1 = loaded, 2 = error
+    var loadState by remember(safeUrl) { mutableIntStateOf(0) }
+    val context = LocalContext.current
+    val imageRequest = remember(safeUrl, context) {
+        if (safeUrl == null) null
+        else ImageRequest.Builder(context)
+            .data(safeUrl)
+            .crossfade(180)
+            .build()
     }
 
     Box(
-        modifier = modifier
-            .background(AurisColors.SurfaceElevated)
-            .graphicsLayer {
-                if (shaderEffect != null) {
-                    renderEffect = shaderEffect
-                }
-            },
+        modifier = modifier.background(AurisColors.SurfaceElevated),
     ) {
-        if (!url.isNullOrBlank()) {
-            AsyncImage(
-                model = url,
-                contentDescription = contentDescription,
-                contentScale = ContentScale.Crop,
-                colorFilter = fallbackColorFilter,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else if (fallbackRes != null) {
-            Image(
-                painter = painterResource(fallbackRes),
-                contentDescription = contentDescription,
-                contentScale = ContentScale.Crop,
-                colorFilter = fallbackColorFilter,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            GenerativeMonochromeArt(seed = seed, modifier = Modifier.fillMaxSize())
+        // Always keep stable art underneath while loading or if network image fails
+        if (imageRequest == null || loadState != 1) {
+            if (fallbackRes != null) {
+                Image(
+                    painter = painterResource(fallbackRes),
+                    contentDescription = contentDescription,
+                    contentScale = ContentScale.Crop,
+                    colorFilter = colorFilter,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                GenerativeMonochromeArt(seed = seed, modifier = Modifier.fillMaxSize())
+            }
         }
 
-        // Subtle Compose pattern overlay on API < 33 for halftone/ASCII/dither treatments
-        if (shaderEffect == null && effectiveTreatment != ArtworkTreatment.ORIGINAL &&
-            effectiveTreatment != ArtworkTreatment.MONOCHROME
+        if (imageRequest != null && loadState != 2) {
+            AsyncImage(
+                model = imageRequest,
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                colorFilter = colorFilter,
+                onSuccess = { loadState = 1 },
+                onError = { loadState = 2 },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+
+        // Deterministic, GPU-safe pattern overlay for non-Original editorial treatments
+        if (effectiveTreatment == ArtworkTreatment.HALFTONE ||
+            effectiveTreatment == ArtworkTreatment.ASCII ||
+            effectiveTreatment == ArtworkTreatment.DITHER
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val step = when (effectiveTreatment) {
-                    ArtworkTreatment.HALFTONE -> 14f
-                    ArtworkTreatment.ASCII -> 18f
-                    ArtworkTreatment.DITHER -> 8f
-                    else -> 14f
+                    ArtworkTreatment.HALFTONE -> 12f
+                    ArtworkTreatment.ASCII -> 16f
+                    ArtworkTreatment.DITHER -> 7f
+                    else -> 12f
                 }
+                val dotAlpha = when (effectiveTreatment) {
+                    ArtworkTreatment.HALFTONE -> 0x36000000
+                    ArtworkTreatment.ASCII -> 0x2E000000
+                    ArtworkTreatment.DITHER -> 0x26000000
+                    else -> 0x28000000
+                }
+                val dotColor = Color(dotAlpha)
+                val radius = step * 0.23f
                 var y = step / 2f
                 while (y < size.height) {
                     var x = step / 2f
                     while (x < size.width) {
                         drawCircle(
-                            color = Color(0x28000000),
-                            radius = step * 0.24f,
+                            color = dotColor,
+                            radius = radius,
                             center = Offset(x, y),
                         )
                         x += step
@@ -209,18 +171,18 @@ fun GenerativeMonochromeArt(
 ) {
     val hash = remember(seed) { abs(seed.hashCode()) }
     val bg = AurisColors.Surface
-    val accentGlow = AurisColors.Accent.copy(alpha = 0.26f)
+    val accentGlow = AurisColors.Accent.copy(alpha = 0.28f)
+    val secondaryGlow = AurisColors.GlowSecondary.copy(alpha = 0.16f)
     Canvas(modifier = modifier.background(bg)) {
         val cx = size.width * (0.28f + (hash % 44) / 100f)
         val cy = size.height * (0.28f + ((hash / 17) % 44) / 100f)
         drawRect(
             brush = Brush.radialGradient(
-                colors = listOf(accentGlow, Color(0x16FFFFFF), Color.Transparent),
+                colors = listOf(accentGlow, secondaryGlow, Color.Transparent),
                 center = Offset(cx, cy),
                 radius = size.maxDimension * 0.85f,
             ),
         )
-        // Subtle architectural rings
         for (i in 1..3) {
             drawCircle(
                 color = Color(0x18FFFFFF),

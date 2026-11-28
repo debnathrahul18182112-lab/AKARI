@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -23,6 +25,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
@@ -47,6 +50,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.model.AlbumSummary
+import androidx.compose.ui.platform.LocalContext
+import com.example.model.Shelf
+import com.example.sources.RemoteConfigPayload
 import com.example.model.ArtistSummary
 import com.example.model.HomePage
 import com.example.model.MoodChip
@@ -70,6 +76,8 @@ fun HomeScreen(
     recentTracks: List<Track>,
     playlists: List<PlaylistSummary>,
     currentTrackId: String?,
+    remoteConfig: RemoteConfigPayload? = null,
+    remoteFeaturedShelf: Shelf? = null,
     onSelectChip: (MoodChip?) -> Unit,
     onRefresh: () -> Unit,
     onLoadMore: () -> Unit,
@@ -83,6 +91,7 @@ fun HomeScreen(
     onOpenCharts: () -> Unit,
     onOpenMoods: () -> Unit,
 ) {
+    val context = LocalContext.current
     val listState = rememberLazyListState()
     var statueIndex by remember { mutableIntStateOf(0) }
 
@@ -108,49 +117,51 @@ fun HomeScreen(
         state = listState,
         modifier = Modifier
             .fillMaxSize()
-            .background(AurisColors.Void)
+            .background(AurisColors.ScreenCanvas)
             .testTag("home_listen_list"),
         verticalArrangement = Arrangement.spacedBy(28.dp),
     ) {
-        // Editorial Masthead with classical statue chiaroscuro portrait
+        // Editorial Masthead (shows classical sculpture when no custom wallpaper is set; reveals custom wallpaper cleanly when set)
         item(key = "masthead") {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(410.dp),
+                    .height(if (AurisColors.hasCustomWallpaper) 260.dp else 410.dp),
             ) {
-                Crossfade(
-                    targetState = statueIndex,
-                    animationSpec = tween(2200),
-                    label = "statue_morph",
-                ) { idx ->
-                    Image(
-                        painter = painterResource(
-                            if (idx == 0) R.drawable.img_statue_listen else R.drawable.img_statue_apollo,
-                        ),
-                        contentDescription = "Classical sculpture masthead",
-                        contentScale = ContentScale.Crop,
+                if (!AurisColors.hasCustomWallpaper) {
+                    Crossfade(
+                        targetState = statueIndex,
+                        animationSpec = tween(2200),
+                        label = "statue_morph",
+                    ) { idx ->
+                        Image(
+                            painter = painterResource(
+                                if (idx == 0) R.drawable.img_statue_listen else R.drawable.img_statue_apollo,
+                            ),
+                            contentDescription = "Classical sculpture masthead",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .alpha(0.74f),
+                        )
+                    }
+
+                    // Bottom and top editorial fade into active theme canvas
+                    Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .alpha(0.74f),
-                    )
-                }
-
-                // Bottom and top pure-black editorial fade
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    Color(0x99000000),
-                                    Color(0x18000000),
-                                    Color(0xAA000000),
-                                    AurisColors.Void,
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        AurisColors.Void.copy(alpha = 0.60f),
+                                        Color.Transparent,
+                                        AurisColors.Void.copy(alpha = 0.72f),
+                                        AurisColors.Void,
+                                    ),
                                 ),
                             ),
-                        ),
-                )
+                    )
+                }
 
                 Column(
                     modifier = Modifier
@@ -158,7 +169,7 @@ fun HomeScreen(
                         .padding(horizontal = 20.dp, vertical = 14.dp),
                 ) {
                     Text(
-                        text = "AURIS · ROOM I",
+                        text = "AKARI · ROOM I",
                         style = AurisType.MicroCaps,
                     )
                     Text(
@@ -211,6 +222,54 @@ fun HomeScreen(
                         onClick = onOpenMoods,
                     )
                 }
+            }
+        }
+
+        // Live Remote Notice Banner (updated live via auris-remote.json without APK reinstall)
+        if (remoteConfig != null && remoteConfig.hasNotice) {
+            item(key = "remote_notice_banner") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .aurisGlass(RoundedCornerShape(20.dp))
+                        .border(1.dp, AurisColors.Accent.copy(alpha = 0.50f), RoundedCornerShape(20.dp))
+                        .clickable(enabled = remoteConfig.noticeUrl.isNotBlank()) {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(remoteConfig.noticeUrl)))
+                            }
+                        }
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = remoteConfig.noticeTitle.ifBlank { "AKARI LIVE DROP" }.uppercase(),
+                        style = AurisType.MicroCaps.copy(color = AurisColors.Accent),
+                    )
+                    if (remoteConfig.noticeMessage.isNotBlank()) {
+                        Text(
+                            text = remoteConfig.noticeMessage,
+                            style = AurisType.EditorialBody.copy(color = AurisColors.Ink),
+                        )
+                    }
+                }
+            }
+        }
+
+        // Live Remote Featured Shelf (pushed via auris-remote.json)
+        if (remoteFeaturedShelf != null) {
+            item(key = remoteFeaturedShelf.id) {
+                RenderShelf(
+                    shelf = remoteFeaturedShelf,
+                    currentTrackId = currentTrackId,
+                    onPlayTrack = onPlayTrack,
+                    onTrackMore = onTrackMore,
+                    onOpenAlbum = onOpenAlbum,
+                    onOpenArtist = onOpenArtist,
+                    onOpenPlaylist = onOpenPlaylist,
+                    onOpenMood = onOpenMood,
+                    onMoreShelf = onOpenBrowse,
+                )
             }
         }
 

@@ -119,7 +119,7 @@ fun SpotifyBridgeOverlay(
             }
 
             Text(
-                text = "Paste or share links from Spotify, YouTube Music, JioSaavn, Amazon Music, or Gaana — directly from Brave or any app. Auris matches every track free with zero ads.",
+                text = "Paste or share links from Spotify, YouTube Music, JioSaavn, Amazon Music, or Gaana — directly from Brave or any app. AKARI matches every original track free with zero ads.",
                 style = AurisType.EditorialBody,
             )
 

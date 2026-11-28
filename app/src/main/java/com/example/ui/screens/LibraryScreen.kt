@@ -77,7 +77,7 @@ fun LibraryScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(AurisColors.Void)
+            .background(AurisColors.ScreenCanvas)
             .statusBarsPadding()
             .testTag("library_list"),
         verticalArrangement = Arrangement.spacedBy(24.dp),
@@ -91,7 +91,7 @@ fun LibraryScreen(
             ) {
                 CrossedKeysEmblem(size = 54.dp)
                 Spacer(Modifier.height(10.dp))
-                Text(text = "AURIS · ROOM III", style = AurisType.MicroCaps)
+                Text(text = "AKARI · ROOM III", style = AurisType.MicroCaps)
                 Text(text = "Library", style = AurisType.RoomScript)
                 Spacer(Modifier.height(4.dp))
                 Text(
@@ -247,7 +247,7 @@ fun LibraryScreen(
                             Text(text = "On this phone", style = AurisType.SectionEditorial)
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                text = "Grant audio library access so Auris can play your local FLAC, WAV, AAC, and MP3 files.",
+                                text = "Grant audio library access so AKARI can play your local FLAC, WAV, AAC, and MP3 files.",
                                 style = AurisType.EditorialBody,
                             )
                             Spacer(Modifier.height(16.dp))

@@ -1,10 +1,17 @@
 package com.example.ui.screens
 
+import android.content.Intent
 import android.net.Uri
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import com.example.BuildConfig
+import com.example.data.EqualiserStore
+import com.example.sources.RemoteConfigPayload
+import coil.compose.AsyncImage
+import java.io.File
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,13 +37,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -58,6 +69,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -84,10 +96,17 @@ fun SettingsScreen(
     settings: AurisSettings,
     eqEnabled: Boolean,
     eqActiveProfile: EqProfile,
+    remoteConfig: RemoteConfigPayload? = null,
+    checkingUpdate: Boolean = false,
+    updateStatusText: String? = null,
     onBack: () -> Unit,
     onOpenEqualiser: () -> Unit,
     onOpenMusicFolders: () -> Unit,
     onOpenSpotifyBridge: () -> Unit,
+    onPickWallpaper: () -> Unit,
+    onClearWallpaper: () -> Unit,
+    onToggleAutoMatchWallpaperTheme: (Boolean) -> Unit,
+    onCheckUpdates: () -> Unit,
     onUpdateSettings: ((AurisSettings) -> AurisSettings) -> Unit,
     onClearHistory: () -> Unit,
     onClearSearches: () -> Unit,
@@ -98,21 +117,21 @@ fun SettingsScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(AurisColors.Void)
+            .background(AurisColors.ScreenCanvas)
             .statusBarsPadding()
             .testTag("settings_list"),
         verticalArrangement = Arrangement.spacedBy(22.dp),
     ) {
         item(key = "settings_header") {
             Column(modifier = Modifier.padding(top = 64.dp, start = 20.dp, end = 20.dp)) {
-                Text(text = "AURIS · PREFERENCES", style = AurisType.MicroCaps)
+                Text(text = "AKARI · PREFERENCES", style = AurisType.MicroCaps)
                 Text(text = "Settings", style = AurisType.RoomScript)
             }
         }
 
         // Sound Section
         item(key = "sound_group") {
-            SettingsCardGroup(title = "SOUND") {
+            SettingsCardGroup(title = "SOUND & STUDIO VOICE DSP") {
                 SettingsNavRow(
                     title = "Parametric Equaliser",
                     subtitle = if (eqEnabled && !eqActiveProfile.isFlat) eqActiveProfile.name else "Off · True bypass",
@@ -120,6 +139,41 @@ fun SettingsScreen(
                     onClick = onOpenEqualiser,
                     testTag = "settings_eq_row",
                 )
+                HorizontalDivider(color = AurisColors.Hairline)
+                SettingsToggleRow(
+                    title = "Studio Voice & Audio Enhancer",
+                    subtitle = "Vocal clarity presence, clean sub-bass, spatial width & soft limiter",
+                    checked = settings.studioAudioEnabled,
+                    onCheckedChange = { v -> onUpdateSettings { it.copy(studioAudioEnabled = v) } },
+                )
+                if (settings.studioAudioEnabled) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        StudioSliderRow(
+                            label = "Vocal Clarity",
+                            valueLabel = "+${"%.1f".format(settings.vocalClarityDb)} dB",
+                            value = settings.vocalClarityDb,
+                            range = 0f..6f,
+                            onValueChange = { v -> onUpdateSettings { it.copy(vocalClarityDb = v) } },
+                        )
+                        StudioSliderRow(
+                            label = "Sub-Bass Depth",
+                            valueLabel = "+${"%.1f".format(settings.bassDepthDb)} dB",
+                            value = settings.bassDepthDb,
+                            range = 0f..6f,
+                            onValueChange = { v -> onUpdateSettings { it.copy(bassDepthDb = v) } },
+                        )
+                        StudioSliderRow(
+                            label = "Stereo Soundstage",
+                            valueLabel = "${(settings.stereoWidth * 100).toInt()}%",
+                            value = settings.stereoWidth,
+                            range = 0f..1f,
+                            onValueChange = { v -> onUpdateSettings { it.copy(stereoWidth = v) } },
+                        )
+                    }
+                }
                 HorizontalDivider(color = AurisColors.Hairline)
                 SettingsToggleRow(
                     title = "Data saver",
@@ -151,6 +205,21 @@ fun SettingsScreen(
                         ),
                     )
                 }
+                HorizontalDivider(color = AurisColors.Hairline)
+                SettingsNavRow(
+                    title = "Background playback protection",
+                    subtitle = "Open App Battery settings -> set 'No restrictions' on MIUI/Xiaomi so music never auto-stops",
+                    icon = Icons.Rounded.BatteryChargingFull,
+                    onClick = {
+                        runCatching {
+                            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                data = Uri.fromParts("package", context.packageName, null)
+                            }
+                            context.startActivity(intent)
+                        }
+                    },
+                    testTag = "settings_background_battery_row",
+                )
             }
         }
 
@@ -183,39 +252,10 @@ fun SettingsScreen(
                     )
                 }
                 HorizontalDivider(color = AurisColors.Hairline)
-                Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
-                    Text("Default artwork treatment", style = AurisType.TrackTitle)
-                    Spacer(Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        ArtworkTreatment.entries.forEach { t ->
-                            val selected = t == settings.artworkTreatment
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(CircleShape)
-                                    .then(
-                                        if (selected) Modifier.background(AurisColors.Accent, CircleShape)
-                                        else Modifier.border(0.75.dp, AurisColors.HairlineStrong, CircleShape),
-                                    )
-                                    .clickable { onUpdateSettings { it.copy(artworkTreatment = t) } }
-                                    .padding(vertical = 8.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = t.label.take(4).uppercase(),
-                                    style = AurisType.MicroCaps.copy(
-                                        fontSize = 8.sp,
-                                        letterSpacing = 0.6.sp,
-                                        color = if (selected) AurisColors.Void else AurisColors.Ink,
-                                    ),
-                                )
-                            }
-                        }
-                    }
-                }
+                ArtworkTreatmentPickerRow(
+                    selected = settings.artworkTreatment,
+                    onSelect = { t -> onUpdateSettings { it.copy(artworkTreatment = t) } },
+                )
             }
         }
 
@@ -230,6 +270,16 @@ fun SettingsScreen(
                 FontStylePickerRow(
                     selectedFontId = settings.fontStyleId,
                     onSelectFont = { id -> onUpdateSettings { it.copy(fontStyleId = id) } },
+                )
+                HorizontalDivider(color = AurisColors.Hairline)
+                CustomWallpaperRow(
+                    wallpaperPath = settings.wallpaperPath,
+                    wallpaperDim = settings.wallpaperDim,
+                    autoMatchTheme = settings.autoMatchWallpaperTheme,
+                    onPickWallpaper = onPickWallpaper,
+                    onClearWallpaper = onClearWallpaper,
+                    onToggleAutoMatchTheme = onToggleAutoMatchWallpaperTheme,
+                    onDimChange = { dim -> onUpdateSettings { it.copy(wallpaperDim = dim) } },
                 )
                 HorizontalDivider(color = AurisColors.Hairline)
                 SettingsToggleRow(
@@ -303,17 +353,37 @@ fun SettingsScreen(
             }
         }
 
+        // Live Remote Config & In-App GitHub Updates Section
+        item(key = "updates_group") {
+            LiveUpdatesCard(
+                githubRepo = settings.githubRepo,
+                remoteConfig = remoteConfig,
+                checkingUpdate = checkingUpdate,
+                updateStatusText = updateStatusText,
+                onSaveRepo = { repo ->
+                    onUpdateSettings { it.copy(githubRepo = repo.trim()) }
+                    onCheckUpdates()
+                },
+                onCheckUpdates = onCheckUpdates,
+                onOpenDownload = { url ->
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    }
+                },
+            )
+        }
+
         // About Section
         item(key = "about_group") {
-            SettingsCardGroup(title = "ABOUT AURIS") {
+            SettingsCardGroup(title = "ABOUT AKARI") {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(text = "Auris · Version 2.0.0", style = AurisType.TrackTitle)
+                    Text(text = "AKARI · Version ${BuildConfig.VERSION_NAME}", style = AurisType.TrackTitle)
                     Text(
-                        text = "Created by Rahul Debnath",
+                        text = "Created by Rahul Debnath · @debnathrahul18182112-lab",
                         style = AurisType.CapsuleCaps.copy(color = AurisColors.Accent),
                     )
                     Text(
-                        text = "Package com.rahul.auris · Multi-source free streaming (YouTube Music, JioSaavn 320 kbps, Spotify/Amazon/Gaana link bridge). Zero tracking, zero ads.",
+                        text = "Package com.rahul.auris · Original-artist multi-platform music, Studio Voice Clarity DSP, Auto-Matching Custom Wallpaper & Glowy Themes, and seamless in-place GitHub APK updates. Zero tracking, zero ads.",
                         style = AurisType.EditorialBody,
                     )
                 }
@@ -360,17 +430,30 @@ fun EqualiserScreen(
         }
     }
 
+    val defaultFeatured = remember(headphones, search) {
+        headphones.filter {
+            it.brand.equals("Default", ignoreCase = true) && (
+                search.isBlank() ||
+                    it.name.contains(search, true) ||
+                    (it.note?.contains(search, true) == true)
+                )
+        }
+    }
+
     val filteredHeadphones = remember(headphones, search) {
-        if (search.isBlank()) headphones
-        else headphones.filter {
-            it.name.contains(search, true) || (it.brand?.contains(search, true) == true)
+        headphones.filter {
+            !it.brand.equals("Default", ignoreCase = true) && (
+                search.isBlank() ||
+                    it.name.contains(search, true) ||
+                    (it.brand?.contains(search, true) == true)
+                )
         }
     }
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(AurisColors.Void)
+            .background(AurisColors.ScreenCanvas)
             .statusBarsPadding()
             .testTag("equaliser_list"),
         verticalArrangement = Arrangement.spacedBy(20.dp),
@@ -398,7 +481,7 @@ fun EqualiserScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (enabled) activeProfile.name else "Bypassed (Flat)",
+                            text = if (enabled && !activeProfile.isFlat) activeProfile.name else "Bypassed (Flat)",
                             style = AurisType.SectionEditorial.copy(fontSize = 22.sp),
                         )
                         val headroom = if (enabled) activeProfile.peakBoostDb() else 0.0
@@ -439,17 +522,29 @@ fun EqualiserScreen(
             }
         }
 
-        // Import AutoEq / Wavelet button
-        item(key = "eq_import") {
-            GlassPillButton(
-                text = "Import AutoEq / Wavelet (.txt)",
-                leadingIcon = Icons.Rounded.UploadFile,
-                onClick = { importLauncher.launch(arrayOf("text/plain", "*/*")) },
-                testTag = "eq_import_button",
+        // Quick Actions: Reset to Default Featured + Import AutoEq / Wavelet
+        item(key = "eq_actions") {
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp),
-            )
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                GlassPillButton(
+                    text = "Default Featured",
+                    filled = selectedId == EqualiserStore.DEFAULT_FEATURED_ID && enabled,
+                    onClick = { onSelectProfile(EqualiserStore.DEFAULT_FEATURED_ID) },
+                    testTag = "eq_default_featured_button",
+                    modifier = Modifier.weight(1f),
+                )
+                GlassPillButton(
+                    text = "Import (.txt)",
+                    leadingIcon = Icons.Rounded.UploadFile,
+                    onClick = { importLauncher.launch(arrayOf("text/plain", "*/*")) },
+                    testTag = "eq_import_button",
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
 
         // Imported Profiles
@@ -469,20 +564,41 @@ fun EqualiserScreen(
 
         // Acoustic Tunings (7 presets)
         item(key = "eq_tunings_header") {
-            EditorialSectionHeader(title = "Tunings", strapline = "CURATED CURVES")
+            EditorialSectionHeader(title = "Tunings", strapline = "CURATED STUDIO CURVES")
         }
         items(tunings, key = { it.id }) { profile ->
             EqProfileRow(
                 profile = profile,
-                selected = profile.id == selectedId && (enabled || profile.isFlat),
+                selected = if (profile.isFlat) !enabled else (profile.id == selectedId && enabled),
                 onClick = { onSelectProfile(profile.id) },
             )
         }
 
-        // 39 AutoEq Headphones + Filter Search
+        // Default Featured Headphones & Devices (pinned BEFORE Apple & other brands!)
+        if (defaultFeatured.isNotEmpty()) {
+            item(key = "eq_default_featured_header") {
+                EditorialSectionHeader(
+                    title = "Default Featured",
+                    strapline = "RECOMMENDED FOR ANY HEADPHONES · BEFORE BRAND LIST",
+                )
+            }
+            items(defaultFeatured, key = { it.id }) { profile ->
+                EqProfileRow(
+                    profile = profile,
+                    selected = profile.id == selectedId && enabled,
+                    featured = true,
+                    onClick = { onSelectProfile(profile.id) },
+                )
+            }
+        }
+
+        // Brand AutoEq Headphones (Apple, Sony, Sennheiser, etc.) + Filter Search
         item(key = "eq_hp_header") {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                EditorialSectionHeader(title = "Headphones", strapline = "AUTOEQ CORRECTIONS · ${headphones.size}")
+                EditorialSectionHeader(
+                    title = "Headphones",
+                    strapline = "APPLE, SONY, SENNHEISER & AUTOEQ · ${filteredHeadphones.size}",
+                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -496,7 +612,7 @@ fun EqualiserScreen(
                     Spacer(Modifier.width(10.dp))
                     Box(Modifier.weight(1f)) {
                         if (search.isEmpty()) {
-                            Text("Filter Sony, Sennheiser, Apple, Focal…", style = AurisType.TrackSubtitle)
+                            Text("Filter Default, Apple, Sony, Sennheiser…", style = AurisType.TrackSubtitle)
                         }
                         BasicTextField(
                             value = search,
@@ -583,19 +699,38 @@ private fun EqResponseGraph(profile: EqProfile, modifier: Modifier = Modifier) {
 private fun EqProfileRow(
     profile: EqProfile,
     selected: Boolean,
+    featured: Boolean = false,
     onClick: () -> Unit,
     onDelete: (() -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(horizontal = 14.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .then(
+                when {
+                    selected -> Modifier
+                        .background(AurisColors.Accent.copy(alpha = 0.14f), RoundedCornerShape(16.dp))
+                        .border(1.dp, AurisColors.Accent.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                    featured -> Modifier
+                        .background(AurisColors.SurfaceElevated.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                        .border(0.75.dp, AurisColors.HairlineStrong, RoundedCornerShape(16.dp))
+                    else -> Modifier
+                },
+            )
             .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            val title = if (!profile.brand.isNullOrBlank()) "${profile.brand} ${profile.name}" else profile.name
-            Text(text = title, style = AurisType.TrackTitle)
+            val title = if (!profile.brand.isNullOrBlank()) "${profile.brand} · ${profile.name}" else profile.name
+            Text(
+                text = title,
+                style = AurisType.TrackTitle.copy(
+                    color = if (selected) AurisColors.Accent else AurisColors.Ink,
+                ),
+            )
             val sub = profile.note ?: profile.by?.let { "Measured by $it · ${profile.filters.size} bands" } ?: ""
             if (sub.isNotBlank()) {
                 Text(text = sub, style = AurisType.TrackSubtitle)
@@ -634,7 +769,7 @@ fun MusicFoldersScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(AurisColors.Void)
+            .background(AurisColors.ScreenCanvas)
             .statusBarsPadding(),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -766,11 +901,72 @@ private fun SettingsNavRow(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
+private fun ArtworkTreatmentPickerRow(
+    selected: ArtworkTreatment,
+    onSelect: (ArtworkTreatment) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Column {
+            Text(text = "Default artwork treatment", style = AurisType.TrackTitle)
+            Text(
+                text = if (selected == ArtworkTreatment.ORIGINAL) {
+                    "Original · Stabilized crisp album covers (Recommended)"
+                } else {
+                    "${selected.label} · GPU-stabilized editorial filter"
+                },
+                style = AurisType.TrackSubtitle,
+            )
+        }
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ArtworkTreatment.entries.forEach { t ->
+                val isSelected = t == selected
+                Box(
+                    modifier = Modifier
+                        .testTag("artwork_treatment_${t.name.lowercase()}")
+                        .clip(CircleShape)
+                        .then(
+                            if (isSelected) Modifier.background(AurisColors.Accent, CircleShape)
+                            else Modifier
+                                .background(AurisColors.SurfaceElevated.copy(alpha = 0.65f), CircleShape)
+                                .border(0.75.dp, AurisColors.HairlineStrong, CircleShape),
+                        )
+                        .clickable { onSelect(t) }
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = t.label,
+                        style = AurisType.CapsuleCaps.copy(
+                            fontSize = 11.sp,
+                            letterSpacing = 0.6.sp,
+                            color = if (isSelected) AurisColors.Void else AurisColors.Ink,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun ThemePickerRow(
     selectedThemeId: String,
     onSelectTheme: (String) -> Unit,
 ) {
     val active = AurisPaletteTheme.byId(selectedThemeId)
+    val classicThemes = remember { AurisPaletteTheme.entries.filterNot { it.isGlowy } }
+    val glowyThemes = remember { AurisPaletteTheme.entries.filter { it.isGlowy } }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -783,13 +979,12 @@ private fun ThemePickerRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(text = "Colour Theme", style = AurisType.TrackTitle)
+                Text(text = "Colour & Glowy Themes", style = AurisType.TrackTitle)
                 Text(text = "${active.label} · ${active.tagline}", style = AurisType.TrackSubtitle)
             }
-            // Live colour preview dot
             Box(
                 modifier = Modifier
-                    .size(24.dp)
+                    .size(26.dp)
                     .clip(CircleShape)
                     .background(active.palette.canvas)
                     .border(2.dp, active.palette.accent, CircleShape),
@@ -797,64 +992,121 @@ private fun ThemePickerRow(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(8.dp)
+                        .size(10.dp)
                         .clip(CircleShape)
-                        .background(active.palette.accent),
+                        .background(
+                            Brush.radialGradient(
+                                listOf(active.palette.accent, active.palette.glowSecondary),
+                            ),
+                        ),
                 )
             }
         }
 
-        // Circular swatch row + pill labels
+        // New Glowy Themes section
+        Text(
+            text = "GLOWY THEMES · LUMINOUS HALO",
+            style = AurisType.MicroCaps.copy(color = AurisColors.Accent),
+        )
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            AurisPaletteTheme.entries.forEach { entry ->
-                val isSelected = entry.id == active.id
-                Row(
-                    modifier = Modifier
-                        .testTag("theme_pill_${entry.id}")
-                        .clip(CircleShape)
-                        .background(
-                            if (isSelected) entry.palette.accent.copy(alpha = 0.22f)
-                            else AurisColors.SurfaceElevated.copy(alpha = 0.65f),
-                        )
-                        .border(
-                            width = if (isSelected) 1.4.dp else 0.75.dp,
-                            color = if (isSelected) entry.palette.accent else AurisColors.HairlineStrong,
-                            shape = CircleShape,
-                        )
-                        .clickable { onSelectTheme(entry.id) }
-                        .padding(start = 8.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(18.dp)
-                            .clip(CircleShape)
-                            .background(entry.palette.canvas)
-                            .border(1.5.dp, entry.palette.accent, CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(entry.palette.accent),
-                        )
-                    }
-                    Text(
-                        text = entry.label,
-                        style = AurisType.CapsuleCaps.copy(
-                            fontSize = 11.sp,
-                            color = if (isSelected) AurisColors.Ink else AurisColors.InkSecondary,
-                        ),
-                    )
-                }
+            glowyThemes.forEach { entry ->
+                ThemePillChip(
+                    entry = entry,
+                    isSelected = entry.id == active.id,
+                    onClick = { onSelectTheme(entry.id) },
+                )
             }
         }
+
+        // Classic Themes section
+        Text(
+            text = "CLASSIC PALETTES",
+            style = AurisType.MicroCaps,
+        )
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            classicThemes.forEach { entry ->
+                ThemePillChip(
+                    entry = entry,
+                    isSelected = entry.id == active.id,
+                    onClick = { onSelectTheme(entry.id) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemePillChip(
+    entry: AurisPaletteTheme,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .testTag("theme_pill_${entry.id}")
+            .clip(CircleShape)
+            .background(
+                when {
+                    isSelected && entry.isGlowy -> Brush.horizontalGradient(
+                        listOf(
+                            entry.palette.accent.copy(alpha = 0.30f),
+                            entry.palette.glowSecondary.copy(alpha = 0.24f),
+                        ),
+                    )
+                    isSelected -> SolidColor(entry.palette.accent.copy(alpha = 0.22f))
+                    entry.isGlowy -> Brush.horizontalGradient(
+                        listOf(
+                            entry.palette.canvas.copy(alpha = 0.90f),
+                            entry.palette.accent.copy(alpha = 0.14f),
+                        ),
+                    )
+                    else -> SolidColor(AurisColors.SurfaceElevated.copy(alpha = 0.65f))
+                },
+            )
+            .border(
+                width = if (isSelected) 1.5.dp else if (entry.isGlowy) 1.dp else 0.75.dp,
+                color = if (isSelected) entry.palette.accent else if (entry.isGlowy) entry.palette.accent.copy(alpha = 0.55f) else AurisColors.HairlineStrong,
+                shape = CircleShape,
+            )
+            .clickable(onClick = onClick)
+            .padding(start = 8.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(18.dp)
+                .clip(CircleShape)
+                .background(entry.palette.canvas)
+                .border(1.5.dp, entry.palette.accent, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(if (entry.isGlowy) 9.dp else 7.dp)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.radialGradient(
+                            listOf(entry.palette.accent, entry.palette.glowSecondary),
+                        ),
+                    ),
+            )
+        }
+        Text(
+            text = entry.label,
+            style = AurisType.CapsuleCaps.copy(
+                fontSize = 11.sp,
+                color = if (isSelected) AurisColors.Ink else AurisColors.InkSecondary,
+            ),
+        )
     }
 }
 
@@ -881,4 +1133,237 @@ private fun FontStylePickerRow(
         )
     }
 }
+
+@Composable
+private fun StudioSliderRow(
+    label: String,
+    valueLabel: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(text = label, style = AurisType.TrackSubtitle.copy(color = AurisColors.Ink))
+            Text(text = valueLabel, style = AurisType.MonoData.copy(color = AurisColors.Accent))
+        }
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = range,
+            colors = SliderDefaults.colors(
+                thumbColor = AurisColors.Accent,
+                activeTrackColor = AurisColors.Accent,
+                inactiveTrackColor = AurisColors.InkDim,
+            ),
+        )
+    }
+}
+
+@Composable
+private fun CustomWallpaperRow(
+    wallpaperPath: String,
+    wallpaperDim: Float,
+    autoMatchTheme: Boolean,
+    onPickWallpaper: () -> Unit,
+    onClearWallpaper: () -> Unit,
+    onToggleAutoMatchTheme: (Boolean) -> Unit,
+    onDimChange: (Float) -> Unit,
+) {
+    val file = remember(wallpaperPath) {
+        if (wallpaperPath.isNotBlank()) File(wallpaperPath).takeIf { it.exists() } else null
+    }
+    val hasWallpaper = file != null
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column {
+            Text(text = "Custom App Wallpaper", style = AurisType.TrackTitle)
+            Text(
+                text = if (hasWallpaper) {
+                    "Gallery wallpaper active · auto-adapts glow theme to photo"
+                } else {
+                    "Pick any photo from your phone gallery as AKARI app backdrop"
+                },
+                style = AurisType.TrackSubtitle,
+            )
+        }
+        if (file != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(92.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .border(1.dp, AurisColors.Accent.copy(alpha = 0.5f), RoundedCornerShape(14.dp)),
+            ) {
+                AsyncImage(
+                    model = file,
+                    contentDescription = "Selected custom wallpaper preview",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(AurisColors.Void.copy(alpha = wallpaperDim)),
+                )
+                Text(
+                    text = "LIVE PREVIEW · ${(wallpaperDim * 100).toInt()}% TINT",
+                    style = AurisType.MicroCaps.copy(color = AurisColors.Ink),
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(10.dp),
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            GlassPillButton(
+                text = if (hasWallpaper) "Change Photo" else "Choose Wallpaper",
+                leadingIcon = Icons.Rounded.Wallpaper,
+                filled = !hasWallpaper,
+                onClick = onPickWallpaper,
+                testTag = "settings_pick_wallpaper_button",
+                modifier = Modifier.weight(1f),
+            )
+            if (hasWallpaper) {
+                GlassPillButton(
+                    text = "Remove",
+                    onClick = onClearWallpaper,
+                    testTag = "settings_remove_wallpaper_button",
+                    modifier = Modifier.weight(0.75f),
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                Text(text = "Auto-match theme to wallpaper", style = AurisType.TrackSubtitle.copy(color = AurisColors.Ink))
+                Text(
+                    text = "Automatically switch colour & glow theme when wallpaper changes",
+                    style = AurisType.TrackSubtitle,
+                )
+            }
+            PillToggle(
+                checked = autoMatchTheme,
+                onCheckedChange = onToggleAutoMatchTheme,
+                testTag = "settings_auto_match_wallpaper_theme_toggle",
+            )
+        }
+        if (hasWallpaper) {
+            StudioSliderRow(
+                label = "Wallpaper Tint & Dim",
+                valueLabel = "${(wallpaperDim * 100).toInt()}%",
+                value = wallpaperDim,
+                range = 0.20f..0.85f,
+                onValueChange = onDimChange,
+            )
+        }
+    }
+}
+
+@Composable
+private fun LiveUpdatesCard(
+    githubRepo: String,
+    remoteConfig: RemoteConfigPayload?,
+    checkingUpdate: Boolean,
+    updateStatusText: String?,
+    onSaveRepo: (String) -> Unit,
+    onCheckUpdates: () -> Unit,
+    onOpenDownload: (String) -> Unit,
+) {
+    var repoDraft by remember(githubRepo) { mutableStateOf(githubRepo) }
+    val resolvedDownloadUrl = remoteConfig?.downloadUrl?.ifBlank {
+        "https://github.com/${repoDraft.ifBlank { BuildConfig.GITHUB_REPO }}/actions"
+    } ?: "https://github.com/${repoDraft.ifBlank { BuildConfig.GITHUB_REPO }}/actions"
+
+    SettingsCardGroup(title = "LIVE UPDATES & REMOTE CONFIG") {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(text = "GitHub Live Sync & In-App Updater", style = AurisType.TrackTitle)
+                Text(
+                    text = "Updates notices, featured drops & checks new GitHub APK releases automatically without reinstalling.",
+                    style = AurisType.TrackSubtitle,
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(AurisColors.SurfaceElevated.copy(alpha = 0.72f))
+                    .border(0.75.dp, AurisColors.HairlineStrong, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BasicTextField(
+                    value = repoDraft,
+                    onValueChange = { repoDraft = it },
+                    singleLine = true,
+                    textStyle = AurisType.MonoData.copy(color = AurisColors.Ink, fontSize = 12.sp),
+                    cursorBrush = SolidColor(AurisColors.Accent),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("settings_github_repo_input"),
+                )
+            }
+
+            if (!updateStatusText.isNullOrBlank()) {
+                Text(
+                    text = updateStatusText,
+                    style = AurisType.MonoData.copy(
+                        color = if (remoteConfig?.hasUpdate == true) AurisColors.Accent else AurisColors.InkSecondary,
+                    ),
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                GlassPillButton(
+                    text = if (checkingUpdate) "Checking…" else "Check Updates",
+                    leadingIcon = Icons.Rounded.Refresh,
+                    filled = remoteConfig?.hasUpdate != true,
+                    onClick = {
+                        if (repoDraft.trim() != githubRepo) {
+                            onSaveRepo(repoDraft.trim())
+                        } else {
+                            onCheckUpdates()
+                        }
+                    },
+                    testTag = "settings_check_updates_button",
+                    modifier = Modifier.weight(1f),
+                )
+                GlassPillButton(
+                    text = if (remoteConfig?.hasUpdate == true) "Download v${remoteConfig.latestVersion}" else "GitHub Link",
+                    leadingIcon = Icons.Rounded.OpenInNew,
+                    filled = remoteConfig?.hasUpdate == true,
+                    onClick = { onOpenDownload(resolvedDownloadUrl) },
+                    testTag = "settings_github_link_button",
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
 

@@ -622,11 +622,11 @@ fun AurisColophon(modifier: Modifier = Modifier) {
         LightCross(size = 18.dp, tint = AurisColors.Accent)
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "Auris",
+            text = "AKARI",
             style = AurisType.WordmarkScript.copy(fontSize = 30.sp, lineHeight = 34.sp),
         )
         Text(
-            text = "BY RAHUL DEBNATH · EDITION 2.0.0",
+            text = "BY RAHUL DEBNATH · EDITION 2.1.0",
             style = AurisType.MicroCaps.copy(color = AurisColors.InkTertiary),
             textAlign = TextAlign.Center,
         )

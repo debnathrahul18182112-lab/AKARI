@@ -14,8 +14,8 @@ import com.example.ui.theme.LocalLiquidGlass
 
 /**
  * Liquid Glass surface: translucent theme-tinted glass with a subtle diagonal specular
- * sheen and crisp luminous accent-kissed hairline rim. Falls back to clean matte glass
- * when the user switches to Simple Glass in Settings.
+ * sheen and crisp luminous accent-kissed hairline rim. Automatically illuminates with
+ * dual-accent neon rim bloom when any Glowy Theme is active.
  */
 @Composable
 fun Modifier.aurisGlass(
@@ -24,16 +24,26 @@ fun Modifier.aurisGlass(
     darkBackdrop: Boolean = true,
 ): Modifier {
     val liquid = LocalLiquidGlass.current
+    val glowy = AurisColors.IsGlowy
     val surfaceTop = AurisColors.SurfaceElevated
     val surfaceBase = AurisColors.Surface
     val canvasDeep = AurisColors.Void
     val accent = AurisColors.Accent
+    val secondaryGlow = AurisColors.GlowSecondary
 
     val fillBrush = when {
         !liquid -> Brush.verticalGradient(
             listOf(
                 if (darkBackdrop) surfaceTop.copy(alpha = 0.94f) else surfaceTop.copy(alpha = 0.88f),
                 if (darkBackdrop) surfaceBase.copy(alpha = 0.96f) else surfaceBase.copy(alpha = 0.90f),
+            ),
+        )
+        glowy -> Brush.linearGradient(
+            listOf(
+                accent.copy(alpha = if (frosted) 0.22f else 0.14f),
+                surfaceTop.copy(alpha = 0.78f),
+                surfaceBase.copy(alpha = 0.84f),
+                secondaryGlow.copy(alpha = 0.12f),
             ),
         )
         frosted -> Brush.linearGradient(
@@ -59,22 +69,31 @@ fun Modifier.aurisGlass(
         )
     }
 
-    val rimBrush = if (liquid) {
-        Brush.verticalGradient(
+    val rimBrush = when {
+        glowy && liquid -> Brush.linearGradient(
+            listOf(
+                accent.copy(alpha = 0.78f),
+                Color(0x55FFFFFF),
+                secondaryGlow.copy(alpha = 0.58f),
+                accent.copy(alpha = 0.30f),
+            ),
+        )
+        liquid -> Brush.verticalGradient(
             listOf(
                 if (frosted) accent.copy(alpha = 0.45f) else Color(0x4AFFFFFF),
                 accent.copy(alpha = 0.16f),
                 AurisColors.Hairline,
             ),
         )
-    } else {
-        Brush.verticalGradient(
+        else -> Brush.verticalGradient(
             listOf(AurisColors.HairlineStrong, AurisColors.Hairline),
         )
     }
 
+    val rimWidth = if (glowy && liquid) 1.15.dp else 0.75.dp
+
     return this
         .clip(shape)
         .background(fillBrush, shape)
-        .border(0.75.dp, rimBrush, shape)
+        .border(rimWidth, rimBrush, shape)
 }

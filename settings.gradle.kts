@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "auris"
+rootProject.name = "AKARI"
 
 include(":app")

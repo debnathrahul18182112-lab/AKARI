@@ -122,7 +122,7 @@ fun NowPlayingSheet(
         modifier = Modifier
             .fillMaxSize()
             .offset { IntOffset(0, dragOffsetY.roundToInt().coerceAtLeast(0)) }
-            .background(AurisColors.Void)
+            .background(if (AurisColors.hasCustomWallpaper) AurisColors.Void.copy(alpha = 0.56f) else AurisColors.Void)
             .pointerInput(Unit) {
                 detectVerticalDragGestures(
                     onDragEnd = {

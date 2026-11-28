@@ -118,12 +118,25 @@ class PlaybackController(
                     if (track.source == SourceOrigin.YTMUSIC) {
                         ytStreamResolver.forget(track.id)
                     }
-                    loadCurrentTrack(
-                        autoPlay = resumePlay,
-                        startPositionMs = resumeMs,
-                        isRecovery = true,
-                        preferAlternateSource = attempts >= 1,
-                    )
+                    scope.launch {
+                        // Brief backoff lets flaky mobile/Wi-Fi handoffs settle before retrying
+                        delay(if (attempts == 0) 400L else 1200L)
+                        if (_state.value.currentTrack?.id == track.id) {
+                            loadCurrentTrack(
+                                autoPlay = resumePlay,
+                                startPositionMs = resumeMs,
+                                isRecovery = true,
+                                preferAlternateSource = attempts % 2 == 1,
+                            )
+                        }
+                    }
+                    return
+                }
+                // All retries exhausted on this track: if more tracks exist in queue, skip smoothly instead of stopping music!
+                val st = _state.value
+                if (st.queue.size > 1 && (st.currentIndex + 1 < st.queue.size || st.repeatMode == RepeatMode.ALL)) {
+                    Log.w(TAG, "Skipping unrecoverable track ${track.id} to keep music playing")
+                    skipNext(allowRadioFallback = true)
                     return
                 }
             }
@@ -393,14 +406,35 @@ class PlaybackController(
             if (jumpToFirstNew) {
                 _state.update { it.copy(isBuffering = true) }
             }
-            val radio = when (seedTrack.source) {
-                SourceOrigin.SAAVN -> {
+            val radio = when {
+                com.example.sources.MultiSourceClient.isExternalCatalogId(seedTrack.id) -> {
+                    val q = seedTrack.primaryArtist?.name?.takeIf { it.isNotBlank() } ?: seedTrack.title
+                    val yt = ytMusicClient.search(q, SearchFilter.SONGS)
+                        .shelves.flatMap { it.items }
+                        .filterIsInstance<ShelfItem.SongItem>()
+                        .map { it.track }
+                    yt.ifEmpty { saavnClient.searchSongs(q, 14) }
+                }
+                seedTrack.source == SourceOrigin.SAAVN -> {
                     val rec = saavnClient.recommendations(seedTrack.id)
-                    if (rec.isNotEmpty()) rec else saavnClient.searchSongs(seedTrack.primaryArtist?.name ?: seedTrack.title, 12)
+                    val q = seedTrack.primaryArtist?.name?.takeIf { it.isNotBlank() } ?: seedTrack.title
+                    rec.ifEmpty { saavnClient.searchSongs(q, 14) }
+                        .ifEmpty {
+                            ytMusicClient.search(q, SearchFilter.SONGS)
+                                .shelves.flatMap { it.items }
+                                .filterIsInstance<ShelfItem.SongItem>()
+                                .map { it.track }
+                        }
                 }
                 else -> {
                     val yt = ytMusicClient.upNextRadio(seedTrack.id)
-                    if (yt.isNotEmpty()) yt else saavnClient.searchSongs(seedTrack.primaryArtist?.name ?: seedTrack.title, 12)
+                    val q = seedTrack.primaryArtist?.name?.takeIf { it.isNotBlank() } ?: seedTrack.title
+                    yt.ifEmpty {
+                        ytMusicClient.search(q, SearchFilter.SONGS)
+                            .shelves.flatMap { it.items }
+                            .filterIsInstance<ShelfItem.SongItem>()
+                            .map { it.track }
+                    }.ifEmpty { saavnClient.searchSongs(q, 14) }
                 }
             }.filterNot { cand -> _state.value.queue.any { it.id == cand.id } }
 
@@ -545,30 +579,41 @@ class PlaybackController(
     }
 
     /**
-     * Resolves a track from its native platform first, and automatically cross-falls back
-     * between JioSaavn (320 kbps AAC) and YouTube Music so songs unavailable on one source
-     * still play seamlessly for free.
+     * Resolves the genuine ORIGINAL studio recording for every track across YouTube Music,
+     * JioSaavn 320 kbps, Deezer, Apple Music, and Spotify links — strictly verifying artist
+     * and duration so cover singers or different artists never substitute the original song.
      */
     private suspend fun resolveStreamWithCrossFallback(
         track: Track,
         dataSaver: Boolean,
         preferAlternateSource: Boolean,
     ): PlayableStream? {
+        if (com.example.sources.MultiSourceClient.isExternalCatalogId(track.id)) {
+            // Official YouTube Music studio audio first (exact global catalogue match for Spotify/Deezer/Apple),
+            // with strict artist-verified JioSaavn 320 kbps fallback.
+            return if (!preferAlternateSource) {
+                resolveViaYoutubeQuery(track.title, track.artistText, track.durationMs, dataSaver)
+                    ?: saavnClient.resolveByQuery(track.title, track.artistText, track.durationMs, dataSaver)
+            } else {
+                saavnClient.resolveByQuery(track.title, track.artistText, track.durationMs, dataSaver)
+                    ?: resolveViaYoutubeQuery(track.title, track.artistText, track.durationMs, dataSaver)
+            }
+        }
         return when (track.source) {
             SourceOrigin.SAAVN -> {
                 if (!preferAlternateSource) {
                     saavnClient.resolveStream(track.id, dataSaver)?.let { return it }
                 }
-                // Cross-fallback to YouTube Music by title + artist
-                resolveViaYoutubeQuery(track.title, track.artistText, dataSaver)
+                resolveViaYoutubeQuery(track.title, track.artistText, track.durationMs, dataSaver)
                     ?: saavnClient.resolveStream(track.id, dataSaver)
             }
             else -> {
                 if (!preferAlternateSource) {
                     ytStreamResolver.resolve(track.id, dataSaver)?.let { return it }
                 }
-                // Cross-fallback to JioSaavn 320 kbps if YT Music refused/unavailable!
-                saavnClient.resolveByQuery(track.title, track.artistText, dataSaver)
+                // Cross-fallback ONLY to verified exact-artist original on JioSaavn or official YT Music alternate
+                saavnClient.resolveByQuery(track.title, track.artistText, track.durationMs, dataSaver)
+                    ?: resolveViaYoutubeQuery(track.title, track.artistText, track.durationMs, dataSaver, excludeId = track.id)
                     ?: ytStreamResolver.resolve(track.id, dataSaver)
             }
         }
@@ -577,20 +622,28 @@ class PlaybackController(
     private suspend fun resolveViaYoutubeQuery(
         title: String,
         artist: String,
+        durationMs: Long,
         dataSaver: Boolean,
+        excludeId: String? = null,
     ): PlayableStream? {
-        val query = listOf(title, artist.substringBefore(","))
+        val primaryArtist = artist.substringBefore(",").trim()
+        val query = listOf(title, primaryArtist)
             .filter { it.isNotBlank() }
             .joinToString(" ")
             .trim()
         if (query.isBlank()) return null
-        val ytTrack = ytMusicClient.search(query, SearchFilter.SONGS)
+        val candidates = ytMusicClient.search(query, SearchFilter.SONGS)
             .shelves.flatMap { it.items }
             .filterIsInstance<ShelfItem.SongItem>()
             .map { it.track }
-            .firstOrNull()
-            ?: return null
-        return ytStreamResolver.resolve(ytTrack.id, dataSaver)
+            .filterNot { it.id == excludeId }
+        val verified = com.example.sources.OriginalTrackMatcher.pickBestOriginal(
+            candidates = candidates,
+            targetTitle = title,
+            targetArtist = artist,
+            targetDurationMs = durationMs,
+        ) ?: return null
+        return ytStreamResolver.resolve(verified.id, dataSaver)
     }
 
     private fun buildMediaSource(
@@ -749,7 +802,7 @@ class PlaybackController(
 
     private companion object {
         const val TAG = "PlaybackController"
-        const val MAX_RECOVERIES = 2
-        const val RECOVERY_WINDOW_MS = 60_000L
+        const val MAX_RECOVERIES = 4
+        const val RECOVERY_WINDOW_MS = 120_000L
     }
 }

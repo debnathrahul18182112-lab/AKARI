@@ -3,6 +3,7 @@ package com.example.player
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.PowerManager
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -11,6 +12,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
@@ -26,10 +28,26 @@ class PlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
     private var player: ExoPlayer? = null
+    private var cpuWakeLock: PowerManager.WakeLock? = null
+
+    private val keepAliveListener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            updateWakeLock()
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            updateWakeLock()
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
         val app = application as AurisApp
+
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        cpuWakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "akari:audio_playback")?.apply {
+            setReferenceCounted(false)
+        }
 
         val renderersFactory = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(
@@ -44,12 +62,24 @@ class PlaybackService : MediaSessionService() {
             }
         }
 
+        // Generous 2-minute ahead buffer prevents MIUI/Doze network ticks from cutting off songs
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                30_000,   // minBufferMs
+                120_000,  // maxBufferMs
+                1_500,    // bufferForPlaybackMs
+                3_000,    // bufferForPlaybackAfterRebufferMs
+            )
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
+
         val okHttpFactory = OkHttpDataSource.Factory(app.httpClient)
         val dataSourceFactory = DefaultDataSource.Factory(this, okHttpFactory)
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
 
         val exo = ExoPlayer.Builder(this, renderersFactory)
             .setMediaSourceFactory(mediaSourceFactory)
+            .setLoadControl(loadControl)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -61,6 +91,7 @@ class PlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
 
+        exo.addListener(keepAliveListener)
         player = exo
 
         val launchIntent = Intent(this, MainActivity::class.java).apply {
@@ -76,7 +107,7 @@ class PlaybackService : MediaSessionService() {
         // Wrap ExoPlayer in a ForwardingPlayer that exposes Previous / Next / Play-Pause
         // commands to Android System Media Notification, MIUI Control Center, Lock Screen,
         // and Bluetooth headsets, delegating queue skips directly to PlaybackController.
-        val sessionPlayer = AurisSessionPlayer(exo, app.playbackController)
+        val sessionPlayer = AkariSessionPlayer(exo, app.playbackController)
 
         mediaSession = MediaSession.Builder(this, sessionPlayer)
             .setSessionActivity(sessionPendingIntent)
@@ -85,16 +116,41 @@ class PlaybackService : MediaSessionService() {
         app.playbackController.attachPlayer(exo)
     }
 
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        super.onStartCommand(intent, flags, startId)
+        return START_STICKY
+    }
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val exo = player
-        if (exo == null || !exo.playWhenReady || exo.mediaItemCount == 0) {
+        val keepPlaying = exo != null && (exo.isPlaying || exo.playWhenReady || exo.playbackState == Player.STATE_BUFFERING)
+        if (!keepPlaying) {
             stopSelf()
         }
     }
 
+    private fun updateWakeLock() {
+        val exo = player ?: return
+        val active = exo.isPlaying || (exo.playWhenReady && exo.playbackState == Player.STATE_BUFFERING)
+        runCatching {
+            val wl = cpuWakeLock ?: return
+            if (active && !wl.isHeld) {
+                // Hold CPU awake while actively streaming/playing (auto-timeout safety cap of 4 hours)
+                wl.acquire(4 * 60 * 60 * 1000L)
+            } else if (!active && wl.isHeld) {
+                wl.release()
+            }
+        }
+    }
+
     override fun onDestroy() {
+        runCatching {
+            if (cpuWakeLock?.isHeld == true) cpuWakeLock?.release()
+        }
+        cpuWakeLock = null
+        player?.removeListener(keepAliveListener)
         val app = application as? AurisApp
         app?.playbackController?.detachPlayer()
         mediaSession?.release()
@@ -106,9 +162,9 @@ class PlaybackService : MediaSessionService() {
 
     /**
      * Bridges MediaSession transport controls (Notification shade, Lock Screen, Bluetooth)
-     * with Auris's multi-source queue in [PlaybackController].
+     * with AKARI's multi-source queue in [PlaybackController].
      */
-    private class AurisSessionPlayer(
+    private class AkariSessionPlayer(
         exo: ExoPlayer,
         private val controller: PlaybackController,
     ) : ForwardingPlayer(exo) {

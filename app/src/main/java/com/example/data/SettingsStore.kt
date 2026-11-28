@@ -2,12 +2,12 @@ package com.example.data
 
 import android.content.Context
 import androidx.compose.runtime.Immutable
+import com.example.BuildConfig
 import com.example.model.ArtworkTreatment
 import com.example.model.LyricsStyle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 
 @Immutable
 data class SpotifyLinkedEntry(
@@ -19,7 +19,7 @@ data class SpotifyLinkedEntry(
 @Immutable
 data class AurisSettings(
     val welcomeDone: Boolean = false,
-    val listenerName: String = "Listener",
+    val listenerName: String = "Rahul Debnath",
     val dataSaver: Boolean = false,
     val crossfadeSeconds: Int = 0,
     val hapticsEnabled: Boolean = true,
@@ -37,6 +37,18 @@ data class AurisSettings(
     val spotifyLinks: List<SpotifyLinkedEntry> = emptyList(),
     val themeId: String = "aurora",
     val fontStyleId: String = "modern",
+    // Custom Wallpaper
+    val wallpaperPath: String = "",
+    val wallpaperDim: Float = 0.58f,
+    val autoMatchWallpaperTheme: Boolean = true,
+    // Studio Audio & Voice Quality DSP
+    val studioAudioEnabled: Boolean = true,
+    val vocalClarityDb: Float = 2.0f,
+    val bassDepthDb: Float = 1.5f,
+    val stereoWidth: Float = 0.28f,
+    // Live Remote Config & GitHub In-App Updates
+    val githubRepo: String = BuildConfig.GITHUB_REPO,
+    val remoteConfigUrl: String = "",
 ) {
     companion object {
         val DEFAULT_LYRIC_PROVIDERS = setOf(
@@ -84,6 +96,16 @@ class SettingsStore(context: Context) {
         spotifyLinks = decodeSpotifyLinks(prefs.getStringSet("spotify_links", emptySet()).orEmpty()),
         themeId = prefs.getString("theme_id", "aurora") ?: "aurora",
         fontStyleId = prefs.getString("font_style_id", "modern") ?: "modern",
+        wallpaperPath = prefs.getString("wallpaper_path", "") ?: "",
+        wallpaperDim = prefs.getFloat("wallpaper_dim", 0.58f).coerceIn(0.20f, 0.88f),
+        autoMatchWallpaperTheme = prefs.getBoolean("auto_match_wallpaper_theme", true),
+        studioAudioEnabled = prefs.getBoolean("studio_audio_enabled", true),
+        vocalClarityDb = prefs.getFloat("vocal_clarity_db", 2.0f).coerceIn(0f, 6f),
+        bassDepthDb = prefs.getFloat("bass_depth_db", 1.5f).coerceIn(0f, 6f),
+        stereoWidth = prefs.getFloat("stereo_width", 0.28f).coerceIn(0f, 1f),
+        githubRepo = prefs.getString("github_repo", BuildConfig.GITHUB_REPO)?.ifBlank { BuildConfig.GITHUB_REPO }
+            ?: BuildConfig.GITHUB_REPO,
+        remoteConfigUrl = prefs.getString("remote_config_url", "") ?: "",
     )
 
     fun update(transform: (AurisSettings) -> AurisSettings) {
@@ -109,6 +131,15 @@ class SettingsStore(context: Context) {
             .putStringSet("spotify_links", encodeSpotifyLinks(updated.spotifyLinks))
             .putString("theme_id", updated.themeId)
             .putString("font_style_id", updated.fontStyleId)
+            .putString("wallpaper_path", updated.wallpaperPath)
+            .putFloat("wallpaper_dim", updated.wallpaperDim)
+            .putBoolean("auto_match_wallpaper_theme", updated.autoMatchWallpaperTheme)
+            .putBoolean("studio_audio_enabled", updated.studioAudioEnabled)
+            .putFloat("vocal_clarity_db", updated.vocalClarityDb)
+            .putFloat("bass_depth_db", updated.bassDepthDb)
+            .putFloat("stereo_width", updated.stereoWidth)
+            .putString("github_repo", updated.githubRepo)
+            .putString("remote_config_url", updated.remoteConfigUrl)
             .apply()
     }
 

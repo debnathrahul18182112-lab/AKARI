@@ -103,7 +103,7 @@ fun OnboardingScreen(
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = "EDITION 2.0.0 · SOUND FIRST",
+                text = "EDITION 2.1.0 · SOUND FIRST",
                 style = AurisType.MicroCaps.copy(color = AurisColors.Accent),
             )
 
@@ -111,7 +111,7 @@ fun OnboardingScreen(
                 LightCross(size = 56.dp, tint = AurisColors.Accent, glow = true)
                 Spacer(Modifier.height(18.dp))
                 Text(
-                    text = "Auris",
+                    text = "AKARI",
                     style = AurisType.RoomScript.copy(fontSize = 68.sp, lineHeight = 72.sp),
                 )
                 Spacer(Modifier.height(12.dp))

@@ -1,14 +1,22 @@
 package com.example.ui
 
 import android.app.Application
+import android.net.Uri
 import androidx.compose.runtime.Immutable
+import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.AurisApp
+import com.example.BuildConfig
 import com.example.data.AurisSettings
 import com.example.data.SpotifyLinkedEntry
 import com.example.lyrics.LyricsDocument
+import com.example.sources.RemoteConfigPayload
 import com.example.sources.SpotifyLinkKind
+import com.example.ui.theme.AurisColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
 import com.example.model.AlbumPage
 import com.example.model.AlbumSummary
 import com.example.model.ArtistPage
@@ -147,6 +155,18 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
     val spotifyBridgeState: StateFlow<SpotifyBridgeState> = _spotifyBridgeState.asStateFlow()
     private var spotifyImportJob: Job? = null
 
+    // Live Remote Config & GitHub In-App Updates
+    private val _remoteConfig = MutableStateFlow<RemoteConfigPayload?>(null)
+    val remoteConfig: StateFlow<RemoteConfigPayload?> = _remoteConfig.asStateFlow()
+    private val _updateDialogOpen = MutableStateFlow(false)
+    val updateDialogOpen: StateFlow<Boolean> = _updateDialogOpen.asStateFlow()
+    private val _checkingUpdate = MutableStateFlow(false)
+    val checkingUpdate: StateFlow<Boolean> = _checkingUpdate.asStateFlow()
+    private val _updateStatusText = MutableStateFlow<String?>(null)
+    val updateStatusText: StateFlow<String?> = _updateStatusText.asStateFlow()
+    private val _remoteFeaturedShelf = MutableStateFlow<Shelf?>(null)
+    val remoteFeaturedShelf: StateFlow<Shelf?> = _remoteFeaturedShelf.asStateFlow()
+
     // Home Catalogue
     private val _homeState = MutableStateFlow(DetailLoadState<HomePage>(loading = true))
     val homeState: StateFlow<DetailLoadState<HomePage>> = _homeState.asStateFlow()
@@ -209,6 +229,7 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
         loadExplore()
         refreshLocalAudio()
         observeTrackForLyrics()
+        refreshRemoteConfig(manual = false)
     }
 
     private fun observeTrackForLyrics() {
@@ -245,19 +266,24 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _activeMoodChip.value = chip
             _homeState.update { it.copy(loading = true, error = null) }
-            val (ytPage, saavnShelves) = coroutineScope {
+            val (ytPage, saavnShelves, globalShelves) = coroutineScope {
                 val ytDeferred = async { app.ytMusicClient.home(params = chip?.params) }
                 val saavnDeferred = async {
                     if (chip == null) app.saavnClient.trendingShelves() else emptyList()
                 }
-                ytDeferred.await() to saavnDeferred.await()
+                val globalDeferred = async {
+                    if (chip == null) app.multiSourceClient.globalChartShelves() else emptyList()
+                }
+                Triple(ytDeferred.await(), saavnDeferred.await(), globalDeferred.await())
             }
             val mergedShelves = buildList {
                 if (ytPage.shelves.isNotEmpty()) {
                     add(ytPage.shelves.first())
+                    addAll(globalShelves)
                     addAll(saavnShelves)
                     addAll(ytPage.shelves.drop(1))
                 } else {
+                    addAll(globalShelves)
                     addAll(saavnShelves)
                 }
             }
@@ -288,12 +314,17 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
 
     fun loadExplore() {
         viewModelScope.launch {
-            val (ytExplore, saavnShelves) = coroutineScope {
+            val (ytExplore, saavnShelves, globalShelves) = coroutineScope {
                 val yt = async { app.ytMusicClient.explore() }
                 val saavn = async { app.saavnClient.trendingShelves() }
-                yt.await() to saavn.await()
+                val global = async { app.multiSourceClient.globalChartShelves() }
+                Triple(yt.await(), saavn.await(), global.await())
             }
-            val combined = ytExplore + saavnShelves
+            val combined = buildList {
+                addAll(ytExplore)
+                addAll(globalShelves)
+                addAll(saavnShelves)
+            }
             if (combined.isNotEmpty()) _exploreShelves.value = combined
         }
     }
@@ -427,26 +458,62 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             app.libraryRepository.addRecentSearch(trimmed)
             _searchState.value = DetailLoadState(loading = true)
-            val (remote, saavnSongs) = coroutineScope {
+            val (remote, saavnSongs, globalSongs) = coroutineScope {
                 val ytDeferred = async { app.ytMusicClient.search(trimmed, filter) }
                 val saavnDeferred = async {
                     if (filter == SearchFilter.ALL || filter == SearchFilter.SONGS) {
-                        app.saavnClient.searchSongs(trimmed, limit = 20)
+                        app.saavnClient.searchSongs(trimmed, limit = 18)
                     } else {
                         emptyList()
                     }
                 }
-                ytDeferred.await() to saavnDeferred.await()
+                val globalDeferred = async {
+                    if (filter == SearchFilter.ALL || filter == SearchFilter.SONGS) {
+                        app.multiSourceClient.searchCatalog(trimmed, limit = 14)
+                    } else {
+                        emptyList()
+                    }
+                }
+                Triple(ytDeferred.await(), saavnDeferred.await(), globalDeferred.await())
             }
+            val seenKeys = HashSet<String>()
+            val cleanedYtShelves = remote.shelves.mapNotNull { shelf ->
+                val kept = shelf.items.filter { item ->
+                    if (item is ShelfItem.SongItem) {
+                        val t = item.track
+                        if (com.example.sources.OriginalTrackMatcher.isUnwantedVariant(t.title, t.artistText, trimmed)) {
+                            false
+                        } else {
+                            seenKeys.add(com.example.sources.OriginalTrackMatcher.dedupeKey(t))
+                        }
+                    } else {
+                        true
+                    }
+                }
+                if (kept.isEmpty()) null else shelf.copy(items = kept)
+            }
+            val uniqueGlobal = globalSongs.filter { seenKeys.add(com.example.sources.OriginalTrackMatcher.dedupeKey(it)) }
+            val uniqueSaavn = saavnSongs.filter { seenKeys.add(com.example.sources.OriginalTrackMatcher.dedupeKey(it)) }
             val mergedShelves = buildList {
-                addAll(remote.shelves)
-                if (saavnSongs.isNotEmpty()) {
+                addAll(cleanedYtShelves)
+                if (uniqueGlobal.isNotEmpty()) {
+                    add(
+                        Shelf(
+                            id = "global_search_$trimmed",
+                            title = "Global Originals · Apple Music & Deezer",
+                            strapline = "VERIFIED ORIGINAL ARTISTS · FULL STREAM",
+                            items = uniqueGlobal.map { ShelfItem.SongItem(it) },
+                            style = ShelfStyle.QUICK_PICKS,
+                        ),
+                    )
+                }
+                if (uniqueSaavn.isNotEmpty()) {
                     add(
                         Shelf(
                             id = "saavn_search_$trimmed",
-                            title = "JioSaavn · 320 kbps",
-                            strapline = "DIRECT HIGH-BITRATE CATALOGUE",
-                            items = saavnSongs.map { ShelfItem.SongItem(it) },
+                            title = "JioSaavn Originals · 320 kbps",
+                            strapline = "DIRECT STUDIO CATALOGUE",
+                            items = uniqueSaavn.map { ShelfItem.SongItem(it) },
                             style = ShelfStyle.QUICK_PICKS,
                         ),
                     )
@@ -732,5 +799,182 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
         app.settingsStore.update { s ->
             s.copy(spotifyLinks = s.spotifyLinks.filterNot { it.playlistId == playlistId })
         }
+    }
+
+    // Custom Gallery Wallpaper (zero-permission Photo Picker -> persisted inside app filesDir)
+    // Automatically extracts dominant vibrant color from the chosen photo and matches Auris theme!
+    fun saveCustomWallpaper(uri: Uri) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val dir = File(app.filesDir, "wallpapers").apply { mkdirs() }
+                    val target = File(dir, "auris_wp_${System.currentTimeMillis()}.jpg")
+                    app.contentResolver.openInputStream(uri)?.use { input ->
+                        target.outputStream().use { output -> input.copyTo(output) }
+                    } ?: return@runCatching null
+                    // Remove older saved wallpaper files so storage never grows
+                    dir.listFiles()?.forEach { old ->
+                        if (old.absolutePath != target.absolutePath) old.delete()
+                    }
+                    val matchedThemeId = extractMatchingThemeId(target.absolutePath)
+                    target.absolutePath to matchedThemeId
+                }.getOrNull()
+            }
+            if (result != null) {
+                val (savedPath, matchedThemeId) = result
+                app.settingsStore.update { s ->
+                    s.copy(
+                        wallpaperPath = savedPath,
+                        themeId = if (s.autoMatchWallpaperTheme && matchedThemeId != null) matchedThemeId else s.themeId,
+                    )
+                }
+            }
+        }
+    }
+
+    fun setAutoMatchWallpaperTheme(enabled: Boolean) {
+        app.settingsStore.update { it.copy(autoMatchWallpaperTheme = enabled) }
+        val wpPath = settings.value.wallpaperPath
+        if (enabled && wpPath.isNotBlank()) {
+            viewModelScope.launch {
+                val matched = withContext(Dispatchers.IO) { extractMatchingThemeId(wpPath) }
+                if (matched != null) {
+                    app.settingsStore.update { it.copy(themeId = matched) }
+                }
+            }
+        }
+    }
+
+    fun clearCustomWallpaper() {
+        val prev = settings.value.wallpaperPath
+        app.settingsStore.update { it.copy(wallpaperPath = "") }
+        if (prev.isNotBlank()) {
+            viewModelScope.launch(Dispatchers.IO) {
+                runCatching { File(prev).delete() }
+            }
+        }
+    }
+
+    private fun extractMatchingThemeId(filePath: String): String? = runCatching {
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(filePath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+        val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+        var sample = 1
+        while (maxDim / sample > 96) sample *= 2
+        val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+        val bmp = android.graphics.BitmapFactory.decodeFile(filePath, opts) ?: return@runCatching null
+        try {
+            val w = bmp.width
+            val h = bmp.height
+            val pixels = IntArray(w * h)
+            bmp.getPixels(pixels, 0, w, 0, 0, w, h)
+            val hsv = FloatArray(3)
+            val bucketWeights = FloatArray(12)
+            val bucketHueSum = FloatArray(12)
+            var totalWeight = 0f
+
+            for (px in pixels) {
+                if (android.graphics.Color.alpha(px) < 128) continue
+                android.graphics.Color.colorToHSV(px, hsv)
+                val sat = hsv[1]
+                val value = hsv[2]
+                // Focus on vivid, colourful pixels rather than dark shadows or white background
+                if (sat < 0.22f || value < 0.18f || value > 0.97f) continue
+                val weight = sat * sat * value
+                val bucket = ((hsv[0] / 30f).toInt()).coerceIn(0, 11)
+                bucketWeights[bucket] += weight
+                bucketHueSum[bucket] += hsv[0] * weight
+                totalWeight += weight
+            }
+
+            if (totalWeight <= 0.01f) {
+                return@runCatching com.example.ui.theme.AurisPaletteTheme.NEON_GLOW.id
+            }
+
+            var bestBucket = 0
+            for (i in 1 until 12) {
+                if (bucketWeights[i] > bucketWeights[bestBucket]) bestBucket = i
+            }
+            val dominantHue = (bucketHueSum[bestBucket] / bucketWeights[bestBucket]).coerceIn(0f, 360f)
+
+            when {
+                dominantHue >= 340f || dominantHue < 24f -> com.example.ui.theme.AurisPaletteTheme.SUNSET.id
+                dominantHue < 64f -> com.example.ui.theme.AurisPaletteTheme.SOLAR_HALO.id
+                dominantHue < 162f -> com.example.ui.theme.AurisPaletteTheme.EMERALD_GLOW.id
+                dominantHue < 206f -> com.example.ui.theme.AurisPaletteTheme.NEON_GLOW.id
+                dominantHue < 248f -> com.example.ui.theme.AurisPaletteTheme.OCEAN.id
+                dominantHue < 294f -> com.example.ui.theme.AurisPaletteTheme.COSMIC_AURA.id
+                else -> com.example.ui.theme.AurisPaletteTheme.HYPER_PINK.id
+            }
+        } finally {
+            bmp.recycle()
+        }
+    }.getOrNull()
+
+    // Live Remote Config (auris-remote.json) & GitHub In-App Update Checker
+    fun refreshRemoteConfig(manual: Boolean = false) {
+        viewModelScope.launch {
+            _checkingUpdate.value = true
+            if (manual) _updateStatusText.value = "Checking GitHub for updates…"
+            val s = settings.value
+            val payload = app.remoteConfigClient.fetch(
+                githubRepoInput = s.githubRepo,
+                customConfigUrl = s.remoteConfigUrl,
+            )
+            _checkingUpdate.value = false
+            if (payload == null) {
+                if (manual) _updateStatusText.value = "Could not reach GitHub right now."
+                return@launch
+            }
+            _remoteConfig.value = payload
+
+            // Optional live accent colour push from auris-remote.json
+            val hex = payload.remoteAccentHex.removePrefix("#")
+            AurisColors.remoteAccentOverride = if (hex.length == 6 || hex.length == 8) {
+                runCatching {
+                    val parsed = android.graphics.Color.parseColor("#$hex")
+                    Color(parsed)
+                }.getOrNull()
+            } else {
+                null
+            }
+
+            // Optional live featured shelf push from auris-remote.json
+            if (payload.featuredShelfQuery.isNotBlank()) {
+                launch {
+                    val songs = app.saavnClient.searchSongs(payload.featuredShelfQuery, limit = 14)
+                        .ifEmpty {
+                            app.ytMusicClient.search(payload.featuredShelfQuery, SearchFilter.SONGS)
+                                .shelves.flatMap { it.items }
+                                .filterIsInstance<ShelfItem.SongItem>()
+                                .map { it.track }
+                                .take(14)
+                        }
+                    if (songs.isNotEmpty()) {
+                        _remoteFeaturedShelf.value = Shelf(
+                            id = "remote_featured_${payload.featuredShelfQuery}",
+                            title = payload.featuredShelfTitle.ifBlank { "Featured by Rahul" },
+                            strapline = "LIVE REMOTE DROP · UPDATED OVER THE AIR",
+                            items = songs.map { ShelfItem.SongItem(it) },
+                            style = ShelfStyle.CARDS,
+                        )
+                    }
+                }
+            } else {
+                _remoteFeaturedShelf.value = null
+            }
+
+            if (payload.hasUpdate) {
+                _updateDialogOpen.value = true
+                _updateStatusText.value = "New update v${payload.latestVersion} available on GitHub!"
+            } else if (manual) {
+                _updateStatusText.value = "You are on the latest version (v${BuildConfig.VERSION_NAME})."
+            }
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        _updateDialogOpen.value = false
     }
 }

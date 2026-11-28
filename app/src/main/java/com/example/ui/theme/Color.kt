@@ -19,12 +19,14 @@ data class AurisPalette(
     val edge: Color,
     val glassTint: Color,
     val accent: Color,
+    val glowSecondary: Color = accent,
 )
 
 enum class AurisPaletteTheme(
     val id: String,
     val label: String,
     val tagline: String,
+    val isGlowy: Boolean = false,
     val palette: AurisPalette,
 ) {
     AURORA(
@@ -43,6 +45,7 @@ enum class AurisPaletteTheme(
             edge = Color(0x477EE8FA),
             glassTint = Color(0x660B2436),
             accent = Color(0xFF2EE6D6),
+            glowSecondary = Color(0xFF38BDF8),
         ),
     ),
     SAKURA(
@@ -61,6 +64,7 @@ enum class AurisPaletteTheme(
             edge = Color(0x47FF9ECF),
             glassTint = Color(0x662B1433),
             accent = Color(0xFFFF6B9D),
+            glowSecondary = Color(0xFFC084FC),
         ),
     ),
     SUNSET(
@@ -79,6 +83,7 @@ enum class AurisPaletteTheme(
             edge = Color(0x47FFAD85),
             glassTint = Color(0x6633151B),
             accent = Color(0xFFFF7A45),
+            glowSecondary = Color(0xFFFF3D6E),
         ),
     ),
     VIOLET(
@@ -97,6 +102,7 @@ enum class AurisPaletteTheme(
             edge = Color(0x47C99BFF),
             glassTint = Color(0x661B1545),
             accent = Color(0xFFC05CFF),
+            glowSecondary = Color(0xFF60A5FA),
         ),
     ),
     OCEAN(
@@ -115,6 +121,108 @@ enum class AurisPaletteTheme(
             edge = Color(0x477DD3FC),
             glassTint = Color(0x660F2754),
             accent = Color(0xFF38BDF8),
+            glowSecondary = Color(0xFF2DD4BF),
+        ),
+    ),
+    // Glowy luminous themes with ambient dual-orb halos & neon rim bloom
+    NEON_GLOW(
+        id = "neon_glow",
+        label = "Neon Glow",
+        tagline = "Electric cyan & ultraviolet halo",
+        isGlowy = true,
+        palette = AurisPalette(
+            canvas = Color(0xFF050B18),
+            primary = Color(0xFFF2FDFF),
+            secondary = Color(0xFF9CE8FF),
+            tertiary = Color(0xFF53A8C8),
+            faint = Color(0xFF1C3F59),
+            surface = Color(0xFF0A172B),
+            surfaceRaised = Color(0xFF102542),
+            hairline = Color(0x3D00F5FF),
+            edge = Color(0x8000F5FF),
+            glassTint = Color(0x73061629),
+            accent = Color(0xFF00F5FF),
+            glowSecondary = Color(0xFF8B5CF6),
+        ),
+    ),
+    HYPER_PINK(
+        id = "hyper_pink",
+        label = "Hyper Pink",
+        tagline = "Luminous magenta & neon violet",
+        isGlowy = true,
+        palette = AurisPalette(
+            canvas = Color(0xFF12061A),
+            primary = Color(0xFFFFF2FA),
+            secondary = Color(0xFFFFAFDC),
+            tertiary = Color(0xFFB5669A),
+            faint = Color(0xFF4A1D42),
+            surface = Color(0xFF1E0B2B),
+            surfaceRaised = Color(0xFF2E1242),
+            hairline = Color(0x3DFF2E9F),
+            edge = Color(0x80FF2E9F),
+            glassTint = Color(0x731C0829),
+            accent = Color(0xFFFF2E9F),
+            glowSecondary = Color(0xFF9B5CFF),
+        ),
+    ),
+    EMERALD_GLOW(
+        id = "emerald_glow",
+        label = "Emerald Glow",
+        tagline = "Bioluminescent mint & cyber jade",
+        isGlowy = true,
+        palette = AurisPalette(
+            canvas = Color(0xFF041411),
+            primary = Color(0xFFF0FFF9),
+            secondary = Color(0xFF9AF5D4),
+            tertiary = Color(0xFF4CA88B),
+            faint = Color(0xFF184A3C),
+            surface = Color(0xFF08241E),
+            surfaceRaised = Color(0xFF0E362D),
+            hairline = Color(0x3D00FFA3),
+            edge = Color(0x8000FFA3),
+            glassTint = Color(0x7305211B),
+            accent = Color(0xFF00FFA3),
+            glowSecondary = Color(0xFF00D4FF),
+        ),
+    ),
+    SOLAR_HALO(
+        id = "solar_halo",
+        label = "Solar Halo",
+        tagline = "Molten gold & amber radiance",
+        isGlowy = true,
+        palette = AurisPalette(
+            canvas = Color(0xFF170D05),
+            primary = Color(0xFFFFFAF0),
+            secondary = Color(0xFFFFD494),
+            tertiary = Color(0xFFB88446),
+            faint = Color(0xFF4F3114),
+            surface = Color(0xFF261608),
+            surfaceRaised = Color(0xFF38210C),
+            hairline = Color(0x3DFFC83D),
+            edge = Color(0x80FFC83D),
+            glassTint = Color(0x73241306),
+            accent = Color(0xFFFFC83D),
+            glowSecondary = Color(0xFFFF5E3A),
+        ),
+    ),
+    COSMIC_AURA(
+        id = "cosmic_aura",
+        label = "Cosmic Aura",
+        tagline = "Ultraviolet prism & neon lilac",
+        isGlowy = true,
+        palette = AurisPalette(
+            canvas = Color(0xFF0B071E),
+            primary = Color(0xFFF8F4FF),
+            secondary = Color(0xFFDAB8FF),
+            tertiary = Color(0xFF8C6BB8),
+            faint = Color(0xFF36215E),
+            surface = Color(0xFF140D33),
+            surfaceRaised = Color(0xFF20164D),
+            hairline = Color(0x3DD966FF),
+            edge = Color(0x80D966FF),
+            glassTint = Color(0x73120A30),
+            accent = Color(0xFFD966FF),
+            glowSecondary = Color(0xFF38BDF8),
         ),
     );
 
@@ -129,8 +237,12 @@ enum class AurisPaletteTheme(
  */
 object AurisColors {
     var theme by mutableStateOf(AurisPaletteTheme.AURORA)
+    var remoteAccentOverride by mutableStateOf<Color?>(null)
+    var hasCustomWallpaper by mutableStateOf(false)
 
+    val IsGlowy: Boolean get() = theme.isGlowy
     val Void: Color get() = theme.palette.canvas
+    val ScreenCanvas: Color get() = if (hasCustomWallpaper || IsGlowy) Color.Transparent else theme.palette.canvas
     val Surface: Color get() = theme.palette.surface
     val SurfaceElevated: Color get() = theme.palette.surfaceRaised
     val SurfaceCard: Color get() = theme.palette.surfaceRaised
@@ -148,7 +260,8 @@ object AurisColors {
     val GlassFillDark: Color get() = theme.palette.surface.copy(alpha = 0.88f)
     val GlassRim: Color get() = theme.palette.edge
 
-    // Theme-matched vibrant signal accent (used on ClockDial hand, badges, highlights)
-    val Accent: Color get() = theme.palette.accent
-    val NeedleRed: Color get() = theme.palette.accent
+    // Theme-matched vibrant signal accent (optionally live-updated via auris-remote.json)
+    val Accent: Color get() = remoteAccentOverride ?: theme.palette.accent
+    val GlowSecondary: Color get() = theme.palette.glowSecondary
+    val NeedleRed: Color get() = remoteAccentOverride ?: theme.palette.accent
 }

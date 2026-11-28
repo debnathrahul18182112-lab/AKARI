@@ -1,16 +1,22 @@
 package com.example.ui
 
 import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Build
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import coil.compose.AsyncImage
+import java.io.File
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -44,17 +50,23 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
@@ -86,6 +98,7 @@ import com.example.ui.screens.QueueOverlay
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SpotifyBridgeOverlay
 import com.example.ui.screens.TrackMenuOverlay
+import com.example.ui.screens.UpdateAvailableOverlay
 import com.example.ui.theme.AurisColors
 import com.example.ui.theme.AurisMotion
 import com.example.ui.theme.AurisType
@@ -146,10 +159,39 @@ fun AurisShell(vm: AurisViewModel) {
     val eqHeadphones by vm.eqHeadphones.collectAsStateWithLifecycle()
     val eqImported by vm.eqImported.collectAsStateWithLifecycle()
 
+    val remoteConfig by vm.remoteConfig.collectAsStateWithLifecycle()
+    val updateDialogOpen by vm.updateDialogOpen.collectAsStateWithLifecycle()
+    val checkingUpdate by vm.checkingUpdate.collectAsStateWithLifecycle()
+    val updateStatusText by vm.updateStatusText.collectAsStateWithLifecycle()
+    val remoteFeaturedShelf by vm.remoteFeaturedShelf.collectAsStateWithLifecycle()
+
     val audioPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
         if (granted) vm.refreshLocalAudio()
+    }
+
+    val wallpaperPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) vm.saveCustomWallpaper(uri)
+    }
+
+    val notifPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { /* MediaSession foreground notification displays once granted */ }
+
+    val context = LocalContext.current
+    LaunchedEffect(settings.welcomeDone) {
+        if (settings.welcomeDone && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
     }
 
     val requestAudioPerm = {
@@ -160,6 +202,17 @@ fun AurisShell(vm: AurisViewModel) {
         }
         audioPermLauncher.launch(perm)
     }
+
+    val pickWallpaper = {
+        wallpaperPickerLauncher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+        )
+    }
+
+    val wallpaperFile = remember(settings.wallpaperPath) {
+        if (settings.wallpaperPath.isNotBlank()) File(settings.wallpaperPath).takeIf { it.exists() } else null
+    }
+    AurisColors.hasCustomWallpaper = wallpaperFile != null
 
     if (!settings.welcomeDone) {
         OnboardingScreen(
@@ -180,6 +233,47 @@ fun AurisShell(vm: AurisViewModel) {
             .fillMaxSize()
             .background(AurisColors.Void),
     ) {
+        // Custom Gallery Wallpaper backdrop with smooth theme-tinted scrim,
+        // or ambient luminous dual-orb halo when a Glowy Theme is active
+        if (wallpaperFile != null) {
+            AsyncImage(
+                model = wallpaperFile,
+                contentDescription = "Custom wallpaper backdrop",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(AurisColors.Void.copy(alpha = settings.wallpaperDim)),
+            )
+        } else if (AurisColors.IsGlowy) {
+            val glowPrimary = AurisColors.Accent
+            val glowSecondary = AurisColors.GlowSecondary
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(glowPrimary.copy(alpha = 0.24f), Color.Transparent),
+                        center = Offset(size.width * 0.16f, size.height * 0.14f),
+                        radius = size.maxDimension * 0.62f,
+                    ),
+                )
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(glowSecondary.copy(alpha = 0.22f), Color.Transparent),
+                        center = Offset(size.width * 0.88f, size.height * 0.68f),
+                        radius = size.maxDimension * 0.65f,
+                    ),
+                )
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(glowPrimary.copy(alpha = 0.14f), Color.Transparent),
+                        center = Offset(size.width * 0.50f, size.height * 0.96f),
+                        radius = size.maxDimension * 0.45f,
+                    ),
+                )
+            }
+        }
         // Primary Content Canvas (Room or Detail Route)
         if (activeDetail != null) {
             when (activeDetail) {
@@ -253,10 +347,17 @@ fun AurisShell(vm: AurisViewModel) {
                     settings = settings,
                     eqEnabled = eqEnabled,
                     eqActiveProfile = eqActiveProfile,
+                    remoteConfig = remoteConfig,
+                    checkingUpdate = checkingUpdate,
+                    updateStatusText = updateStatusText,
                     onBack = { vm.popDetail() },
                     onOpenEqualiser = { vm.openDetail(DetailRoute.Equaliser) },
                     onOpenMusicFolders = { vm.openDetail(DetailRoute.MusicFolders) },
                     onOpenSpotifyBridge = vm::openSpotifyBridge,
+                    onPickWallpaper = pickWallpaper,
+                    onClearWallpaper = vm::clearCustomWallpaper,
+                    onToggleAutoMatchWallpaperTheme = vm::setAutoMatchWallpaperTheme,
+                    onCheckUpdates = { vm.refreshRemoteConfig(manual = true) },
                     onUpdateSettings = vm::updateSettings,
                     onClearHistory = vm::clearHistory,
                     onClearSearches = vm::clearRecentSearches,
@@ -291,6 +392,8 @@ fun AurisShell(vm: AurisViewModel) {
                     recentTracks = recentTracks,
                     playlists = playlists,
                     currentTrackId = currentTrackId,
+                    remoteConfig = remoteConfig,
+                    remoteFeaturedShelf = remoteFeaturedShelf,
                     onSelectChip = vm::loadHome,
                     onRefresh = { vm.loadHome(activeMoodChip) },
                     onLoadMore = vm::loadMoreHome,
@@ -379,17 +482,31 @@ fun AurisShell(vm: AurisViewModel) {
                     testTag = "top_back_button",
                 )
             } else {
-                DayEditionCapsule()
+                Spacer(Modifier.size(1.dp))
             }
 
             if (activeDetail != DetailRoute.Settings) {
-                GlassCircleButton(
-                    icon = Icons.Rounded.Settings,
-                    contentDescription = "Settings",
-                    onClick = { vm.openDetail(DetailRoute.Settings) },
-                    size = 44.dp,
-                    testTag = "top_settings_button",
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (activeDetail == null) {
+                        GlassCircleButton(
+                            icon = Icons.Rounded.Wallpaper,
+                            contentDescription = "Customise app wallpaper",
+                            onClick = pickWallpaper,
+                            size = 44.dp,
+                            testTag = "top_wallpaper_button",
+                        )
+                    }
+                    GlassCircleButton(
+                        icon = Icons.Rounded.Settings,
+                        contentDescription = "Settings",
+                        onClick = { vm.openDetail(DetailRoute.Settings) },
+                        size = 44.dp,
+                        testTag = "top_settings_button",
+                    )
+                }
             }
         }
 
@@ -542,26 +659,15 @@ fun AurisShell(vm: AurisViewModel) {
                 onRemoveLinked = vm::removeLinkedSpotify,
             )
         }
-    }
-}
 
-@Composable
-private fun DayEditionCapsule() {
-    val label = remember {
-        val cal = Calendar.getInstance()
-        val doy = cal.get(Calendar.DAY_OF_YEAR)
-        val dayName = SimpleDateFormat("EEE", Locale.ENGLISH).format(cal.time).uppercase()
-        "Nº %03d · %s".format(doy, dayName)
-    }
-    Box(
-        modifier = Modifier
-            .aurisGlass(CircleShape)
-            .padding(horizontal = 14.dp, vertical = 9.dp),
-    ) {
-        Text(
-            text = label,
-            style = AurisType.MicroCaps.copy(color = AurisColors.Ink, letterSpacing = 1.6.sp),
-        )
+        // In-App GitHub Update Available Overlay
+        val updatePayload = remoteConfig
+        if (updateDialogOpen && updatePayload != null && updatePayload.hasUpdate) {
+            UpdateAvailableOverlay(
+                payload = updatePayload,
+                onDismiss = vm::dismissUpdateDialog,
+            )
+        }
     }
 }
 

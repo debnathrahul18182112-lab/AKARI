@@ -25,10 +25,13 @@ class EqualiserStore(private val context: Context, scope: CoroutineScope) {
     private val _enabled = MutableStateFlow(prefs.getBoolean(KEY_ENABLED, false))
     val enabled: StateFlow<Boolean> = _enabled.asStateFlow()
 
-    private val _selectedId = MutableStateFlow(prefs.getString(KEY_SELECTED, EqTunings.FLAT.id) ?: EqTunings.FLAT.id)
+    private val _selectedId = MutableStateFlow(
+        prefs.getString(KEY_SELECTED, DEFAULT_FEATURED_ID) ?: DEFAULT_FEATURED_ID,
+    )
     val selectedId: StateFlow<String> = _selectedId.asStateFlow()
 
-    private val _headphones = MutableStateFlow<List<EqProfile>>(emptyList())
+    // Always pre-seeded synchronously with Default Featured profiles (placed BEFORE Apple & other brands)
+    private val _headphones = MutableStateFlow<List<EqProfile>>(DEFAULT_FEATURED_HEADPHONES)
     val headphones: StateFlow<List<EqProfile>> = _headphones.asStateFlow()
 
     private val _imported = MutableStateFlow<List<EqProfile>>(readImported())
@@ -43,16 +46,22 @@ class EqualiserStore(private val context: Context, scope: CoroutineScope) {
         _imported,
     ) { on, id, phones, imp ->
         if (!on) return@combine EqTunings.FLAT
-        (tunings + phones + imp).firstOrNull { it.id == id } ?: EqTunings.FLAT
+        (phones + tunings + imp).firstOrNull { it.id == id } ?: DEFAULT_FEATURED_HEADPHONES.first()
     }.stateIn(scope, SharingStarted.Eagerly, EqTunings.FLAT)
 
     init {
         scope.launch(Dispatchers.IO) {
-            _headphones.value = loadHeadphonesAsset()
+            val loaded = loadHeadphonesAsset()
+            _headphones.value = DEFAULT_FEATURED_HEADPHONES + loaded
         }
     }
 
     fun setEnabled(on: Boolean) {
+        if (on && _selectedId.value == EqTunings.FLAT.id) {
+            // Auto-activate Default Featured universal profile so turning EQ ON immediately works
+            _selectedId.value = DEFAULT_FEATURED_ID
+            prefs.edit().putString(KEY_SELECTED, DEFAULT_FEATURED_ID).apply()
+        }
         _enabled.value = on
         prefs.edit().putBoolean(KEY_ENABLED, on).apply()
     }
@@ -60,8 +69,10 @@ class EqualiserStore(private val context: Context, scope: CoroutineScope) {
     fun selectProfile(id: String) {
         _selectedId.value = id
         prefs.edit().putString(KEY_SELECTED, id).apply()
-        if (id != EqTunings.FLAT.id && !_enabled.value) {
-            setEnabled(true)
+        val shouldEnable = id != EqTunings.FLAT.id
+        if (_enabled.value != shouldEnable) {
+            _enabled.value = shouldEnable
+            prefs.edit().putBoolean(KEY_ENABLED, shouldEnable).apply()
         }
     }
 
@@ -79,7 +90,7 @@ class EqualiserStore(private val context: Context, scope: CoroutineScope) {
         _imported.value = updated
         saveImported(updated)
         if (_selectedId.value == id) {
-            selectProfile(EqTunings.FLAT.id)
+            selectProfile(DEFAULT_FEATURED_ID)
         }
     }
 
@@ -178,9 +189,70 @@ class EqualiserStore(private val context: Context, scope: CoroutineScope) {
         prefs.edit().putString(KEY_IMPORTED, arr.toString()).apply()
     }
 
-    private companion object {
-        const val KEY_ENABLED = "eq_enabled"
-        const val KEY_SELECTED = "eq_selected_id"
-        const val KEY_IMPORTED = "eq_imported_json"
+    companion object {
+        const val DEFAULT_FEATURED_ID = "hp:default:universal"
+        private const val KEY_ENABLED = "eq_enabled"
+        private const val KEY_SELECTED = "eq_selected_id"
+        private const val KEY_IMPORTED = "eq_imported_json"
+
+        val DEFAULT_FEATURED_HEADPHONES: List<EqProfile> = listOf(
+            EqProfile(
+                id = DEFAULT_FEATURED_ID,
+                name = "Universal Headphones (Featured)",
+                brand = "Default",
+                by = "AKARI Studio",
+                note = "Featured balanced curve · crisp vocals, tight sub-bass & smooth highs for any headphone",
+                kind = EqKind.HEADPHONE,
+                filters = listOf(
+                    EqFilter(EqShape.LSC, 85.0, 3.2, 0.70),
+                    EqFilter(EqShape.PK, 240.0, -1.4, 0.90),
+                    EqFilter(EqShape.PK, 2800.0, 2.0, 1.15),
+                    EqFilter(EqShape.PK, 6200.0, -0.8, 2.20),
+                    EqFilter(EqShape.HSC, 11000.0, 1.6, 0.70),
+                ),
+            ),
+            EqProfile(
+                id = "hp:default:tws_earbuds",
+                name = "TWS Earbuds Balanced",
+                brand = "Default",
+                by = "AKARI Studio",
+                note = "Tuned for Bluetooth buds · punchy clean bass without bloating voices",
+                kind = EqKind.HEADPHONE,
+                filters = listOf(
+                    EqFilter(EqShape.LSC, 75.0, 2.8, 0.72),
+                    EqFilter(EqShape.PK, 210.0, -2.0, 1.00),
+                    EqFilter(EqShape.PK, 1600.0, 1.2, 1.10),
+                    EqFilter(EqShape.PK, 3400.0, 1.8, 1.30),
+                    EqFilter(EqShape.HSC, 10000.0, 1.4, 0.70),
+                ),
+            ),
+            EqProfile(
+                id = "hp:default:phone_speaker",
+                name = "Phone Speaker Clarity",
+                brand = "Default",
+                by = "AKARI Studio",
+                note = "Clearer voice & fuller warmth on built-in phone speakers with zero rattle",
+                kind = EqKind.HEADPHONE,
+                filters = listOf(
+                    EqFilter(EqShape.LSC, 140.0, 2.2, 0.75),
+                    EqFilter(EqShape.PK, 420.0, -1.5, 1.10),
+                    EqFilter(EqShape.PK, 2400.0, 2.6, 1.00),
+                    EqFilter(EqShape.HSC, 9000.0, 1.2, 0.70),
+                ),
+            ),
+            EqProfile(
+                id = "hp:default:wired_studio",
+                name = "Wired IEM & Studio Reference",
+                brand = "Default",
+                by = "AKARI Studio",
+                note = "Transparent audiophile neutrality with gentle sub-bass extension",
+                kind = EqKind.HEADPHONE,
+                filters = listOf(
+                    EqFilter(EqShape.LSC, 65.0, 1.8, 0.70),
+                    EqFilter(EqShape.PK, 3000.0, 1.0, 1.20),
+                    EqFilter(EqShape.HSC, 12000.0, 1.2, 0.70),
+                ),
+            ),
+        )
     }
 }

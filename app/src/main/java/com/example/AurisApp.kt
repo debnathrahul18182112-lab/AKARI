@@ -8,7 +8,10 @@ import com.example.data.SettingsStore
 import com.example.lyrics.LyricsRepository
 import com.example.player.EqualiserProcessor
 import com.example.player.PlaybackController
+import com.example.player.StudioAudioConfig
 import com.example.sources.LocalAudioSource
+import com.example.sources.MultiSourceClient
+import com.example.sources.RemoteConfigClient
 import com.example.ytmusic.YtMusicClient
 import com.example.ytmusic.YtStreamResolver
 import kotlinx.coroutines.CoroutineScope
@@ -43,6 +46,10 @@ class AurisApp : Application() {
         private set
     lateinit var spotifyBridge: com.example.sources.SpotifyBridge
         private set
+    lateinit var multiSourceClient: MultiSourceClient
+        private set
+    lateinit var remoteConfigClient: RemoteConfigClient
+        private set
     lateinit var lyricsRepository: LyricsRepository
         private set
     lateinit var playbackController: PlaybackController
@@ -66,6 +73,8 @@ class AurisApp : Application() {
         localAudioSource = LocalAudioSource(this)
         saavnClient = com.example.sources.SaavnClient(httpClient)
         spotifyBridge = com.example.sources.SpotifyBridge(httpClient, ytMusicClient, saavnClient)
+        multiSourceClient = MultiSourceClient(httpClient)
+        remoteConfigClient = RemoteConfigClient(httpClient)
         lyricsRepository = LyricsRepository(this, httpClient, ytMusicClient)
         playbackController = PlaybackController(
             context = this,
@@ -82,6 +91,20 @@ class AurisApp : Application() {
         appScope.launch {
             equaliserStore.activeProfile.collect { profile ->
                 equaliserProcessor.setProfile(profile)
+            }
+        }
+
+        // Bind live Studio Audio & Voice Clarity DSP settings to the audio processor
+        appScope.launch {
+            settingsStore.state.collect { s ->
+                equaliserProcessor.setStudioConfig(
+                    StudioAudioConfig(
+                        enabled = s.studioAudioEnabled,
+                        vocalClarityDb = s.vocalClarityDb,
+                        bassDepthDb = s.bassDepthDb,
+                        stereoWidth = s.stereoWidth,
+                    ),
+                )
             }
         }
     }

@@ -78,7 +78,7 @@ fun AlbumDetailScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(AurisColors.Void),
+            .background(AurisColors.ScreenCanvas),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         if (state.loading && page == null) {
@@ -242,7 +242,7 @@ fun ArtistDetailScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(AurisColors.Void),
+            .background(AurisColors.ScreenCanvas),
         verticalArrangement = Arrangement.spacedBy(22.dp),
     ) {
         if (state.loading && page == null) {
@@ -376,7 +376,7 @@ fun PlaylistDetailScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(AurisColors.Void)
+            .background(AurisColors.ScreenCanvas)
             .statusBarsPadding(),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -485,7 +485,7 @@ fun ChartsDetailScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(AurisColors.Void)
+            .background(AurisColors.ScreenCanvas)
             .statusBarsPadding(),
         verticalArrangement = Arrangement.spacedBy(22.dp),
     ) {
@@ -558,7 +558,7 @@ fun MoodsDetailScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(AurisColors.Void)
+            .background(AurisColors.ScreenCanvas)
             .statusBarsPadding(),
         verticalArrangement = Arrangement.spacedBy(22.dp),
     ) {
@@ -619,7 +619,7 @@ fun BrowseDetailScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(AurisColors.Void)
+            .background(AurisColors.ScreenCanvas)
             .statusBarsPadding(),
         verticalArrangement = Arrangement.spacedBy(22.dp),
     ) {

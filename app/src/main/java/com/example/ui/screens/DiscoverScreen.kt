@@ -89,7 +89,7 @@ fun DiscoverScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(AurisColors.Void)
+            .background(AurisColors.ScreenCanvas)
             .statusBarsPadding()
             .testTag("discover_list"),
         verticalArrangement = Arrangement.spacedBy(22.dp),
@@ -100,7 +100,7 @@ fun DiscoverScreen(
                     .fillMaxWidth()
                     .padding(start = 20.dp, end = 20.dp, top = 56.dp),
             ) {
-                Text(text = "AURIS · ROOM II", style = AurisType.MicroCaps)
+                Text(text = "AKARI · ROOM II", style = AurisType.MicroCaps)
                 Text(text = "Discover", style = AurisType.RoomScript)
             }
         }
