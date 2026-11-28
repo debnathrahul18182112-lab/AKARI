@@ -1,0 +1,553 @@
+package com.example.player
+
+import android.content.ComponentName
+import android.content.Context
+import android.net.Uri
+import androidx.annotation.OptIn
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.Tracks
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.example.data.LibraryRepository
+import com.example.data.SettingsStore
+import com.example.model.HeardFormat
+import com.example.model.PlaybackState
+import com.example.model.RepeatMode
+import com.example.model.SourceOrigin
+import com.example.model.Track
+import com.example.ytmusic.YtMusicClient
+import com.example.ytmusic.YtStreamResolver
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.guava.await
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+
+@OptIn(UnstableApi::class)
+class PlaybackController(
+    private val context: Context,
+    private val scope: CoroutineScope,
+    private val httpClient: OkHttpClient,
+    private val ytStreamResolver: YtStreamResolver,
+    private val ytMusicClient: YtMusicClient,
+    private val libraryRepository: LibraryRepository,
+    private val settingsStore: SettingsStore,
+) {
+    private val _state = MutableStateFlow(PlaybackState())
+    val state: StateFlow<PlaybackState> = _state.asStateFlow()
+
+    @Volatile
+    private var exoPlayer: ExoPlayer? = null
+    private var mediaController: MediaController? = null
+    private var loadJob: Job? = null
+    private var tickerJob: Job? = null
+    private var lastRecordedTrackId: String? = null
+    private var playedAccumulatedMs: Long = 0L
+
+    private val playerListener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            _state.update { it.copy(isPlaying = isPlaying) }
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            val buffering = playbackState == Player.STATE_BUFFERING
+            _state.update { it.copy(isBuffering = buffering) }
+            if (playbackState == Player.STATE_ENDED) {
+                onTrackEnded()
+            }
+        }
+
+        override fun onTracksChanged(tracks: Tracks) {
+            extractHeardFormat(tracks)?.let { fmt ->
+                _state.update { it.copy(heardFormat = fmt) }
+            }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            _state.update {
+                it.copy(
+                    isBuffering = false,
+                    isPlaying = false,
+                    error = error.localizedMessage ?: "Unable to play stream",
+                )
+            }
+        }
+    }
+
+    init {
+        scope.launch {
+            val saved = libraryRepository.loadQueue()
+            if (saved.isNotEmpty()) {
+                val idx = settingsStore.getLastQueueIndex().coerceIn(0, saved.lastIndex)
+                _state.update { it.copy(queue = saved, currentIndex = idx) }
+            }
+        }
+        startTicker()
+    }
+
+    fun ensureConnected() {
+        if (exoPlayer != null || mediaController != null) return
+        scope.launch(Dispatchers.Main) {
+            runCatching {
+                val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
+                mediaController = MediaController.Builder(context, token).buildAsync().await()
+            }
+        }
+    }
+
+    fun attachPlayer(player: ExoPlayer) {
+        exoPlayer?.removeListener(playerListener)
+        exoPlayer = player
+        player.addListener(playerListener)
+    }
+
+    fun detachPlayer() {
+        exoPlayer?.removeListener(playerListener)
+        exoPlayer = null
+    }
+
+    fun playTrack(track: Track, queue: List<Track> = listOf(track), autoRadio: Boolean = true) {
+        val list = if (queue.any { it.id == track.id }) queue else listOf(track) + queue
+        val idx = list.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+        _state.update {
+            it.copy(
+                queue = list,
+                currentIndex = idx,
+                positionMs = 0L,
+                durationMs = track.durationMs,
+                heardFormat = HeardFormat(),
+                error = null,
+            )
+        }
+        persistQueue(list, idx)
+        loadCurrentTrack(autoPlay = true)
+
+        if (autoRadio && list.size == 1 && track.source == SourceOrigin.YTMUSIC) {
+            scope.launch {
+                val radio = ytMusicClient.upNextRadio(track.id)
+                if (radio.isNotEmpty()) {
+                    _state.update { st ->
+                        if (st.currentTrack?.id == track.id && st.queue.size == 1) {
+                            val extended = st.queue + radio
+                            persistQueue(extended, st.currentIndex)
+                            st.copy(queue = extended)
+                        } else {
+                            st
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun playQueue(tracks: List<Track>, startIndex: Int = 0, shuffleFirst: Boolean = false) {
+        if (tracks.isEmpty()) return
+        val ordered = if (shuffleFirst) tracks.shuffled() else tracks
+        val idx = startIndex.coerceIn(0, ordered.lastIndex)
+        _state.update {
+            it.copy(
+                queue = ordered,
+                currentIndex = idx,
+                shuffle = if (shuffleFirst) true else it.shuffle,
+                positionMs = 0L,
+                durationMs = ordered[idx].durationMs,
+                heardFormat = HeardFormat(),
+                error = null,
+            )
+        }
+        persistQueue(ordered, idx)
+        loadCurrentTrack(autoPlay = true)
+    }
+
+    fun togglePlayPause() {
+        val st = _state.value
+        val player = exoPlayer
+        if (player == null) {
+            ensureConnected()
+            if (st.currentTrack != null) loadCurrentTrack(autoPlay = true)
+            return
+        }
+        if (player.mediaItemCount == 0 && st.currentTrack != null) {
+            loadCurrentTrack(autoPlay = true)
+            return
+        }
+        if (player.isPlaying) {
+            player.pause()
+        } else {
+            player.play()
+        }
+    }
+
+    fun seekTo(positionMs: Long) {
+        val clamped = positionMs.coerceAtLeast(0L)
+        exoPlayer?.seekTo(clamped)
+        _state.update { it.copy(positionMs = clamped) }
+    }
+
+    fun skipNext() {
+        val st = _state.value
+        if (st.queue.isEmpty()) return
+        val nextIdx = when {
+            st.shuffle && st.queue.size > 1 -> {
+                (st.queue.indices - st.currentIndex).random()
+            }
+            st.currentIndex + 1 < st.queue.size -> st.currentIndex + 1
+            st.repeatMode == RepeatMode.ALL -> 0
+            else -> return
+        }
+        selectQueueIndex(nextIdx)
+    }
+
+    fun skipPrevious() {
+        val st = _state.value
+        if (st.queue.isEmpty()) return
+        if (st.positionMs > 3500L) {
+            seekTo(0L)
+            return
+        }
+        val prevIdx = when {
+            st.currentIndex > 0 -> st.currentIndex - 1
+            st.repeatMode == RepeatMode.ALL -> st.queue.lastIndex
+            else -> 0
+        }
+        selectQueueIndex(prevIdx)
+    }
+
+    fun selectQueueIndex(index: Int) {
+        val st = _state.value
+        if (index !in st.queue.indices) return
+        _state.update {
+            it.copy(
+                currentIndex = index,
+                positionMs = 0L,
+                durationMs = st.queue[index].durationMs,
+                heardFormat = HeardFormat(),
+                error = null,
+            )
+        }
+        persistQueue(st.queue, index)
+        loadCurrentTrack(autoPlay = true)
+    }
+
+    fun toggleShuffle() {
+        _state.update { it.copy(shuffle = !it.shuffle) }
+    }
+
+    fun cycleRepeat() {
+        _state.update {
+            val next = when (it.repeatMode) {
+                RepeatMode.OFF -> RepeatMode.ALL
+                RepeatMode.ALL -> RepeatMode.ONE
+                RepeatMode.ONE -> RepeatMode.OFF
+            }
+            it.copy(repeatMode = next)
+        }
+    }
+
+    fun playNext(track: Track) {
+        val st = _state.value
+        if (st.queue.isEmpty()) {
+            playTrack(track)
+            return
+        }
+        val insertAt = (st.currentIndex + 1).coerceIn(0, st.queue.size)
+        val updated = st.queue.toMutableList().apply { add(insertAt, track) }
+        _state.update { it.copy(queue = updated) }
+        persistQueue(updated, st.currentIndex)
+    }
+
+    fun addToQueue(track: Track) {
+        val st = _state.value
+        if (st.queue.isEmpty()) {
+            playTrack(track)
+            return
+        }
+        val updated = st.queue + track
+        _state.update { it.copy(queue = updated) }
+        persistQueue(updated, st.currentIndex)
+    }
+
+    fun removeFromQueue(index: Int) {
+        val st = _state.value
+        if (index !in st.queue.indices) return
+        val updated = st.queue.toMutableList().apply { removeAt(index) }
+        if (updated.isEmpty()) {
+            exoPlayer?.stop()
+            exoPlayer?.clearMediaItems()
+            _state.update { PlaybackState() }
+            persistQueue(emptyList(), -1)
+            return
+        }
+        val newIndex = when {
+            index < st.currentIndex -> st.currentIndex - 1
+            index == st.currentIndex -> index.coerceAtMost(updated.lastIndex)
+            else -> st.currentIndex
+        }
+        val wasCurrent = index == st.currentIndex
+        _state.update { it.copy(queue = updated, currentIndex = newIndex) }
+        persistQueue(updated, newIndex)
+        if (wasCurrent) loadCurrentTrack(autoPlay = st.isPlaying)
+    }
+
+    fun moveQueueItem(from: Int, to: Int) {
+        val st = _state.value
+        if (from !in st.queue.indices || to !in st.queue.indices || from == to) return
+        val updated = st.queue.toMutableList()
+        val moved = updated.removeAt(from)
+        updated.add(to, moved)
+        val newCurrent = when {
+            st.currentIndex == from -> to
+            from < st.currentIndex && to >= st.currentIndex -> st.currentIndex - 1
+            from > st.currentIndex && to <= st.currentIndex -> st.currentIndex + 1
+            else -> st.currentIndex
+        }
+        _state.update { it.copy(queue = updated, currentIndex = newCurrent) }
+        persistQueue(updated, newCurrent)
+    }
+
+    fun clearQueue() {
+        exoPlayer?.stop()
+        exoPlayer?.clearMediaItems()
+        _state.update { PlaybackState() }
+        persistQueue(emptyList(), -1)
+    }
+
+    fun startRadio(track: Track) {
+        playTrack(track, queue = listOf(track), autoRadio = true)
+    }
+
+    private fun onTrackEnded() {
+        val st = _state.value
+        if (st.repeatMode == RepeatMode.ONE) {
+            exoPlayer?.seekTo(0L)
+            exoPlayer?.play()
+            return
+        }
+        skipNext()
+    }
+
+    private fun loadCurrentTrack(autoPlay: Boolean) {
+        val track = _state.value.currentTrack ?: return
+        loadJob?.cancel()
+        ensureConnected()
+        playedAccumulatedMs = 0L
+        lastRecordedTrackId = null
+
+        loadJob = scope.launch {
+            _state.update { it.copy(isBuffering = true, error = null) }
+
+            // Wait briefly for PlaybackService to attach ExoPlayer
+            var attempts = 0
+            while (exoPlayer == null && attempts < 30) {
+                delay(80)
+                attempts++
+            }
+            val player = exoPlayer
+            if (player == null) {
+                _state.update { it.copy(isBuffering = false, error = "Audio service starting…") }
+                return@launch
+            }
+
+            val metadata = MediaMetadata.Builder()
+                .setTitle(track.title)
+                .setArtist(track.artistText)
+                .setAlbumTitle(track.albumTitle)
+                .apply {
+                    track.artworkUrl?.let { setArtworkUri(Uri.parse(it)) }
+                }
+                .build()
+
+            if (track.source == SourceOrigin.LOCAL && !track.localUri.isNullOrBlank()) {
+                val item = MediaItem.Builder()
+                    .setMediaId(track.id)
+                    .setUri(Uri.parse(track.localUri))
+                    .setMediaMetadata(metadata)
+                    .build()
+                withContext(Dispatchers.Main) {
+                    player.volume = 1f
+                    player.setMediaItem(item)
+                    player.prepare()
+                    if (autoPlay) player.play()
+                }
+                return@launch
+            }
+
+            val stream = ytStreamResolver.resolve(
+                videoId = track.id,
+                dataSaver = settingsStore.state.value.dataSaver,
+            )
+
+            if (stream == null) {
+                _state.update {
+                    it.copy(
+                        isBuffering = false,
+                        isPlaying = false,
+                        error = "Could not load stream for ${track.title}",
+                    )
+                }
+                return@launch
+            }
+
+            val item = MediaItem.Builder()
+                .setMediaId(track.id)
+                .setUri(stream.url)
+                .apply {
+                    if (!stream.mimeType.isNullOrBlank()) setMimeType(stream.mimeType)
+                }
+                .setMediaMetadata(metadata)
+                .build()
+
+            val okHttpFactory = OkHttpDataSource.Factory(httpClient).apply {
+                if (stream.headers.isNotEmpty()) {
+                    setDefaultRequestProperties(stream.headers)
+                }
+            }
+            val sourceFactory = DefaultMediaSourceFactory(DefaultDataSource.Factory(context, okHttpFactory))
+            val mediaSource = sourceFactory.createMediaSource(item)
+
+            withContext(Dispatchers.Main) {
+                player.volume = 1f
+                player.setMediaSource(mediaSource)
+                player.prepare()
+                if (autoPlay) player.play()
+            }
+
+            if (stream.bitrateBps > 0 || stream.sampleRateHz > 0) {
+                val codec = when {
+                    stream.mimeType?.contains("opus", true) == true -> "OPUS"
+                    stream.mimeType?.contains("mp4", true) == true -> "AAC"
+                    stream.mimeType?.contains("flac", true) == true -> "FLAC"
+                    else -> "AUDIO"
+                }
+                _state.update { st ->
+                    if (!st.heardFormat.isKnown) {
+                        st.copy(
+                            heardFormat = HeardFormat(
+                                codec = codec,
+                                sampleRateHz = stream.sampleRateHz,
+                                bitrateBps = stream.bitrateBps,
+                                isLossless = codec == "FLAC",
+                            ),
+                        )
+                    } else {
+                        st
+                    }
+                }
+            }
+        }
+    }
+
+    private fun extractHeardFormat(tracks: Tracks): HeardFormat? {
+        for (group in tracks.groups) {
+            if (group.type != C.TRACK_TYPE_AUDIO || !group.isSelected) continue
+            for (i in 0 until group.length) {
+                if (!group.isTrackSelected(i)) continue
+                val f = group.getTrackFormat(i)
+                val mime = f.sampleMimeType.orEmpty()
+                val codec = when {
+                    mime.contains("flac", true) -> "FLAC"
+                    mime.contains("alac", true) -> "ALAC"
+                    mime.contains("opus", true) -> "OPUS"
+                    mime.contains("vorbis", true) -> "OGG"
+                    mime.contains("mp4a", true) || mime.contains("aac", true) -> "AAC"
+                    mime.contains("mpeg", true) -> "MP3"
+                    mime.contains("raw", true) -> "PCM"
+                    else -> mime.substringAfter("/").uppercase()
+                }
+                val lossless = codec == "FLAC" || codec == "ALAC" || codec == "PCM"
+                val bitDepth = when (f.pcmEncoding) {
+                    C.ENCODING_PCM_16BIT -> 16
+                    C.ENCODING_PCM_24BIT, C.ENCODING_PCM_24BIT_BIG_ENDIAN -> 24
+                    C.ENCODING_PCM_32BIT, C.ENCODING_PCM_FLOAT -> 32
+                    else -> if (lossless) 16 else 0
+                }
+                val sr = f.sampleRate.takeIf { it > 0 } ?: 0
+                val br = f.bitrate.takeIf { it > 0 } ?: f.averageBitrate.takeIf { it > 0 } ?: 0
+                return HeardFormat(
+                    codec = codec,
+                    sampleRateHz = sr,
+                    bitDepth = bitDepth,
+                    bitrateBps = br,
+                    isLossless = lossless,
+                )
+            }
+        }
+        return null
+    }
+
+    private fun startTicker() {
+        tickerJob?.cancel()
+        tickerJob = scope.launch(Dispatchers.Main) {
+            while (isActive) {
+                val player = exoPlayer
+                if (player != null) {
+                    val pos = player.currentPosition.coerceAtLeast(0L)
+                    val dur = player.duration.takeIf { it > 0L && it != C.TIME_UNSET }
+                        ?: _state.value.currentTrack?.durationMs ?: 0L
+                    _state.update {
+                        if (it.positionMs != pos || it.durationMs != dur) {
+                            it.copy(positionMs = pos, durationMs = dur)
+                        } else {
+                            it
+                        }
+                    }
+
+                    // Crossfade gentle fade-out at track end if configured
+                    val fadeSec = settingsStore.state.value.crossfadeSeconds
+                    if (fadeSec > 0 && dur > fadeSec * 2000L && player.isPlaying) {
+                        val remainMs = dur - pos
+                        val fadeMs = fadeSec * 1000L
+                        val vol = when {
+                            remainMs in 1..fadeMs -> (remainMs.toFloat() / fadeMs).coerceIn(0.05f, 1f)
+                            pos in 0..fadeMs -> (pos.toFloat() / fadeMs).coerceIn(0.15f, 1f)
+                            else -> 1f
+                        }
+                        player.volume = vol
+                    } else if (player.volume != 1f) {
+                        player.volume = 1f
+                    }
+
+                    // Record history once track has been listened to for 10 seconds
+                    if (player.isPlaying) {
+                        playedAccumulatedMs += 250L
+                        val current = _state.value.currentTrack
+                        if (current != null &&
+                            playedAccumulatedMs >= 10_000L &&
+                            lastRecordedTrackId != current.id
+                        ) {
+                            lastRecordedTrackId = current.id
+                            scope.launch(Dispatchers.IO) {
+                                libraryRepository.recordPlay(current, dur.coerceAtLeast(30_000L))
+                            }
+                        }
+                    }
+                }
+                delay(250L)
+            }
+        }
+    }
+
+    private fun persistQueue(tracks: List<Track>, index: Int) {
+        settingsStore.setLastQueueIndex(index.coerceAtLeast(0))
+        scope.launch(Dispatchers.IO) {
+            libraryRepository.saveQueue(tracks)
+        }
+    }
+}

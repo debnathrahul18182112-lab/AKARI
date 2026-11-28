@@ -1,0 +1,6 @@
+{
+  "name": "Auris",
+  "description": "A luxury, sound-first editorial music player for Android with YouTube Music streaming, local audio playback, parametric AutoEq equaliser, synced lyrics, and listening analytics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

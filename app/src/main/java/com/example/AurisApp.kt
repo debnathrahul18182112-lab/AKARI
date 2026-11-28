@@ -1,0 +1,81 @@
+package com.example
+
+import android.app.Application
+import com.example.data.AurisDatabase
+import com.example.data.EqualiserStore
+import com.example.data.LibraryRepository
+import com.example.data.SettingsStore
+import com.example.lyrics.LyricsRepository
+import com.example.player.EqualiserProcessor
+import com.example.player.PlaybackController
+import com.example.sources.LocalAudioSource
+import com.example.ytmusic.YtMusicClient
+import com.example.ytmusic.YtStreamResolver
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
+
+class AurisApp : Application() {
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    lateinit var httpClient: OkHttpClient
+        private set
+    lateinit var database: AurisDatabase
+        private set
+    lateinit var libraryRepository: LibraryRepository
+        private set
+    lateinit var settingsStore: SettingsStore
+        private set
+    lateinit var equaliserStore: EqualiserStore
+        private set
+    lateinit var equaliserProcessor: EqualiserProcessor
+        private set
+    lateinit var ytMusicClient: YtMusicClient
+        private set
+    lateinit var ytStreamResolver: YtStreamResolver
+        private set
+    lateinit var localAudioSource: LocalAudioSource
+        private set
+    lateinit var lyricsRepository: LyricsRepository
+        private set
+    lateinit var playbackController: PlaybackController
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        httpClient = OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .build()
+
+        database = AurisDatabase.get(this)
+        libraryRepository = LibraryRepository(database.dao())
+        settingsStore = SettingsStore(this)
+        equaliserStore = EqualiserStore(this, appScope)
+        equaliserProcessor = EqualiserProcessor()
+        ytMusicClient = YtMusicClient(httpClient)
+        ytStreamResolver = YtStreamResolver(httpClient)
+        localAudioSource = LocalAudioSource(this)
+        lyricsRepository = LyricsRepository(this, httpClient, ytMusicClient)
+        playbackController = PlaybackController(
+            context = this,
+            scope = appScope,
+            httpClient = httpClient,
+            ytStreamResolver = ytStreamResolver,
+            ytMusicClient = ytMusicClient,
+            libraryRepository = libraryRepository,
+            settingsStore = settingsStore,
+        )
+
+        // Bind live EQ profile updates straight to the Media3 audio processor
+        appScope.launch {
+            equaliserStore.activeProfile.collect { profile ->
+                equaliserProcessor.setProfile(profile)
+            }
+        }
+    }
+}

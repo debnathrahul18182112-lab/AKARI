@@ -1,0 +1,104 @@
+package com.example.data
+
+import android.content.Context
+import androidx.compose.runtime.Immutable
+import com.example.model.ArtworkTreatment
+import com.example.model.LyricsStyle
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
+@Immutable
+data class AurisSettings(
+    val welcomeDone: Boolean = false,
+    val listenerName: String = "Listener",
+    val dataSaver: Boolean = false,
+    val crossfadeSeconds: Int = 0,
+    val hapticsEnabled: Boolean = true,
+    val reduceMotion: Boolean = false,
+    val fullScreen: Boolean = false,
+    val liquidGlass: Boolean = true,
+    val timedLyricsEnabled: Boolean = true,
+    val lyricsStyle: LyricsStyle = LyricsStyle.VERSE,
+    val romaniseLyrics: Boolean = false,
+    val artworkTreatment: ArtworkTreatment = ArtworkTreatment.ORIGINAL,
+    val enabledLyricProviders: Set<String> = DEFAULT_LYRIC_PROVIDERS,
+    val excludedFolders: Set<String> = emptySet(),
+    val addonBaseUrl: String = "",
+    val cardMetallicSilver: Boolean = false,
+) {
+    companion object {
+        val DEFAULT_LYRIC_PROVIDERS = setOf(
+            "lrclib",
+            "betterlyrics",
+            "lyricsplus",
+            "kugou",
+            "ytmusic",
+            "embedded",
+        )
+    }
+}
+
+class SettingsStore(context: Context) {
+    private val prefs = context.getSharedPreferences("auris_settings", Context.MODE_PRIVATE)
+
+    private val _state = MutableStateFlow(load())
+    val state: StateFlow<AurisSettings> = _state.asStateFlow()
+
+    private fun load(): AurisSettings = AurisSettings(
+        welcomeDone = prefs.getBoolean("welcome_done", false),
+        listenerName = prefs.getString("listener_name", "Rahul Debnath") ?: "Rahul Debnath",
+        dataSaver = prefs.getBoolean("data_saver", false),
+        crossfadeSeconds = prefs.getInt("crossfade_s", 0).coerceIn(0, 12),
+        hapticsEnabled = prefs.getBoolean("haptics", true),
+        reduceMotion = prefs.getBoolean("reduce_motion", false),
+        fullScreen = prefs.getBoolean("full_screen", false),
+        liquidGlass = prefs.getBoolean("liquid_glass", true),
+        timedLyricsEnabled = prefs.getBoolean("timed_lyrics", true),
+        lyricsStyle = runCatching {
+            LyricsStyle.valueOf(prefs.getString("lyrics_style", LyricsStyle.VERSE.name) ?: LyricsStyle.VERSE.name)
+        }.getOrDefault(LyricsStyle.VERSE),
+        romaniseLyrics = prefs.getBoolean("romanise_lyrics", false),
+        artworkTreatment = runCatching {
+            ArtworkTreatment.valueOf(
+                prefs.getString("artwork_treatment", ArtworkTreatment.ORIGINAL.name)
+                    ?: ArtworkTreatment.ORIGINAL.name,
+            )
+        }.getOrDefault(ArtworkTreatment.ORIGINAL),
+        enabledLyricProviders = prefs.getStringSet("lyric_providers", AurisSettings.DEFAULT_LYRIC_PROVIDERS)
+            ?: AurisSettings.DEFAULT_LYRIC_PROVIDERS,
+        excludedFolders = prefs.getStringSet("excluded_folders", emptySet()) ?: emptySet(),
+        addonBaseUrl = prefs.getString("addon_url", "") ?: "",
+        cardMetallicSilver = prefs.getBoolean("card_silver", false),
+    )
+
+    fun update(transform: (AurisSettings) -> AurisSettings) {
+        val updated = transform(_state.value)
+        _state.value = updated
+        prefs.edit()
+            .putBoolean("welcome_done", updated.welcomeDone)
+            .putString("listener_name", updated.listenerName)
+            .putBoolean("data_saver", updated.dataSaver)
+            .putInt("crossfade_s", updated.crossfadeSeconds)
+            .putBoolean("haptics", updated.hapticsEnabled)
+            .putBoolean("reduce_motion", updated.reduceMotion)
+            .putBoolean("full_screen", updated.fullScreen)
+            .putBoolean("liquid_glass", updated.liquidGlass)
+            .putBoolean("timed_lyrics", updated.timedLyricsEnabled)
+            .putString("lyrics_style", updated.lyricsStyle.name)
+            .putBoolean("romanise_lyrics", updated.romaniseLyrics)
+            .putString("artwork_treatment", updated.artworkTreatment.name)
+            .putStringSet("lyric_providers", updated.enabledLyricProviders)
+            .putStringSet("excluded_folders", updated.excludedFolders)
+            .putString("addon_url", updated.addonBaseUrl)
+            .putBoolean("card_silver", updated.cardMetallicSilver)
+            .apply()
+    }
+
+    fun setLastQueueIndex(index: Int) {
+        prefs.edit().putInt("last_queue_index", index).apply()
+    }
+
+    fun getLastQueueIndex(): Int = prefs.getInt("last_queue_index", 0)
+}
