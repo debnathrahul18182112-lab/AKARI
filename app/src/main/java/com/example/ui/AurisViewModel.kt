@@ -30,8 +30,12 @@ import com.example.model.PlaylistSummary
 import com.example.model.SearchFilter
 import com.example.model.SearchResults
 import com.example.model.Shelf
+import com.example.model.ShelfItem
+import com.example.model.ShelfStyle
 import com.example.model.Track
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -241,11 +245,27 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _activeMoodChip.value = chip
             _homeState.update { it.copy(loading = true, error = null) }
-            val page = app.ytMusicClient.home(params = chip?.params)
+            val (ytPage, saavnShelves) = coroutineScope {
+                val ytDeferred = async { app.ytMusicClient.home(params = chip?.params) }
+                val saavnDeferred = async {
+                    if (chip == null) app.saavnClient.trendingShelves() else emptyList()
+                }
+                ytDeferred.await() to saavnDeferred.await()
+            }
+            val mergedShelves = buildList {
+                if (ytPage.shelves.isNotEmpty()) {
+                    add(ytPage.shelves.first())
+                    addAll(saavnShelves)
+                    addAll(ytPage.shelves.drop(1))
+                } else {
+                    addAll(saavnShelves)
+                }
+            }
+            val merged = ytPage.copy(shelves = mergedShelves)
             _homeState.value = DetailLoadState(
                 loading = false,
-                data = page,
-                error = if (page.shelves.isEmpty()) "Offline or quiet right now — pull to refresh or play local music." else null,
+                data = merged,
+                error = if (merged.shelves.isEmpty()) "Offline or quiet right now — pull to refresh or play local music." else null,
             )
         }
     }
@@ -268,8 +288,13 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
 
     fun loadExplore() {
         viewModelScope.launch {
-            val shelves = app.ytMusicClient.explore()
-            if (shelves.isNotEmpty()) _exploreShelves.value = shelves
+            val (ytExplore, saavnShelves) = coroutineScope {
+                val yt = async { app.ytMusicClient.explore() }
+                val saavn = async { app.saavnClient.trendingShelves() }
+                yt.await() to saavn.await()
+            }
+            val combined = ytExplore + saavnShelves
+            if (combined.isNotEmpty()) _exploreShelves.value = combined
         }
     }
 
@@ -402,7 +427,31 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             app.libraryRepository.addRecentSearch(trimmed)
             _searchState.value = DetailLoadState(loading = true)
-            val remote = app.ytMusicClient.search(trimmed, filter)
+            val (remote, saavnSongs) = coroutineScope {
+                val ytDeferred = async { app.ytMusicClient.search(trimmed, filter) }
+                val saavnDeferred = async {
+                    if (filter == SearchFilter.ALL || filter == SearchFilter.SONGS) {
+                        app.saavnClient.searchSongs(trimmed, limit = 20)
+                    } else {
+                        emptyList()
+                    }
+                }
+                ytDeferred.await() to saavnDeferred.await()
+            }
+            val mergedShelves = buildList {
+                addAll(remote.shelves)
+                if (saavnSongs.isNotEmpty()) {
+                    add(
+                        Shelf(
+                            id = "saavn_search_$trimmed",
+                            title = "JioSaavn · 320 kbps",
+                            strapline = "DIRECT HIGH-BITRATE CATALOGUE",
+                            items = saavnSongs.map { ShelfItem.SongItem(it) },
+                            style = ShelfStyle.QUICK_PICKS,
+                        ),
+                    )
+                }
+            }
             val local = _localTracks.value.filter {
                 it.title.contains(trimmed, true) ||
                     it.artistText.contains(trimmed, true) ||
@@ -410,7 +459,7 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
             }
             _searchState.value = DetailLoadState(
                 loading = false,
-                data = remote.copy(localMatches = local),
+                data = remote.copy(shelves = mergedShelves, localMatches = local),
             )
         }
     }
@@ -610,7 +659,7 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
     fun importSpotifyLink(rawInput: String, openModal: Boolean = true) {
         val clean = rawInput.trim()
         if (clean.isBlank()) {
-            _spotifyBridgeState.update { it.copy(error = "Paste a Spotify track, album, or playlist link first.") }
+            _spotifyBridgeState.update { it.copy(error = "Paste a Spotify, YT Music, JioSaavn, Amazon Music, or Gaana link first.") }
             return
         }
         spotifyImportJob?.cancel()
@@ -618,7 +667,7 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
             _spotifyBridgeState.value = SpotifyBridgeState(
                 isOpen = openModal || _spotifyBridgeState.value.isOpen,
                 isImporting = true,
-                statusText = "Connecting to Spotify link…",
+                statusText = "Connecting to music link…",
             )
             val result = app.spotifyBridge.importLink(clean) { status, matched, total ->
                 _spotifyBridgeState.update {
@@ -635,7 +684,7 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
                     it.copy(
                         isImporting = false,
                         statusText = "",
-                        error = "Could not read songs from that Spotify link. Make sure the playlist is public and try again.",
+                        error = "Could not read songs from that link. Make sure it's a public Spotify, YT Music, JioSaavn, Amazon Music, or Gaana link.",
                     )
                 }
                 return@launch
@@ -651,8 +700,8 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
                     lastSuccess = "Playing \"${track.title}\"",
                 )
             } else {
-                val playlistId = "spotify_${result.ref.kind.pathSegment}_${result.ref.id}"
-                val note = "Synced from Spotify · ${result.matchedTracks.size} songs"
+                val playlistId = "bridge_${result.ref.kind.pathSegment}_${result.ref.id}"
+                val note = "Synced from ${result.ref.platform} · ${result.matchedTracks.size} songs"
                 app.libraryRepository.upsertPlaylistWithTracks(
                     playlistId = playlistId,
                     title = result.title,

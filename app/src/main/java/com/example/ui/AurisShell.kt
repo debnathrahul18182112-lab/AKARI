@@ -635,18 +635,18 @@ private fun MiniPlayerBar(
                 )
             }
         }
-        // Razor-thin progress bar along bottom edge
+        // Razor-thin accent progress bar along bottom edge
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(1.5.dp)
-                .background(Color(0x18FFFFFF)),
+                .height(2.dp)
+                .background(AurisColors.Hairline),
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth(progress)
                     .fillMaxHeight()
-                    .background(AurisColors.Ink),
+                    .background(AurisColors.Accent),
             )
         }
     }
@@ -689,8 +689,8 @@ private fun FloatingGlassDock(
                 .width(tabW)
                 .fillMaxHeight()
                 .clip(CircleShape)
-                .background(Color(0x2BFFFFFF))
-                .border(0.75.dp, Color(0x47FFFFFF), CircleShape),
+                .background(AurisColors.Accent.copy(alpha = 0.22f))
+                .border(0.85.dp, AurisColors.Accent.copy(alpha = 0.55f), CircleShape),
         )
 
         Row(modifier = Modifier.fillMaxSize()) {
@@ -734,7 +734,7 @@ private fun DockTabItem(
         Icon(
             imageVector = icon,
             contentDescription = tab.label,
-            tint = if (active) AurisColors.Ink else AurisColors.InkSecondary,
+            tint = if (active) AurisColors.Accent else AurisColors.InkSecondary,
             modifier = Modifier.size(20.dp),
         )
         Spacer(Modifier.height(2.dp))

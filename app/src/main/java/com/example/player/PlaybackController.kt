@@ -30,9 +30,12 @@ import com.example.model.HeardFormat
 import com.example.model.PlayableStream
 import com.example.model.PlaybackState
 import com.example.model.RepeatMode
+import com.example.model.SearchFilter
+import com.example.model.ShelfItem
 import com.example.model.SourceOrigin
 import com.example.model.StreamManifest
 import com.example.model.Track
+import com.example.sources.SaavnClient
 import com.example.ytmusic.YtMusicClient
 import com.example.ytmusic.YtStreamResolver
 import kotlinx.coroutines.CoroutineScope
@@ -56,6 +59,7 @@ class PlaybackController(
     private val httpClient: OkHttpClient,
     private val ytStreamResolver: YtStreamResolver,
     private val ytMusicClient: YtMusicClient,
+    private val saavnClient: SaavnClient,
     private val libraryRepository: LibraryRepository,
     private val settingsStore: SettingsStore,
 ) {
@@ -67,6 +71,7 @@ class PlaybackController(
     private var mediaController: MediaController? = null
     private var loadJob: Job? = null
     private var tickerJob: Job? = null
+    private var radioJob: Job? = null
     private var lastRecordedTrackId: String? = null
     private var playedAccumulatedMs: Long = 0L
 
@@ -110,11 +115,14 @@ class PlaybackController(
                     val resumeMs = player?.currentPosition?.coerceAtLeast(0L) ?: _state.value.positionMs
                     val resumePlay = player?.playWhenReady ?: true
                     Log.w(TAG, "Playback error (${error.errorCodeName}) for ${track.id}; retrying #${attempts + 1}", error)
-                    ytStreamResolver.forget(track.id)
+                    if (track.source == SourceOrigin.YTMUSIC) {
+                        ytStreamResolver.forget(track.id)
+                    }
                     loadCurrentTrack(
                         autoPlay = resumePlay,
                         startPositionMs = resumeMs,
                         isRecovery = true,
+                        preferAlternateSource = attempts >= 1,
                     )
                     return
                 }
@@ -179,21 +187,8 @@ class PlaybackController(
         persistQueue(list, idx)
         loadCurrentTrack(autoPlay = true)
 
-        if (autoRadio && list.size == 1 && track.source == SourceOrigin.YTMUSIC) {
-            scope.launch {
-                val radio = ytMusicClient.upNextRadio(track.id)
-                if (radio.isNotEmpty()) {
-                    _state.update { st ->
-                        if (st.currentTrack?.id == track.id && st.queue.size == 1) {
-                            val extended = st.queue + radio
-                            persistQueue(extended, st.currentIndex)
-                            st.copy(queue = extended)
-                        } else {
-                            st
-                        }
-                    }
-                }
-            }
+        if (autoRadio && list.size == 1 && track.source != SourceOrigin.LOCAL) {
+            fetchAndAppendRadio(track, jumpToFirstNew = false)
         }
     }
 
@@ -227,7 +222,7 @@ class PlaybackController(
         }
         val current = st.currentTrack
         if (current != null && (st.error != null || player.mediaItemCount == 0 || player.playbackState == Player.STATE_IDLE)) {
-            if (st.error != null && current.source != SourceOrigin.LOCAL) {
+            if (st.error != null && current.source == SourceOrigin.YTMUSIC) {
                 ytStreamResolver.forget(current.id)
             }
             recoveryState = null
@@ -247,7 +242,7 @@ class PlaybackController(
         _state.update { it.copy(positionMs = clamped) }
     }
 
-    fun skipNext() {
+    fun skipNext(allowRadioFallback: Boolean = true) {
         val st = _state.value
         if (st.queue.isEmpty()) return
         val nextIdx = when {
@@ -256,16 +251,28 @@ class PlaybackController(
             }
             st.currentIndex + 1 < st.queue.size -> st.currentIndex + 1
             st.repeatMode == RepeatMode.ALL -> 0
-            else -> return
+            else -> -1
         }
-        selectQueueIndex(nextIdx)
+        if (nextIdx >= 0) {
+            selectQueueIndex(nextIdx)
+            return
+        }
+        // At end of queue: fetch radio recommendations so Next in notification ALWAYS plays a new song
+        val current = st.currentTrack ?: return
+        if (allowRadioFallback && current.source != SourceOrigin.LOCAL) {
+            fetchAndAppendRadio(current, jumpToFirstNew = true)
+        }
     }
 
-    fun skipPrevious() {
+    fun skipPrevious(fromExternalControl: Boolean = false) {
         val st = _state.value
         if (st.queue.isEmpty()) return
-        if (st.positionMs > 3500L) {
+        // From notification/Bluetooth, only restart if past 5s and on index 0; if there's a previous track
+        // and listener is within 4s (or taps Previous at 0:03), jump straight back to the previous track.
+        val restartThreshold = if (fromExternalControl) 4500L else 3500L
+        if (st.positionMs > restartThreshold || (st.currentIndex == 0 && st.repeatMode != RepeatMode.ALL)) {
             seekTo(0L)
+            exoPlayer?.play()
             return
         }
         val prevIdx = when {
@@ -380,6 +387,45 @@ class PlaybackController(
         playTrack(track, queue = listOf(track), autoRadio = true)
     }
 
+    private fun fetchAndAppendRadio(seedTrack: Track, jumpToFirstNew: Boolean) {
+        radioJob?.cancel()
+        radioJob = scope.launch {
+            if (jumpToFirstNew) {
+                _state.update { it.copy(isBuffering = true) }
+            }
+            val radio = when (seedTrack.source) {
+                SourceOrigin.SAAVN -> {
+                    val rec = saavnClient.recommendations(seedTrack.id)
+                    if (rec.isNotEmpty()) rec else saavnClient.searchSongs(seedTrack.primaryArtist?.name ?: seedTrack.title, 12)
+                }
+                else -> {
+                    val yt = ytMusicClient.upNextRadio(seedTrack.id)
+                    if (yt.isNotEmpty()) yt else saavnClient.searchSongs(seedTrack.primaryArtist?.name ?: seedTrack.title, 12)
+                }
+            }.filterNot { cand -> _state.value.queue.any { it.id == cand.id } }
+
+            if (radio.isNotEmpty()) {
+                var targetIdx = -1
+                _state.update { st ->
+                    if (st.currentTrack?.id == seedTrack.id) {
+                        val firstNewIndex = st.queue.size
+                        val extended = st.queue + radio
+                        if (jumpToFirstNew) targetIdx = firstNewIndex
+                        persistQueue(extended, if (jumpToFirstNew) firstNewIndex else st.currentIndex)
+                        st.copy(queue = extended)
+                    } else {
+                        st
+                    }
+                }
+                if (jumpToFirstNew && targetIdx >= 0) {
+                    selectQueueIndex(targetIdx)
+                }
+            } else if (jumpToFirstNew) {
+                _state.update { it.copy(isBuffering = false) }
+            }
+        }
+    }
+
     private fun onTrackEnded() {
         val st = _state.value
         if (st.repeatMode == RepeatMode.ONE) {
@@ -387,13 +433,14 @@ class PlaybackController(
             exoPlayer?.play()
             return
         }
-        skipNext()
+        skipNext(allowRadioFallback = true)
     }
 
     private fun loadCurrentTrack(
         autoPlay: Boolean,
         startPositionMs: Long = 0L,
         isRecovery: Boolean = false,
+        preferAlternateSource: Boolean = false,
     ) {
         val track = _state.value.currentTrack ?: return
         loadJob?.cancel()
@@ -406,7 +453,6 @@ class PlaybackController(
         loadJob = scope.launch {
             _state.update { it.copy(isBuffering = true, error = null) }
 
-            // Wait briefly for PlaybackService to attach ExoPlayer
             var attempts = 0
             while (exoPlayer == null && attempts < 60) {
                 delay(80)
@@ -443,10 +489,8 @@ class PlaybackController(
                 return@launch
             }
 
-            val stream = ytStreamResolver.resolve(
-                videoId = track.id,
-                dataSaver = settingsStore.state.value.dataSaver,
-            )
+            val dataSaver = settingsStore.state.value.dataSaver
+            val stream = resolveStreamWithCrossFallback(track, dataSaver, preferAlternateSource)
 
             if (stream == null) {
                 _state.update {
@@ -500,6 +544,55 @@ class PlaybackController(
         }
     }
 
+    /**
+     * Resolves a track from its native platform first, and automatically cross-falls back
+     * between JioSaavn (320 kbps AAC) and YouTube Music so songs unavailable on one source
+     * still play seamlessly for free.
+     */
+    private suspend fun resolveStreamWithCrossFallback(
+        track: Track,
+        dataSaver: Boolean,
+        preferAlternateSource: Boolean,
+    ): PlayableStream? {
+        return when (track.source) {
+            SourceOrigin.SAAVN -> {
+                if (!preferAlternateSource) {
+                    saavnClient.resolveStream(track.id, dataSaver)?.let { return it }
+                }
+                // Cross-fallback to YouTube Music by title + artist
+                resolveViaYoutubeQuery(track.title, track.artistText, dataSaver)
+                    ?: saavnClient.resolveStream(track.id, dataSaver)
+            }
+            else -> {
+                if (!preferAlternateSource) {
+                    ytStreamResolver.resolve(track.id, dataSaver)?.let { return it }
+                }
+                // Cross-fallback to JioSaavn 320 kbps if YT Music refused/unavailable!
+                saavnClient.resolveByQuery(track.title, track.artistText, dataSaver)
+                    ?: ytStreamResolver.resolve(track.id, dataSaver)
+            }
+        }
+    }
+
+    private suspend fun resolveViaYoutubeQuery(
+        title: String,
+        artist: String,
+        dataSaver: Boolean,
+    ): PlayableStream? {
+        val query = listOf(title, artist.substringBefore(","))
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+            .trim()
+        if (query.isBlank()) return null
+        val ytTrack = ytMusicClient.search(query, SearchFilter.SONGS)
+            .shelves.flatMap { it.items }
+            .filterIsInstance<ShelfItem.SongItem>()
+            .map { it.track }
+            .firstOrNull()
+            ?: return null
+        return ytStreamResolver.resolve(ytTrack.id, dataSaver)
+    }
+
     private fun buildMediaSource(
         mediaId: String,
         stream: PlayableStream,
@@ -536,8 +629,6 @@ class PlaybackController(
                 DashMediaSource.Factory(dataSourceFactory).createMediaSource(item)
             }
             StreamManifest.NONE -> {
-                // Never pass container MIME types like audio/webm to MediaItem.setMimeType();
-                // let DefaultExtractorsFactory sniff Matroska/WebM/MP4/OGG/FLAC natively.
                 val item = MediaItem.Builder()
                     .setMediaId(mediaId)
                     .setUri(stream.url)
@@ -616,7 +707,6 @@ class PlaybackController(
                         }
                     }
 
-                    // Crossfade gentle fade-out at track end if configured
                     val fadeSec = settingsStore.state.value.crossfadeSeconds
                     if (fadeSec > 0 && dur > fadeSec * 2000L && player.isPlaying) {
                         val remainMs = dur - pos
@@ -631,7 +721,6 @@ class PlaybackController(
                         player.volume = 1f
                     }
 
-                    // Record history once track has been listened to for 10 seconds
                     if (player.isPlaying) {
                         playedAccumulatedMs += 250L
                         val current = _state.value.currentTrack

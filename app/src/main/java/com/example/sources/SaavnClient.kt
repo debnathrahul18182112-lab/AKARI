@@ -1,0 +1,275 @@
+package com.example.sources
+
+import android.util.Base64
+import com.example.model.ArtistRef
+import com.example.model.PlayableStream
+import com.example.model.Shelf
+import com.example.model.ShelfItem
+import com.example.model.ShelfStyle
+import com.example.model.SourceOrigin
+import com.example.model.Track
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
+import javax.crypto.Cipher
+import javax.crypto.spec.SecretKeySpec
+
+/**
+ * Direct JioSaavn public API client (zero login, zero API key).
+ *
+ * Supplies massive Hindi, Bengali, Punjabi, Tamil, Telugu, Indie & Global catalogues
+ * with direct 320 kbps / 160 kbps AAC streams (`aac.saavncdn.com`) decrypted from
+ * `encrypted_media_url`.
+ */
+class SaavnClient(private val http: OkHttpClient) {
+
+    private val encryptedUrlCache = ConcurrentHashMap<String, String>()
+
+    suspend fun searchSongs(query: String, limit: Int = 20): List<Track> = withContext(Dispatchers.IO) {
+        val trimmed = query.trim()
+        if (trimmed.isBlank()) return@withContext emptyList()
+        runCatching {
+            val encoded = URLEncoder.encode(trimmed, "UTF-8")
+            val url = "$BASE?__call=search.getResults&_format=json&_marker=0&api_version=4&ctx=web6dot0&n=$limit&p=1&q=$encoded"
+            val root = getJson(url) ?: return@withContext emptyList()
+            val arr = root.optJSONArray("results") ?: return@withContext emptyList()
+            parseSongArray(arr)
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun trendingShelves(): List<Shelf> = withContext(Dispatchers.IO) {
+        runCatching {
+            val hindiUrl = "$BASE?__call=content.getTrending&_format=json&_marker=0&api_version=4&ctx=web6dot0&entity_type=song&entity_language=hindi"
+            val englishUrl = "$BASE?__call=content.getTrending&_format=json&_marker=0&api_version=4&ctx=web6dot0&entity_type=song&entity_language=english"
+            val shelves = mutableListOf<Shelf>()
+
+            val hindi = parseSongArray(getJsonArray(hindiUrl)).take(14)
+            if (hindi.isNotEmpty()) {
+                shelves.add(
+                    Shelf(
+                        id = "saavn_trending_hindi",
+                        title = "Trending · JioSaavn India",
+                        strapline = "320 KBPS · HINDI & BOLLYWOOD",
+                        items = hindi.map { ShelfItem.SongItem(it) },
+                        style = ShelfStyle.CARDS,
+                    ),
+                )
+            }
+
+            val global = parseSongArray(getJsonArray(englishUrl)).take(14)
+            if (global.isNotEmpty()) {
+                shelves.add(
+                    Shelf(
+                        id = "saavn_trending_global",
+                        title = "Global Hits · JioSaavn",
+                        strapline = "320 KBPS · TOP CHARTS",
+                        items = global.map { ShelfItem.SongItem(it) },
+                        style = ShelfStyle.CARDS,
+                    ),
+                )
+            }
+            shelves
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun recommendations(trackId: String): List<Track> = withContext(Dispatchers.IO) {
+        val rawId = trackId.removePrefix(ID_PREFIX)
+        if (rawId.isBlank()) return@withContext emptyList()
+        runCatching {
+            val encoded = URLEncoder.encode(rawId, "UTF-8")
+            val url = "$BASE?__call=reco.getreco&_format=json&_marker=0&api_version=4&ctx=web6dot0&pid=$encoded"
+            parseSongArray(getJsonArray(url)).take(18)
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun resolveStream(trackId: String, dataSaver: Boolean = false): PlayableStream? =
+        withContext(Dispatchers.IO) {
+            val rawId = trackId.removePrefix(ID_PREFIX)
+            val encrypted = encryptedUrlCache[rawId] ?: fetchEncryptedMediaUrl(rawId) ?: return@withContext null
+            val streamUrl = decryptMediaUrl(encrypted, dataSaver) ?: return@withContext null
+            val kbps = if (dataSaver) 160 else 320
+            PlayableStream(
+                url = streamUrl,
+                mimeType = "audio/mp4",
+                codec = "mp4a.40.2",
+                bitrateBps = kbps * 1000,
+                sampleRateHz = 44_100,
+                headers = mapOf("User-Agent" to UA),
+                expiresAtMs = System.currentTimeMillis() + 3_600_000L,
+                isLocal = false,
+                cacheKey = "saavn:$rawId:$kbps",
+            )
+        }
+
+    /**
+     * Cross-platform fallback: finds a track by title & artist on JioSaavn and returns
+     * its direct 320 kbps AAC stream when YouTube Music cannot serve that track.
+     */
+    suspend fun resolveByQuery(title: String, artist: String, dataSaver: Boolean = false): PlayableStream? =
+        withContext(Dispatchers.IO) {
+            val query = listOf(title, artist.substringBefore(","))
+                .filter { it.isNotBlank() }
+                .joinToString(" ")
+                .trim()
+            if (query.isBlank()) return@withContext null
+            val hits = searchSongs(query, limit = 5)
+            val best = hits.firstOrNull { h ->
+                h.title.contains(title, ignoreCase = true) || title.contains(h.title, ignoreCase = true)
+            } ?: hits.firstOrNull() ?: return@withContext null
+            resolveStream(best.id, dataSaver)
+        }
+
+    private fun fetchEncryptedMediaUrl(rawId: String): String? = runCatching {
+        val encoded = URLEncoder.encode(rawId, "UTF-8")
+        val url = "$BASE?__call=song.getDetails&_format=json&_marker=0&api_version=4&ctx=web6dot0&pids=$encoded"
+        val root = getJson(url) ?: return null
+        val songsArr = root.optJSONArray("songs")
+        val songObj = songsArr?.optJSONObject(0) ?: root.optJSONObject(rawId) ?: return null
+        val enc = songObj.optJSONObject("more_info")?.optString("encrypted_media_url")
+            ?.takeIf { it.isNotBlank() }
+            ?: songObj.optString("encrypted_media_url").takeIf { it.isNotBlank() }
+        if (enc != null) encryptedUrlCache[rawId] = enc
+        enc
+    }.getOrNull()
+
+    private fun parseSongArray(arr: JSONArray?): List<Track> {
+        if (arr == null) return emptyList()
+        val out = mutableListOf<Track>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            parseSong(obj)?.let { out.add(it) }
+        }
+        return out
+    }
+
+    private fun parseSong(obj: JSONObject): Track? {
+        val rawId = obj.optString("id").trim()
+        val title = unescapeHtml(obj.optString("title").ifBlank { obj.optString("song") })
+        if (rawId.isBlank() || title.isBlank()) return null
+
+        val more = obj.optJSONObject("more_info")
+        val enc = more?.optString("encrypted_media_url")?.takeIf { it.isNotBlank() }
+            ?: obj.optString("encrypted_media_url").takeIf { it.isNotBlank() }
+        if (enc != null) {
+            encryptedUrlCache[rawId] = enc
+        }
+
+        val artists = extractArtists(obj, more)
+        val albumTitle = unescapeHtml(more?.optString("album").orEmpty().ifBlank { obj.optString("album") })
+            .takeIf { it.isNotBlank() }
+        val durationSec = more?.optString("duration")?.toLongOrNull()
+            ?: obj.optString("duration").toLongOrNull()
+            ?: 0L
+        val art = obj.optString("image")
+            .replace("150x150", "500x500")
+            .replace("50x50", "500x500")
+            .replace("http://", "https://")
+            .takeIf { it.isNotBlank() }
+        val explicit = obj.optString("explicit_content") == "1"
+
+        return Track(
+            id = "$ID_PREFIX$rawId",
+            title = title,
+            artists = artists,
+            albumTitle = albumTitle,
+            artworkUrl = art,
+            durationMs = durationSec * 1000L,
+            source = SourceOrigin.SAAVN,
+            isExplicit = explicit,
+        )
+    }
+
+    private fun extractArtists(obj: JSONObject, more: JSONObject?): List<ArtistRef> {
+        val list = mutableListOf<ArtistRef>()
+        val primary = more?.optJSONObject("artistMap")?.optJSONArray("primary_artists")
+        if (primary != null) {
+            for (i in 0 until primary.length()) {
+                val a = primary.optJSONObject(i) ?: continue
+                val n = unescapeHtml(a.optString("name"))
+                if (n.isNotBlank()) list.add(ArtistRef(id = null, name = n))
+            }
+        }
+        if (list.isEmpty()) {
+            val rawSubtitle = unescapeHtml(
+                obj.optString("subtitle")
+                    .ifBlank { more?.optString("singers").orEmpty() }
+                    .ifBlank { obj.optString("primary_artists") },
+            )
+            val cleaned = rawSubtitle.substringBefore(" - ").trim()
+            if (cleaned.isNotBlank()) {
+                cleaned.split(",").map { it.trim() }.filter { it.isNotBlank() }.take(3).forEach {
+                    list.add(ArtistRef(id = null, name = it))
+                }
+            }
+        }
+        return list.ifEmpty { listOf(ArtistRef(name = "JioSaavn")) }
+    }
+
+    private fun decryptMediaUrl(encrypted: String, dataSaver: Boolean): String? = runCatching {
+        val keySpec = SecretKeySpec(DES_KEY.toByteArray(Charsets.UTF_8), "DES")
+        val cipher = Cipher.getInstance("DES/ECB/PKCS5Padding")
+        cipher.init(Cipher.DECRYPT_MODE, keySpec)
+        val decoded = Base64.decode(encrypted.trim(), Base64.DEFAULT)
+        val plain = String(cipher.doFinal(decoded), Charsets.UTF_8).trim()
+        val targetSuffix = if (dataSaver) "_160.mp4" else "_320.mp4"
+        plain
+            .replace("http://", "https://")
+            .replace("_96.mp4", targetSuffix)
+            .replace("_96_p.mp4", targetSuffix)
+            .replace("_160.mp4", targetSuffix)
+    }.getOrNull()
+
+    private fun getJson(url: String): JSONObject? {
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", UA)
+            .header("Accept", "application/json, text/plain, */*")
+            .get()
+            .build()
+        return http.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return null
+            val raw = resp.body?.string()?.trim().orEmpty()
+            if (raw.startsWith("{")) JSONObject(raw) else null
+        }
+    }
+
+    private fun getJsonArray(url: String): JSONArray? {
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", UA)
+            .header("Accept", "application/json, text/plain, */*")
+            .get()
+            .build()
+        return http.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return null
+            val raw = resp.body?.string()?.trim().orEmpty()
+            when {
+                raw.startsWith("[") -> JSONArray(raw)
+                raw.startsWith("{") -> JSONObject(raw).optJSONArray("results")
+                else -> null
+            }
+        }
+    }
+
+    private fun unescapeHtml(text: String): String = text
+        .replace("&quot;", "\"")
+        .replace("&#039;", "'")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .trim()
+
+    companion object {
+        const val ID_PREFIX = "saavn_"
+        private const val BASE = "https://www.jiosaavn.com/api.php"
+        private const val DES_KEY = "38346591"
+        private const val UA =
+            "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+    }
+}

@@ -208,12 +208,14 @@ fun GenerativeMonochromeArt(
     modifier: Modifier = Modifier,
 ) {
     val hash = remember(seed) { abs(seed.hashCode()) }
-    Canvas(modifier = modifier.background(Color(0xFF0A0A0A))) {
+    val bg = AurisColors.Surface
+    val accentGlow = AurisColors.Accent.copy(alpha = 0.26f)
+    Canvas(modifier = modifier.background(bg)) {
         val cx = size.width * (0.28f + (hash % 44) / 100f)
         val cy = size.height * (0.28f + ((hash / 17) % 44) / 100f)
         drawRect(
             brush = Brush.radialGradient(
-                colors = listOf(Color(0x38FFFFFF), Color(0x14FFFFFF), Color.Transparent),
+                colors = listOf(accentGlow, Color(0x16FFFFFF), Color.Transparent),
                 center = Offset(cx, cy),
                 radius = size.maxDimension * 0.85f,
             ),
@@ -221,7 +223,7 @@ fun GenerativeMonochromeArt(
         // Subtle architectural rings
         for (i in 1..3) {
             drawCircle(
-                color = Color(0x16FFFFFF),
+                color = Color(0x18FFFFFF),
                 radius = size.minDimension * (0.18f * i),
                 center = Offset(cx, cy),
                 style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1f),

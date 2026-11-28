@@ -35,6 +35,8 @@ data class AurisSettings(
     val addonBaseUrl: String = "",
     val cardMetallicSilver: Boolean = false,
     val spotifyLinks: List<SpotifyLinkedEntry> = emptyList(),
+    val themeId: String = "aurora",
+    val fontStyleId: String = "modern",
 ) {
     companion object {
         val DEFAULT_LYRIC_PROVIDERS = setOf(
@@ -80,6 +82,8 @@ class SettingsStore(context: Context) {
         addonBaseUrl = prefs.getString("addon_url", "") ?: "",
         cardMetallicSilver = prefs.getBoolean("card_silver", false),
         spotifyLinks = decodeSpotifyLinks(prefs.getStringSet("spotify_links", emptySet()).orEmpty()),
+        themeId = prefs.getString("theme_id", "aurora") ?: "aurora",
+        fontStyleId = prefs.getString("font_style_id", "modern") ?: "modern",
     )
 
     fun update(transform: (AurisSettings) -> AurisSettings) {
@@ -103,6 +107,8 @@ class SettingsStore(context: Context) {
             .putString("addon_url", updated.addonBaseUrl)
             .putBoolean("card_silver", updated.cardMetallicSilver)
             .putStringSet("spotify_links", encodeSpotifyLinks(updated.spotifyLinks))
+            .putString("theme_id", updated.themeId)
+            .putString("font_style_id", updated.fontStyleId)
             .apply()
     }
 

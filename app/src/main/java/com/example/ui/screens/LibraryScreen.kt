@@ -140,7 +140,7 @@ fun LibraryScreen(
                             )
                         }
                         GlassPillButton(
-                            text = "Connect Spotify Link (Brave / Free)",
+                            text = "Connect Spotify · YT · Saavn · Amazon · Gaana",
                             leadingIcon = Icons.Rounded.Link,
                             onClick = onOpenSpotifyBridge,
                             testTag = "library_spotify_bridge_button",
@@ -153,7 +153,7 @@ fun LibraryScreen(
                     item(key = "empty_playlists") {
                         EmptyLibraryCard(
                             title = "No folios yet",
-                            body = "Create a glass folio to collect songs from YouTube Music and your phone together.",
+                            body = "Create a glass folio to collect songs from YouTube Music, JioSaavn, Spotify links, and your phone together.",
                         )
                     }
                 } else {

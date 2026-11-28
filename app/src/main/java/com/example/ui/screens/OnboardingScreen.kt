@@ -82,9 +82,9 @@ fun OnboardingScreen(
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            Color(0xA6000000),
-                            Color(0x52000000),
-                            Color(0xD9000000),
+                            AurisColors.Void.copy(alpha = 0.72f),
+                            AurisColors.Void.copy(alpha = 0.38f),
+                            AurisColors.Void.copy(alpha = 0.88f),
                             AurisColors.Void,
                         ),
                     ),
@@ -103,12 +103,12 @@ fun OnboardingScreen(
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = "EDITION 1.0.0 · SOUND FIRST",
-                style = AurisType.MicroCaps,
+                text = "EDITION 2.0.0 · SOUND FIRST",
+                style = AurisType.MicroCaps.copy(color = AurisColors.Accent),
             )
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                LightCross(size = 56.dp, tint = AurisColors.Ink, glow = true)
+                LightCross(size = 56.dp, tint = AurisColors.Accent, glow = true)
                 Spacer(Modifier.height(18.dp))
                 Text(
                     text = "Auris",

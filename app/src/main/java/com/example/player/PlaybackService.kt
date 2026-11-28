@@ -6,6 +6,8 @@ import android.content.Intent
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -62,7 +64,7 @@ class PlaybackService : MediaSessionService() {
         player = exo
 
         val launchIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         val sessionPendingIntent = PendingIntent.getActivity(
             this,
@@ -71,7 +73,12 @@ class PlaybackService : MediaSessionService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
-        mediaSession = MediaSession.Builder(this, exo)
+        // Wrap ExoPlayer in a ForwardingPlayer that exposes Previous / Next / Play-Pause
+        // commands to Android System Media Notification, MIUI Control Center, Lock Screen,
+        // and Bluetooth headsets, delegating queue skips directly to PlaybackController.
+        val sessionPlayer = AurisSessionPlayer(exo, app.playbackController)
+
+        mediaSession = MediaSession.Builder(this, sessionPlayer)
             .setSessionActivity(sessionPendingIntent)
             .build()
 
@@ -95,5 +102,79 @@ class PlaybackService : MediaSessionService() {
         player?.release()
         player = null
         super.onDestroy()
+    }
+
+    /**
+     * Bridges MediaSession transport controls (Notification shade, Lock Screen, Bluetooth)
+     * with Auris's multi-source queue in [PlaybackController].
+     */
+    private class AurisSessionPlayer(
+        exo: ExoPlayer,
+        private val controller: PlaybackController,
+    ) : ForwardingPlayer(exo) {
+
+        override fun getAvailableCommands(): Player.Commands {
+            return super.getAvailableCommands()
+                .buildUpon()
+                .addAll(
+                    Player.COMMAND_PLAY_PAUSE,
+                    Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM,
+                    Player.COMMAND_SEEK_TO_PREVIOUS,
+                    Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+                    Player.COMMAND_SEEK_TO_NEXT,
+                    Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+                    Player.COMMAND_SEEK_BACK,
+                    Player.COMMAND_SEEK_FORWARD,
+                    Player.COMMAND_STOP,
+                    Player.COMMAND_GET_CURRENT_MEDIA_ITEM,
+                    Player.COMMAND_GET_METADATA,
+                    Player.COMMAND_GET_TIMELINE,
+                )
+                .build()
+        }
+
+        override fun isCommandAvailable(command: Int): Boolean {
+            return when (command) {
+                Player.COMMAND_SEEK_TO_NEXT,
+                Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+                Player.COMMAND_SEEK_TO_PREVIOUS,
+                Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+                Player.COMMAND_PLAY_PAUSE,
+                Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM,
+                Player.COMMAND_STOP -> true
+                else -> super.isCommandAvailable(command)
+            }
+        }
+
+        override fun hasNextMediaItem(): Boolean = controller.state.value.currentTrack != null
+
+        override fun hasPreviousMediaItem(): Boolean = controller.state.value.currentTrack != null
+
+        override fun seekToNext() {
+            controller.skipNext(allowRadioFallback = true)
+        }
+
+        override fun seekToNextMediaItem() {
+            controller.skipNext(allowRadioFallback = true)
+        }
+
+        override fun seekToPrevious() {
+            controller.skipPrevious(fromExternalControl = true)
+        }
+
+        override fun seekToPreviousMediaItem() {
+            controller.skipPrevious(fromExternalControl = true)
+        }
+
+        override fun play() {
+            if (playbackState == Player.STATE_IDLE ||
+                mediaItemCount == 0 ||
+                controller.state.value.error != null
+            ) {
+                controller.togglePlayPause()
+            } else {
+                super.play()
+            }
+        }
     }
 }

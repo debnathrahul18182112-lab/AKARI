@@ -201,7 +201,7 @@ fun GlassPillButton(
                 if (filled) {
                     Modifier
                         .clip(CircleShape)
-                        .background(AurisColors.Ink, CircleShape)
+                        .background(AurisColors.Accent, CircleShape)
                 } else {
                     Modifier.aurisGlass(CircleShape)
                 },
@@ -261,8 +261,8 @@ fun PillToggle(
                 .width(50.dp)
                 .height(28.dp)
                 .clip(CircleShape)
-                .background(if (checked) AurisColors.Ink else Color(0xFF1F1F1F))
-                .border(0.75.dp, if (checked) AurisColors.Ink else AurisColors.HairlineStrong, CircleShape),
+                .background(if (checked) AurisColors.Accent else AurisColors.SurfaceElevated)
+                .border(0.75.dp, if (checked) AurisColors.Accent else AurisColors.HairlineStrong, CircleShape),
             contentAlignment = Alignment.CenterStart,
         ) {
             Box(
@@ -304,8 +304,8 @@ fun GlassSegments(
                 .width(segWidth)
                 .fillMaxHeight()
                 .clip(CircleShape)
-                .background(Color(0x2EFFFFFF))
-                .border(0.75.dp, Color(0x40FFFFFF), CircleShape),
+                .background(AurisColors.Accent.copy(alpha = 0.24f))
+                .border(0.75.dp, AurisColors.Accent.copy(alpha = 0.55f), CircleShape),
         )
         Row(modifier = Modifier.fillMaxSize()) {
             options.forEachIndexed { idx, label ->
@@ -373,8 +373,8 @@ fun FolderCard(
                     .height(120.dp)
                     .align(Alignment.BottomCenter)
                     .clip(RoundedCornerShape(18.dp))
-                    .background(Color(0xFF191919))
-                    .border(0.75.dp, Color(0x28FFFFFF), RoundedCornerShape(18.dp)),
+                    .background(AurisColors.Surface)
+                    .border(0.75.dp, AurisColors.HairlineStrong, RoundedCornerShape(18.dp)),
             )
 
             // Peeking full-colour song sleeves
@@ -619,14 +619,14 @@ fun AurisColophon(modifier: Modifier = Modifier) {
             )
         }
         Spacer(Modifier.height(12.dp))
-        LightCross(size = 18.dp, tint = AurisColors.Ink.copy(alpha = 0.7f))
+        LightCross(size = 18.dp, tint = AurisColors.Accent)
         Spacer(Modifier.height(8.dp))
         Text(
             text = "Auris",
             style = AurisType.WordmarkScript.copy(fontSize = 30.sp, lineHeight = 34.sp),
         )
         Text(
-            text = "BY RAHUL DEBNATH · EDITION 1.0.0",
+            text = "BY RAHUL DEBNATH · EDITION 2.0.0",
             style = AurisType.MicroCaps.copy(color = AurisColors.InkTertiary),
             textAlign = TextAlign.Center,
         )

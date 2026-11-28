@@ -45,6 +45,12 @@
                 <data android:scheme="https" android:host="open.spotify.com" />
                 <data android:scheme="https" android:host="play.spotify.com" />
                 <data android:scheme="https" android:host="spotify.link" />
+                <data android:scheme="https" android:host="music.youtube.com" />
+                <data android:scheme="https" android:host="www.jiosaavn.com" />
+                <data android:scheme="https" android:host="jiosaavn.com" />
+                <data android:scheme="https" android:host="music.amazon.com" />
+                <data android:scheme="https" android:host="music.amazon.in" />
+                <data android:scheme="https" android:host="gaana.com" />
                 <data android:scheme="spotify" />
             </intent-filter>
         </activity>

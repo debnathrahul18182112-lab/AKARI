@@ -13,8 +13,8 @@ import com.example.ui.theme.AurisColors
 import com.example.ui.theme.LocalLiquidGlass
 
 /**
- * Liquid Glass surface: translucent obsidian glass with a subtle diagonal specular
- * sheen and crisp top-left luminous hairline rim. Falls back to clean matte smoked glass
+ * Liquid Glass surface: translucent theme-tinted glass with a subtle diagonal specular
+ * sheen and crisp luminous accent-kissed hairline rim. Falls back to clean matte glass
  * when the user switches to Simple Glass in Settings.
  */
 @Composable
@@ -24,32 +24,37 @@ fun Modifier.aurisGlass(
     darkBackdrop: Boolean = true,
 ): Modifier {
     val liquid = LocalLiquidGlass.current
+    val surfaceTop = AurisColors.SurfaceElevated
+    val surfaceBase = AurisColors.Surface
+    val canvasDeep = AurisColors.Void
+    val accent = AurisColors.Accent
+
     val fillBrush = when {
         !liquid -> Brush.verticalGradient(
             listOf(
-                if (darkBackdrop) Color(0xE0141414) else Color(0xCC222222),
-                if (darkBackdrop) Color(0xE80A0A0A) else Color(0xCC161616),
+                if (darkBackdrop) surfaceTop.copy(alpha = 0.94f) else surfaceTop.copy(alpha = 0.88f),
+                if (darkBackdrop) surfaceBase.copy(alpha = 0.96f) else surfaceBase.copy(alpha = 0.90f),
             ),
         )
         frosted -> Brush.linearGradient(
             listOf(
-                Color(0x42FFFFFF),
-                Color(0x26D8D8D8),
-                Color(0x34FFFFFF),
+                surfaceTop.copy(alpha = 0.86f),
+                accent.copy(alpha = 0.14f),
+                surfaceBase.copy(alpha = 0.84f),
             ),
         )
         darkBackdrop -> Brush.verticalGradient(
             listOf(
-                Color(0xB8181818),
-                Color(0xCC0C0C0C),
-                Color(0xD8080808),
+                surfaceTop.copy(alpha = 0.82f),
+                surfaceBase.copy(alpha = 0.88f),
+                canvasDeep.copy(alpha = 0.90f),
             ),
         )
         else -> Brush.linearGradient(
             listOf(
-                Color(0x30FFFFFF),
-                Color(0x16FFFFFF),
-                Color(0x24FFFFFF),
+                surfaceTop.copy(alpha = 0.56f),
+                accent.copy(alpha = 0.10f),
+                surfaceBase.copy(alpha = 0.64f),
             ),
         )
     }
@@ -57,9 +62,9 @@ fun Modifier.aurisGlass(
     val rimBrush = if (liquid) {
         Brush.verticalGradient(
             listOf(
-                if (frosted) Color(0x66FFFFFF) else Color(0x47FFFFFF),
-                Color(0x1AFFFFFF),
-                Color(0x0DFFFFFF),
+                if (frosted) accent.copy(alpha = 0.45f) else Color(0x4AFFFFFF),
+                accent.copy(alpha = 0.16f),
+                AurisColors.Hairline,
             ),
         )
     } else {

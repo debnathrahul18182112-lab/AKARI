@@ -12,28 +12,13 @@ on:
       - main
       - master
   workflow_dispatch:
-    inputs:
-      build_type:
-        description: "Which APK variant to build"
-        required: true
-        default: "both"
-        type: choice
-        options:
-          - both
-          - release
-          - debug
-      create_release:
-        description: "Publish APK as a GitHub Release"
-        required: false
-        default: false
-        type: boolean
 
 permissions:
   contents: write
 
 jobs:
   build:
-    name: Build Auris Android APK
+    name: Build Auris v2.0.0 APK
     runs-on: ubuntu-latest
 
     steps:
@@ -60,27 +45,7 @@ jobs:
         with:
           gradle-version: 9.3.1
 
-      - name: Prepare debug keystore
-        shell: bash
-        run: |
-          if [ ! -f debug.keystore ]; then
-            if [ -f debug.keystore.base64 ]; then
-              tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
-            else
-              keytool -genkeypair -v \
-                -keystore debug.keystore \
-                -storepass android \
-                -alias androiddebugkey \
-                -keypass android \
-                -keyalg RSA \
-                -keysize 2048 \
-                -validity 10000 \
-                -dname "CN=Rahul Debnath,O=Auris,C=IN"
-            fi
-          fi
-
-      - name: Prepare release keystore
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_type != 'debug' }}
+      - name: Prepare signing keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           SECRET_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
@@ -91,9 +56,8 @@ jobs:
             echo "$KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
             echo "STORE_PASSWORD=$SECRET_STORE_PASSWORD" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=$SECRET_KEY_PASSWORD" >> "$GITHUB_ENV"
-            echo "Using custom release keystore from GitHub Secrets."
           else
-            CI_PASS="auris-ci-release-signing-key"
+            CI_PASS="auris-ci-signing-key"
             keytool -genkeypair -v \
               -keystore my-upload-key.jks \
               -storepass "$CI_PASS" \
@@ -105,41 +69,21 @@ jobs:
               -dname "CN=Rahul Debnath,O=Auris,C=IN"
             echo "STORE_PASSWORD=$CI_PASS" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=$CI_PASS" >> "$GITHUB_ENV"
-            echo "Generated temporary CI release keystore (add KEYSTORE_BASE64, STORE_PASSWORD, KEY_PASSWORD secrets for permanent Play Store signing)."
           fi
 
-      - name: Build Debug APK
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_type == 'both' || inputs.build_type == 'debug' }}
-        run: gradle :app:assembleDebug --no-daemon --stacktrace
-
-      - name: Build Release APK
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_type == 'both' || inputs.build_type == 'release' }}
+      - name: Build single Auris APK
         run: gradle :app:assembleRelease --no-daemon --stacktrace
 
-      - name: Collect APKs
+      - name: Package single APK
         shell: bash
         run: |
           mkdir -p dist
-          if [ -f app/build/outputs/apk/debug/app-debug.apk ]; then
-            cp app/build/outputs/apk/debug/app-debug.apk dist/Auris-1.0.0-debug.apk
-          fi
-          if [ -f app/build/outputs/apk/release/app-release.apk ]; then
-            cp app/build/outputs/apk/release/app-release.apk dist/Auris-1.0.0-release.apk
-          fi
-          ls -lh dist/
+          cp app/build/outputs/apk/release/app-release.apk dist/Auris-v2.0.0.apk
+          ls -lh dist/Auris-v2.0.0.apk
 
-      - name: Upload APK Artifacts
+      - name: Upload Auris APK
         uses: actions/upload-artifact@v4
         with:
-          name: Auris-1.0.0-APKs
-          path: dist/*.apk
+          name: Auris-v2.0.0-APK
+          path: dist/Auris-v2.0.0.apk
           retention-days: 30
-
-      - name: Publish GitHub Release
-        if: ${{ startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.create_release == true) }}
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('v1.0.0-{0}', github.run_number) }}
-          name: ${{ startsWith(github.ref, 'refs/tags/v') && format('Auris {0}', github.ref_name) || format('Auris v1.0.0 (Build {0})', github.run_number) }}
-          generate_release_notes: true
-          files: dist/*.apk

@@ -19,7 +19,7 @@
     <string name="action_more">More</string>
     <string name="action_share">Share</string>
     <string name="action_save">Save</string>
-    <string name="search_placeholder">Songs, albums, artists</string>
+    <string name="search_placeholder">Songs, artists, or Spotify / Saavn / YT link</string>
     <string name="developer_name">Rahul Debnath</string>
     <string name="colophon_tagline">Sound first. Everything else quiet.</string>
     <string name="welcome_subtitle">A quiet room for music. No account, no noise — your library and listening history live on your phone.</string>

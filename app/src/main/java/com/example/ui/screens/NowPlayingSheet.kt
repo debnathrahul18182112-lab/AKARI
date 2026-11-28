@@ -292,7 +292,7 @@ fun NowPlayingSheet(
                         modifier = Modifier
                             .size(72.dp)
                             .clip(CircleShape)
-                            .background(AurisColors.Ink, CircleShape)
+                            .background(AurisColors.Accent, CircleShape)
                             .testTag("np_play_pause_button")
                             .clickable {
                                 if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -339,7 +339,7 @@ fun NowPlayingSheet(
                         Icon(
                             imageVector = Icons.Rounded.Shuffle,
                             contentDescription = "Shuffle",
-                            tint = if (playback.shuffle) AurisColors.Ink else AurisColors.InkTertiary,
+                            tint = if (playback.shuffle) AurisColors.Accent else AurisColors.InkTertiary,
                             modifier = Modifier.size(20.dp),
                         )
                     }
@@ -347,7 +347,7 @@ fun NowPlayingSheet(
                         Icon(
                             imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                             contentDescription = if (isLiked) "Unlike" else "Like",
-                            tint = if (isLiked) AurisColors.Ink else AurisColors.InkSecondary,
+                            tint = if (isLiked) AurisColors.Accent else AurisColors.InkSecondary,
                             modifier = Modifier.size(20.dp),
                         )
                     }
@@ -355,7 +355,7 @@ fun NowPlayingSheet(
                         Icon(
                             imageVector = Icons.Rounded.Lyrics,
                             contentDescription = "Timed lyrics",
-                            tint = if (lyricsAvailable) AurisColors.Ink else AurisColors.InkSecondary,
+                            tint = if (lyricsAvailable) AurisColors.Accent else AurisColors.InkSecondary,
                             modifier = Modifier.size(20.dp),
                         )
                     }
@@ -371,7 +371,7 @@ fun NowPlayingSheet(
                         Icon(
                             imageVector = if (playback.repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                             contentDescription = "Repeat mode",
-                            tint = if (playback.repeatMode != RepeatMode.OFF) AurisColors.Ink else AurisColors.InkTertiary,
+                            tint = if (playback.repeatMode != RepeatMode.OFF) AurisColors.Accent else AurisColors.InkTertiary,
                             modifier = Modifier.size(20.dp),
                         )
                     }
@@ -394,7 +394,7 @@ fun QueueOverlay(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xF5000000))
+            .background(AurisColors.Void.copy(alpha = 0.96f))
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
@@ -429,7 +429,7 @@ fun QueueOverlay(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(if (isCurrent) Color(0x18FFFFFF) else Color.Transparent)
+                        .background(if (isCurrent) AurisColors.Accent.copy(alpha = 0.16f) else Color.Transparent)
                         .clickable { onSelectIndex(idx) }
                         .padding(horizontal = 20.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -494,7 +494,7 @@ fun TrackMenuOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xB8000000))
+            .background(AurisColors.Void.copy(alpha = 0.78f))
             .clickable(onClick = onDismiss),
         contentAlignment = Alignment.BottomCenter,
     ) {
@@ -585,7 +585,7 @@ fun AddToPlaylistOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xB8000000))
+            .background(AurisColors.Void.copy(alpha = 0.78f))
             .clickable(onClick = onDismiss),
         contentAlignment = Alignment.BottomCenter,
     ) {

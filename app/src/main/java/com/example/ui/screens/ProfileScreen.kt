@@ -524,7 +524,7 @@ fun MemberCardOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xF2000000))
+            .background(AurisColors.Void.copy(alpha = 0.94f))
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
@@ -557,7 +557,7 @@ fun MemberCardOverlay(
             val bgColors = if (silverFinish) {
                 listOf(Color(0xFFE6E6E8), Color(0xFFBFC1C6), Color(0xFFECEEEF), Color(0xFFA7A9AF))
             } else {
-                listOf(Color(0xFF1F1F22), Color(0xFF0A0A0C), Color(0xFF28282C), Color(0xFF070708))
+                listOf(AurisColors.SurfaceElevated, AurisColors.Void, AurisColors.Surface, AurisColors.Void)
             }
             val inkColor = if (silverFinish) Color(0xFF121214) else Color(0xFFF4F4F6)
             val subInk = if (silverFinish) Color(0x99121214) else Color(0x99FFFFFF)
@@ -670,7 +670,7 @@ fun MemberCardOverlay(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(text = memberNumber, style = AurisType.MonoData.copy(color = subInk))
-                        Text(text = "EDITION 1.0.0", style = AurisType.MonoData.copy(color = subInk))
+                        Text(text = "EDITION 2.0.0", style = AurisType.MonoData.copy(color = subInk))
                     }
                 }
             }
@@ -774,7 +774,7 @@ private fun renderChargeCardBitmap(
     }
     canvas.drawText(subtitle.take(44), 76f, 492f, subPaint)
     canvas.drawText(serial, 76f, 670f, subPaint)
-    canvas.drawText("EDITION 1.0.0", w - 340f, 670f, subPaint)
+    canvas.drawText("EDITION 2.0.0", w - 340f, 670f, subPaint)
     return bmp
 }
 

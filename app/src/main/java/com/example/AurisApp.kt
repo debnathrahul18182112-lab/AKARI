@@ -39,6 +39,8 @@ class AurisApp : Application() {
         private set
     lateinit var localAudioSource: LocalAudioSource
         private set
+    lateinit var saavnClient: com.example.sources.SaavnClient
+        private set
     lateinit var spotifyBridge: com.example.sources.SpotifyBridge
         private set
     lateinit var lyricsRepository: LyricsRepository
@@ -62,7 +64,8 @@ class AurisApp : Application() {
         ytMusicClient = YtMusicClient(httpClient)
         ytStreamResolver = YtStreamResolver(httpClient)
         localAudioSource = LocalAudioSource(this)
-        spotifyBridge = com.example.sources.SpotifyBridge(httpClient, ytMusicClient)
+        saavnClient = com.example.sources.SaavnClient(httpClient)
+        spotifyBridge = com.example.sources.SpotifyBridge(httpClient, ytMusicClient, saavnClient)
         lyricsRepository = LyricsRepository(this, httpClient, ytMusicClient)
         playbackController = PlaybackController(
             context = this,
@@ -70,6 +73,7 @@ class AurisApp : Application() {
             httpClient = httpClient,
             ytStreamResolver = ytStreamResolver,
             ytMusicClient = ytMusicClient,
+            saavnClient = saavnClient,
             libraryRepository = libraryRepository,
             settingsStore = settingsStore,
         )

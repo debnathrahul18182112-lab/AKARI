@@ -74,7 +74,7 @@ fun SpotifyBridgeOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xD8000000))
+            .background(AurisColors.Void.copy(alpha = 0.88f))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -103,9 +103,9 @@ fun SpotifyBridgeOverlay(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(text = "SPOTIFY LINK BRIDGE · FREE", style = AurisType.MicroCaps)
+                    Text(text = "MULTI-PLATFORM BRIDGE · FREE", style = AurisType.MicroCaps.copy(color = AurisColors.Accent))
                     Text(
-                        text = "Connect Spotify",
+                        text = "Connect Music",
                         style = AurisType.SectionEditorial.copy(fontSize = 26.sp),
                     )
                 }
@@ -119,7 +119,7 @@ fun SpotifyBridgeOverlay(
             }
 
             Text(
-                text = "Paste any Spotify track, playlist, or album link from Brave — or tap Share → Auris directly in Brave. Songs play free inside Auris with zero ads.",
+                text = "Paste or share links from Spotify, YouTube Music, JioSaavn, Amazon Music, or Gaana — directly from Brave or any app. Auris matches every track free with zero ads.",
                 style = AurisType.EditorialBody,
             )
 
@@ -144,7 +144,7 @@ fun SpotifyBridgeOverlay(
                 Box(modifier = Modifier.weight(1f)) {
                     if (urlInput.isEmpty()) {
                         Text(
-                            text = "https://open.spotify.com/playlist/…",
+                            text = "Spotify, YT Music, JioSaavn, Amazon, Gaana link…",
                             style = AurisType.TrackSubtitle,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -188,10 +188,10 @@ fun SpotifyBridgeOverlay(
                         CircularProgressIndicator(
                             modifier = Modifier.size(16.dp),
                             strokeWidth = 1.8.dp,
-                            color = AurisColors.Ink,
+                            color = AurisColors.Accent,
                         )
                         Text(
-                            text = state.statusText.ifBlank { "Syncing from Spotify…" },
+                            text = state.statusText.ifBlank { "Syncing music link…" },
                             style = AurisType.MonoData.copy(color = AurisColors.Ink),
                         )
                     }
@@ -203,8 +203,8 @@ fun SpotifyBridgeOverlay(
                                 .fillMaxWidth()
                                 .height(3.dp)
                                 .clip(CircleShape),
-                            color = AurisColors.Ink,
-                            trackColor = Color(0x22FFFFFF),
+                            color = AurisColors.Accent,
+                            trackColor = AurisColors.Hairline,
                         )
                     }
                 }
@@ -229,7 +229,7 @@ fun SpotifyBridgeOverlay(
             // Linked Spotify playlists for 1-tap re-sync
             if (linkedEntries.isNotEmpty()) {
                 HorizontalDivider(color = AurisColors.Hairline)
-                Text(text = "CONNECTED SPOTIFY PLAYLISTS", style = AurisType.MicroCaps)
+                Text(text = "CONNECTED PLAYLISTS", style = AurisType.MicroCaps)
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()

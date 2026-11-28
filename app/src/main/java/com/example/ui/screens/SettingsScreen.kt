@@ -12,6 +12,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -71,6 +73,8 @@ import com.example.ui.design.GlassSegments
 import com.example.ui.design.PillToggle
 import com.example.ui.design.aurisGlass
 import com.example.ui.theme.AurisColors
+import com.example.ui.theme.AurisFontStyle
+import com.example.ui.theme.AurisPaletteTheme
 import com.example.ui.theme.AurisType
 import kotlin.math.log10
 import kotlin.math.pow
@@ -141,8 +145,8 @@ fun SettingsScreen(
                         valueRange = 0f..12f,
                         steps = 11,
                         colors = SliderDefaults.colors(
-                            thumbColor = AurisColors.Ink,
-                            activeTrackColor = AurisColors.Ink,
+                            thumbColor = AurisColors.Accent,
+                            activeTrackColor = AurisColors.Accent,
                             inactiveTrackColor = AurisColors.InkDim,
                         ),
                     )
@@ -193,7 +197,7 @@ fun SettingsScreen(
                                     .weight(1f)
                                     .clip(CircleShape)
                                     .then(
-                                        if (selected) Modifier.background(AurisColors.Ink, CircleShape)
+                                        if (selected) Modifier.background(AurisColors.Accent, CircleShape)
                                         else Modifier.border(0.75.dp, AurisColors.HairlineStrong, CircleShape),
                                     )
                                     .clickable { onUpdateSettings { it.copy(artworkTreatment = t) } }
@@ -217,7 +221,17 @@ fun SettingsScreen(
 
         // Feel Section
         item(key = "feel_group") {
-            SettingsCardGroup(title = "FEEL & GLASS") {
+            SettingsCardGroup(title = "THEME, FONT & GLASS") {
+                ThemePickerRow(
+                    selectedThemeId = settings.themeId,
+                    onSelectTheme = { id -> onUpdateSettings { it.copy(themeId = id) } },
+                )
+                HorizontalDivider(color = AurisColors.Hairline)
+                FontStylePickerRow(
+                    selectedFontId = settings.fontStyleId,
+                    onSelectFont = { id -> onUpdateSettings { it.copy(fontStyleId = id) } },
+                )
+                HorizontalDivider(color = AurisColors.Hairline)
                 SettingsToggleRow(
                     title = "Liquid Glass",
                     subtitle = "Luminous specular rims & translucent glass capsules",
@@ -245,11 +259,11 @@ fun SettingsScreen(
         item(key = "data_group") {
             SettingsCardGroup(title = "LIBRARY & PRIVACY") {
                 SettingsNavRow(
-                    title = "Spotify Link Bridge",
+                    title = "Music Link Bridge",
                     subtitle = if (settings.spotifyLinks.isEmpty()) {
-                        "Paste or share free Spotify links from Brave to sync & play"
+                        "Paste or share Spotify, YT Music, JioSaavn, Amazon Music & Gaana links"
                     } else {
-                        "${settings.spotifyLinks.size} connected Spotify ${if (settings.spotifyLinks.size == 1) "playlist" else "playlists"}"
+                        "${settings.spotifyLinks.size} connected ${if (settings.spotifyLinks.size == 1) "playlist" else "playlists"} · Spotify & more"
                     },
                     icon = Icons.Rounded.Link,
                     onClick = onOpenSpotifyBridge,
@@ -293,13 +307,13 @@ fun SettingsScreen(
         item(key = "about_group") {
             SettingsCardGroup(title = "ABOUT AURIS") {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(text = "Auris · Version 1.0.0", style = AurisType.TrackTitle)
+                    Text(text = "Auris · Version 2.0.0", style = AurisType.TrackTitle)
                     Text(
                         text = "Created by Rahul Debnath",
-                        style = AurisType.CapsuleCaps.copy(color = AurisColors.Ink),
+                        style = AurisType.CapsuleCaps.copy(color = AurisColors.Accent),
                     )
                     Text(
-                        text = "Package com.rahul.auris · Local-first, zero tracking, zero ads. Audio quality badges reflect only what Media3's decoder reports.",
+                        text = "Package com.rahul.auris · Multi-source free streaming (YouTube Music, JioSaavn 320 kbps, Spotify/Amazon/Gaana link bridge). Zero tracking, zero ads.",
                         style = AurisType.EditorialBody,
                     )
                 }
@@ -555,12 +569,12 @@ private fun EqResponseGraph(profile: EqProfile, modifier: Modifier = Modifier) {
 
         drawPath(
             path = fillPath,
-            brush = Brush.verticalGradient(listOf(Color(0x28FFFFFF), Color(0x05FFFFFF))),
+            brush = Brush.verticalGradient(listOf(AurisColors.Accent.copy(alpha = 0.28f), AurisColors.Accent.copy(alpha = 0.03f))),
         )
         drawPath(
             path = linePath,
-            color = AurisColors.Ink,
-            style = Stroke(width = 2.4f, cap = StrokeCap.Round),
+            color = AurisColors.Accent,
+            style = Stroke(width = 2.6f, cap = StrokeCap.Round),
         )
     }
 }
@@ -591,7 +605,7 @@ private fun EqProfileRow(
             Icon(
                 imageVector = Icons.Rounded.Check,
                 contentDescription = "Selected",
-                tint = AurisColors.Ink,
+                tint = AurisColors.Accent,
                 modifier = Modifier.size(20.dp),
             )
         }
@@ -749,3 +763,122 @@ private fun SettingsNavRow(
         )
     }
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ThemePickerRow(
+    selectedThemeId: String,
+    onSelectTheme: (String) -> Unit,
+) {
+    val active = AurisPaletteTheme.byId(selectedThemeId)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = "Colour Theme", style = AurisType.TrackTitle)
+                Text(text = "${active.label} · ${active.tagline}", style = AurisType.TrackSubtitle)
+            }
+            // Live colour preview dot
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(active.palette.canvas)
+                    .border(2.dp, active.palette.accent, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(active.palette.accent),
+                )
+            }
+        }
+
+        // Circular swatch row + pill labels
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            AurisPaletteTheme.entries.forEach { entry ->
+                val isSelected = entry.id == active.id
+                Row(
+                    modifier = Modifier
+                        .testTag("theme_pill_${entry.id}")
+                        .clip(CircleShape)
+                        .background(
+                            if (isSelected) entry.palette.accent.copy(alpha = 0.22f)
+                            else AurisColors.SurfaceElevated.copy(alpha = 0.65f),
+                        )
+                        .border(
+                            width = if (isSelected) 1.4.dp else 0.75.dp,
+                            color = if (isSelected) entry.palette.accent else AurisColors.HairlineStrong,
+                            shape = CircleShape,
+                        )
+                        .clickable { onSelectTheme(entry.id) }
+                        .padding(start = 8.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(18.dp)
+                            .clip(CircleShape)
+                            .background(entry.palette.canvas)
+                            .border(1.5.dp, entry.palette.accent, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(entry.palette.accent),
+                        )
+                    }
+                    Text(
+                        text = entry.label,
+                        style = AurisType.CapsuleCaps.copy(
+                            fontSize = 11.sp,
+                            color = if (isSelected) AurisColors.Ink else AurisColors.InkSecondary,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FontStylePickerRow(
+    selectedFontId: String,
+    onSelectFont: (String) -> Unit,
+) {
+    val active = AurisFontStyle.byId(selectedFontId)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Column {
+            Text(text = "Font Style", style = AurisType.TrackTitle)
+            Text(text = active.tagline, style = AurisType.TrackSubtitle)
+        }
+        GlassSegments(
+            options = AurisFontStyle.entries.map { it.label },
+            selectedIndex = active.ordinal,
+            onSelect = { idx -> onSelectFont(AurisFontStyle.entries[idx].id) },
+        )
+    }
+}
+

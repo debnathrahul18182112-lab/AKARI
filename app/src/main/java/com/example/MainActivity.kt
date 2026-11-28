@@ -54,6 +54,8 @@ class MainActivity : ComponentActivity() {
             }
 
             AurisTheme(
+                themeId = settings.themeId,
+                fontStyleId = settings.fontStyleId,
                 liquidGlass = settings.liquidGlass,
                 reduceMotion = settings.reduceMotion,
                 hapticsEnabled = settings.hapticsEnabled,
