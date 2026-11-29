@@ -90,6 +90,13 @@ data class SpotifyBridgeState(
     val lastSuccess: String? = null,
 )
 
+private data class SearchBundle(
+    val remote: SearchResults,
+    val ytSongs: List<Track>,
+    val ytVideos: List<Track>,
+    val globalSongs: List<Track>,
+)
+
 class AurisViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as AurisApp
 
@@ -276,25 +283,23 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _activeMoodChip.value = chip
             _homeState.update { it.copy(loading = true, error = null) }
-            val (ytPage, saavnShelves, globalShelves) = coroutineScope {
+            val (ytPage, globalShelves) = coroutineScope {
                 val ytDeferred = async { app.ytMusicClient.home(params = chip?.params) }
-                val saavnDeferred = async {
-                    if (chip == null) app.saavnClient.trendingShelves() else emptyList()
-                }
                 val globalDeferred = async {
                     if (chip == null) app.multiSourceClient.globalChartShelves() else emptyList()
                 }
-                Triple(ytDeferred.await(), saavnDeferred.await(), globalDeferred.await())
+                ytDeferred.await() to globalDeferred.await()
             }
             val mergedShelves = buildList {
                 if (ytPage.shelves.isNotEmpty()) {
-                    add(ytPage.shelves.first())
+                    addAll(ytPage.shelves.take(2))
                     addAll(globalShelves)
-                    addAll(saavnShelves)
-                    addAll(ytPage.shelves.drop(1))
+                    addAll(ytPage.shelves.drop(2))
                 } else {
                     addAll(globalShelves)
-                    addAll(saavnShelves)
+                    if (chip == null) {
+                        addAll(app.saavnClient.trendingShelves())
+                    }
                 }
             }
             val merged = ytPage.copy(shelves = mergedShelves)
@@ -324,19 +329,27 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
 
     fun loadExplore() {
         viewModelScope.launch {
-            val (ytExplore, saavnShelves, globalShelves) = coroutineScope {
+            val (ytExplore, ytCharts, globalShelves) = coroutineScope {
                 val yt = async { app.ytMusicClient.explore() }
-                val saavn = async { app.saavnClient.trendingShelves() }
+                val charts = async { app.ytMusicClient.charts().shelves.take(2) }
                 val global = async { app.multiSourceClient.globalChartShelves() }
-                Triple(yt.await(), saavn.await(), global.await())
+                Triple(yt.await(), charts.await(), global.await())
             }
             val combined = buildList {
                 addAll(ytExplore)
+                addAll(chartsToDistinctShelves(ytCharts, ytExplore))
                 addAll(globalShelves)
-                addAll(saavnShelves)
+                if (isEmpty()) {
+                    addAll(app.saavnClient.trendingShelves())
+                }
             }
             if (combined.isNotEmpty()) _exploreShelves.value = combined
         }
+    }
+
+    private fun chartsToDistinctShelves(charts: List<Shelf>, existing: List<Shelf>): List<Shelf> {
+        val existingTitles = existing.map { it.title.lowercase() }.toSet()
+        return charts.filter { it.title.lowercase() !in existingTitles }
     }
 
     fun refreshLocalAudio() {
@@ -468,24 +481,43 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             app.libraryRepository.addRecentSearch(trimmed)
             _searchState.value = DetailLoadState(loading = true)
-            val (remote, saavnSongs, globalSongs) = coroutineScope {
+            val (remote, ytFullSongs, ytVideos, globalSongs) = coroutineScope {
                 val ytDeferred = async { app.ytMusicClient.search(trimmed, filter) }
-                val saavnDeferred = async {
+                val ytSongsDeferred = async {
+                    if (filter == SearchFilter.ALL) {
+                        app.ytMusicClient.search(trimmed, SearchFilter.SONGS)
+                            .shelves.flatMap { it.items }
+                            .filterIsInstance<ShelfItem.SongItem>()
+                            .map { it.track }
+                    } else {
+                        emptyList()
+                    }
+                }
+                val ytVideosDeferred = async {
                     if (filter == SearchFilter.ALL || filter == SearchFilter.SONGS) {
-                        app.saavnClient.searchSongs(trimmed, limit = 18)
+                        app.ytMusicClient.search(trimmed, SearchFilter.VIDEOS)
+                            .shelves.flatMap { it.items }
+                            .filterIsInstance<ShelfItem.SongItem>()
+                            .map { it.track }
                     } else {
                         emptyList()
                     }
                 }
                 val globalDeferred = async {
                     if (filter == SearchFilter.ALL || filter == SearchFilter.SONGS) {
-                        app.multiSourceClient.searchCatalog(trimmed, limit = 14)
+                        app.multiSourceClient.searchCatalog(trimmed, limit = 12)
                     } else {
                         emptyList()
                     }
                 }
-                Triple(ytDeferred.await(), saavnDeferred.await(), globalDeferred.await())
+                SearchBundle(
+                    remote = ytDeferred.await(),
+                    ytSongs = ytSongsDeferred.await(),
+                    ytVideos = ytVideosDeferred.await(),
+                    globalSongs = globalDeferred.await(),
+                )
             }
+            val seenTrackIds = HashSet<String>()
             val seenKeys = HashSet<String>()
             val cleanedYtShelves = remote.shelves.mapNotNull { shelf ->
                 val rawItems = shelf.items
@@ -499,6 +531,7 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
                 }.ifEmpty { rawItems }
                 val deduped = kept.filter { item ->
                     if (item is ShelfItem.SongItem) {
+                        seenTrackIds.add(item.track.id)
                         seenKeys.add(com.example.sources.OriginalTrackMatcher.dedupeKey(item.track))
                     } else {
                         true
@@ -506,10 +539,41 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 if (deduped.isEmpty()) null else shelf.copy(items = deduped)
             }
-            val uniqueGlobal = globalSongs.filter { seenKeys.add(com.example.sources.OriginalTrackMatcher.dedupeKey(it)) }
-            val uniqueSaavn = saavnSongs.filter { seenKeys.add(com.example.sources.OriginalTrackMatcher.dedupeKey(it)) }
+
+            val extraYtSongs = ytFullSongs
+                .filter { seenTrackIds.add(it.id) }
+                .filter { seenKeys.add(com.example.sources.OriginalTrackMatcher.dedupeKey(it)) }
+            val extraYtVideos = ytVideos
+                .filter { seenTrackIds.add(it.id) }
+                .filter { !com.example.sources.OriginalTrackMatcher.isUnwantedVariant(it.title, it.artistText, trimmed) }
+                .take(12)
+            val uniqueGlobal = globalSongs
+                .filter { seenKeys.add(com.example.sources.OriginalTrackMatcher.dedupeKey(it)) }
+
             val mergedShelves = buildList {
                 addAll(cleanedYtShelves)
+                if (extraYtSongs.isNotEmpty()) {
+                    add(
+                        Shelf(
+                            id = "yt_all_songs_$trimmed",
+                            title = "YouTube Music · All Songs",
+                            strapline = "FULL YOUTUBE MUSIC CATALOGUE",
+                            items = extraYtSongs.map { ShelfItem.SongItem(it) },
+                            style = ShelfStyle.QUICK_PICKS,
+                        ),
+                    )
+                }
+                if (extraYtVideos.isNotEmpty()) {
+                    add(
+                        Shelf(
+                            id = "yt_videos_$trimmed",
+                            title = "YouTube Music · Official Audio & Videos",
+                            strapline = "RARE, ANIME OST & LIVE TRACKS",
+                            items = extraYtVideos.map { ShelfItem.SongItem(it) },
+                            style = ShelfStyle.QUICK_PICKS,
+                        ),
+                    )
+                }
                 if (uniqueGlobal.isNotEmpty()) {
                     add(
                         Shelf(
@@ -517,17 +581,6 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
                             title = "Global Originals · Apple Music & Deezer",
                             strapline = "VERIFIED ORIGINAL ARTISTS · FULL STREAM",
                             items = uniqueGlobal.map { ShelfItem.SongItem(it) },
-                            style = ShelfStyle.QUICK_PICKS,
-                        ),
-                    )
-                }
-                if (uniqueSaavn.isNotEmpty()) {
-                    add(
-                        Shelf(
-                            id = "saavn_search_$trimmed",
-                            title = "JioSaavn Originals · 320 kbps",
-                            strapline = "DIRECT STUDIO CATALOGUE",
-                            items = uniqueSaavn.map { ShelfItem.SongItem(it) },
                             style = ShelfStyle.QUICK_PICKS,
                         ),
                     )
@@ -954,16 +1007,16 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
                 null
             }
 
-            // Optional live featured shelf push from auris-remote.json
+            // Optional live featured shelf push from akari-remote.json / auris-remote.json
             if (payload.featuredShelfQuery.isNotBlank()) {
                 launch {
-                    val songs = app.saavnClient.searchSongs(payload.featuredShelfQuery, limit = 14)
+                    val songs = app.ytMusicClient.search(payload.featuredShelfQuery, SearchFilter.SONGS)
+                        .shelves.flatMap { it.items }
+                        .filterIsInstance<ShelfItem.SongItem>()
+                        .map { it.track }
+                        .take(14)
                         .ifEmpty {
-                            app.ytMusicClient.search(payload.featuredShelfQuery, SearchFilter.SONGS)
-                                .shelves.flatMap { it.items }
-                                .filterIsInstance<ShelfItem.SongItem>()
-                                .map { it.track }
-                                .take(14)
+                            app.saavnClient.searchSongs(payload.featuredShelfQuery, limit = 14)
                         }
                     if (songs.isNotEmpty()) {
                         _remoteFeaturedShelf.value = Shelf(

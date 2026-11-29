@@ -1,9 +1,9 @@
 {
   "githubOwner": "debnathrahul18182112-lab",
-  "latestVersion": "2.4.0",
-  "latestVersionCode": 2400000,
-  "releaseNotes": "AKARI v2.4.0: Fixed 10-15 min background playback stops (Wi-Fi + CPU lock & next-track pre-buffering), expanded song availability across 5 YouTube Music clients + JioSaavn fallback, direct .apk downloads (no ZIP), and permanent signing for in-place updates.",
-  "downloadUrl": "https://github.com/debnathrahul18182112-lab/AKARI/releases/latest/download/AKARI-v2.4.0.apk",
+  "latestVersion": "2.5.0",
+  "latestVersionCode": 2500000,
+  "releaseNotes": "AKARI v2.5.0: Full YouTube Music Catalogue in Search, Discover & Home (All Songs + Official Audio & Videos + Global Originals), seamless 10-15+ min background playback, YouTube Music Google Account Sync, Glowy Themes & Custom Wallpaper.",
+  "downloadUrl": "https://github.com/debnathrahul18182112-lab/AKARI/releases/latest/download/AKARI-v2.5.0.apk",
   "noticeTitle": "",
   "noticeMessage": "",
   "noticeUrl": "",

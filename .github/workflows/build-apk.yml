@@ -17,12 +17,12 @@ permissions:
   contents: write
 
 env:
-  APP_VERSION: "2.4.0"
-  APK_NAME: "AKARI-v2.4.0.apk"
+  APP_VERSION: "2.5.0"
+  APK_NAME: "AKARI-v2.5.0.apk"
 
 jobs:
   build:
-    name: Build AKARI v2.4.0 Direct APK
+    name: Build AKARI v2.5.0 Direct APK
     runs-on: ubuntu-latest
 
     steps:

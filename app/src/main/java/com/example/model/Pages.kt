@@ -69,6 +69,7 @@ data class MoodsSection(
 enum class SearchFilter(val label: String, val ytParams: String?) {
     ALL("All", null),
     SONGS("Songs", "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D"),
+    VIDEOS("Videos", "EgWKAQIQAWoKEAkQBRAKEAMQBA%3D%3D"),
     ALBUMS("Albums", "EgWKAQIYAWoKEAkQBRAKEAMQBA%3D%3D"),
     ARTISTS("Artists", "EgWKAQIgAWoKEAkQBRAKEAMQBA%3D%3D"),
     PLAYLISTS("Playlists", "EgeKAQQoAEABagoQAxAEEAoQCRAF"),
