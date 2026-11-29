@@ -16,8 +16,8 @@ android {
     applicationId = "com.rahul.auris"
     minSdk = 24
     targetSdk = 36
-    versionCode = 2_500_000
-    versionName = "2.5.0"
+    versionCode = 2_501_000
+    versionName = "2.5.1"
     val ghRepo = (System.getenv("GITHUB_REPOSITORY") ?: "debnathrahul18182112-lab/AKARI").replace("\"", "")
     buildConfigField("String", "GITHUB_REPO", "\"$ghRepo\"")
 

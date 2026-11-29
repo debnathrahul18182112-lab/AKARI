@@ -20,3 +20,4 @@ my-upload-key.jks
 *.jks
 .build-outputs/
 dist/
+.akari-keystore/

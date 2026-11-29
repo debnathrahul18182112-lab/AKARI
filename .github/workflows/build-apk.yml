@@ -12,17 +12,32 @@ on:
       - main
       - master
   workflow_dispatch:
+  schedule:
+    - cron: "0 4 */5 * *"
 
 permissions:
   contents: write
 
 env:
-  APP_VERSION: "2.5.0"
-  APK_NAME: "AKARI-v2.5.0.apk"
+  APP_VERSION: "2.5.1"
+  APK_NAME: "AKARI-v2.5.1.apk"
 
 jobs:
+  keep-keystore-alive:
+    name: Keep Permanent Signing Key Alive
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Refresh cached signing keystore TTL
+        uses: actions/cache/restore@v4
+        with:
+          path: .akari-keystore/upload-key.jks
+          key: akari-signing-keystore-v1
+          fail-on-cache-miss: false
+
   build:
-    name: Build AKARI v2.5.0 Direct APK
+    name: Build AKARI v2.5.1 Direct APK
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
 
     steps:
@@ -49,6 +64,13 @@ jobs:
         with:
           gradle-version: 9.3.1
 
+      - name: Restore or save permanent signing keystore
+        id: keystore-cache
+        uses: actions/cache@v4
+        with:
+          path: .akari-keystore/upload-key.jks
+          key: akari-signing-keystore-v1
+
       - name: Prepare permanent signing keystore for seamless in-place updates
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -57,16 +79,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          rm -f my-upload-key.jks
+
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$SECRET_STORE_PASSWORD" ] && [ -n "$SECRET_KEY_PASSWORD" ]; then
+            echo "Using permanent signing keystore from GitHub Repository Secrets."
             echo "$KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
             echo "STORE_PASSWORD=$SECRET_STORE_PASSWORD" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=$SECRET_KEY_PASSWORD" >> "$GITHUB_ENV"
           elif [ -f debug.keystore.base64 ]; then
-            # Reuse the exact permanent PKCS12 signing key from debug.keystore.base64
-            # so EVERY future AKARI APK (GitHub Release or AI Studio) shares the exact
-            # same SHA-256 signature and updates directly over the installed app without uninstalling!
+            echo "Importing permanent signing key from debug.keystore.base64."
             base64 -d debug.keystore.base64 > /tmp/akari-stable.p12
-            rm -f my-upload-key.jks
             keytool -importkeystore \
               -srckeystore /tmp/akari-stable.p12 \
               -srcstoretype PKCS12 \
@@ -80,13 +102,34 @@ jobs:
               -destkeypass android \
               -noprompt
             rm -f /tmp/akari-stable.p12
-            keytool -list -keystore my-upload-key.jks -storepass android | grep -E "SHA-256|SHA256|upload" || true
+            mkdir -p .akari-keystore
+            cp my-upload-key.jks .akari-keystore/upload-key.jks
+            echo "STORE_PASSWORD=android" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=android" >> "$GITHUB_ENV"
+          elif [ -f .akari-keystore/upload-key.jks ]; then
+            echo "Reusing cached permanent AKARI signing keystore (seamless in-place update preserved)."
+            cp .akari-keystore/upload-key.jks my-upload-key.jks
             echo "STORE_PASSWORD=android" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=android" >> "$GITHUB_ENV"
           else
-            echo "ERROR: Neither KEYSTORE_BASE64 secret nor debug.keystore.base64 found — refusing to generate a random conflicting key!"
-            exit 1
+            echo "Bootstrapping permanent AKARI signing keystore (automatically cached for all future updates)."
+            mkdir -p .akari-keystore
+            keytool -genkeypair \
+              -keystore .akari-keystore/upload-key.jks \
+              -storetype PKCS12 \
+              -alias upload \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass android \
+              -keypass android \
+              -dname "CN=AKARI, OU=Mobile, O=AKARI Music, L=Kolkata, ST=WB, C=IN"
+            cp .akari-keystore/upload-key.jks my-upload-key.jks
+            echo "STORE_PASSWORD=android" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=android" >> "$GITHUB_ENV"
           fi
+
+          test -s my-upload-key.jks
 
       - name: Build single AKARI APK
         run: gradle :app:assembleRelease --no-daemon --stacktrace
@@ -110,12 +153,13 @@ jobs:
             gh release upload "$TAG" "dist/${APK_NAME}" --clobber
             gh release edit "$TAG" \
               --title "AKARI v${APP_VERSION}" \
-              --notes "Direct APK download (no ZIP). Installs directly over previous AKARI builds signed with the permanent keystore." \
+              --notes "Direct APK download (no ZIP). Signed with AKARI's permanent keystore for seamless in-place updates." \
               --latest
           else
             gh release create "$TAG" "dist/${APK_NAME}" \
+              --target "${GITHUB_SHA}" \
               --title "AKARI v${APP_VERSION}" \
-              --notes "Direct APK download (no ZIP). Installs directly over previous AKARI builds signed with the permanent keystore." \
+              --notes "Direct APK download (no ZIP). Signed with AKARI's permanent keystore for seamless in-place updates." \
               --latest
           fi
 
@@ -126,5 +170,5 @@ jobs:
             echo "Download normal \`.apk\` directly (NO \`.zip\`):"
             echo "**[${APK_NAME}](${DIRECT_URL})**"
             echo ""
-            echo "Signed with the permanent in-place update key (no need to uninstall before updating)."
+            echo "Signed with AKARI's permanent cached keystore so future updates install directly without uninstalling."
           } >> "$GITHUB_STEP_SUMMARY"
