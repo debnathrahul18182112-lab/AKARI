@@ -167,6 +167,15 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
     private val _remoteFeaturedShelf = MutableStateFlow<Shelf?>(null)
     val remoteFeaturedShelf: StateFlow<Shelf?> = _remoteFeaturedShelf.asStateFlow()
 
+    // YouTube Music Account & Taste Sync
+    val ytAccountCookies: StateFlow<String?> = app.ytAccountStore.cookies
+    private val _ytSyncing = MutableStateFlow(false)
+    val ytSyncing: StateFlow<Boolean> = _ytSyncing.asStateFlow()
+    private val _ytSyncStatus = MutableStateFlow<String?>(null)
+    val ytSyncStatus: StateFlow<String?> = _ytSyncStatus.asStateFlow()
+    private val _ytSyncToast = MutableStateFlow<String?>(null)
+    val ytSyncToast: StateFlow<String?> = _ytSyncToast.asStateFlow()
+
     // Home Catalogue
     private val _homeState = MutableStateFlow(DetailLoadState<HomePage>(loading = true))
     val homeState: StateFlow<DetailLoadState<HomePage>> = _homeState.asStateFlow()
@@ -976,5 +985,47 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissUpdateDialog() {
         _updateDialogOpen.value = false
+    }
+
+    // YouTube Music Account & History/Likes Taste Sync
+    fun syncYouTubeMusicHistory() {
+        if (_ytSyncing.value) return
+        viewModelScope.launch {
+            _ytSyncing.value = true
+            _ytSyncStatus.value = "Syncing YouTube Music history & liked songs…"
+            val result = app.ytHistorySync.syncAll()
+            _ytSyncing.value = false
+            result.onSuccess { summary ->
+                val message = if (summary.historyImported > 0 || summary.likesImported > 0) {
+                    "Synced ${summary.historyImported} history tracks & ${summary.likesImported} liked songs · Home personalized"
+                } else {
+                    "Connected to YouTube Music · Personalized Home active"
+                }
+                _ytSyncStatus.value = message
+                _ytSyncToast.value = message
+                loadHome(_activeMoodChip.value)
+                loadExplore()
+            }.onFailure { err ->
+                val msg = if (err.message?.contains("Not signed in", ignoreCase = true) == true) {
+                    "Sign in to YouTube Music first to sync your taste."
+                } else {
+                    "Could not sync YouTube Music right now. Check connection or sign in again."
+                }
+                _ytSyncStatus.value = msg
+                _ytSyncToast.value = msg
+            }
+        }
+    }
+
+    fun signOutYouTubeMusic() {
+        app.ytAccountStore.signOut()
+        _ytSyncStatus.value = null
+        _ytSyncToast.value = "Signed out of YouTube Music"
+        loadHome(null)
+        loadExplore()
+    }
+
+    fun consumeYtSyncToast() {
+        _ytSyncToast.value = null
     }
 }

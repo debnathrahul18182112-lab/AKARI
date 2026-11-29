@@ -5,6 +5,8 @@ import com.example.data.AurisDatabase
 import com.example.data.EqualiserStore
 import com.example.data.LibraryRepository
 import com.example.data.SettingsStore
+import com.example.data.YtAccountStore
+import com.example.data.YtHistorySync
 import com.example.lyrics.LyricsRepository
 import com.example.player.EqualiserProcessor
 import com.example.player.PlaybackController
@@ -36,7 +38,11 @@ class AurisApp : Application() {
         private set
     lateinit var equaliserProcessor: EqualiserProcessor
         private set
+    lateinit var ytAccountStore: YtAccountStore
+        private set
     lateinit var ytMusicClient: YtMusicClient
+        private set
+    lateinit var ytHistorySync: YtHistorySync
         private set
     lateinit var ytStreamResolver: YtStreamResolver
         private set
@@ -68,7 +74,9 @@ class AurisApp : Application() {
         settingsStore = SettingsStore(this)
         equaliserStore = EqualiserStore(this, appScope)
         equaliserProcessor = EqualiserProcessor()
-        ytMusicClient = YtMusicClient(httpClient)
+        ytAccountStore = YtAccountStore(this)
+        ytMusicClient = YtMusicClient(httpClient, ytAccountStore)
+        ytHistorySync = YtHistorySync(ytAccountStore, ytMusicClient, libraryRepository)
         ytStreamResolver = YtStreamResolver(httpClient)
         localAudioSource = LocalAudioSource(this)
         saavnClient = com.example.sources.SaavnClient(httpClient)

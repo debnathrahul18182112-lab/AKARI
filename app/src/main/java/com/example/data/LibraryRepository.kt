@@ -220,6 +220,32 @@ class LibraryRepository(private val dao: AurisDao) {
         dao.clearHistory()
     }
 
+    /**
+     * Imports a play history entry from YouTube Music without duplicating rows on re-sync.
+     * Returns true if a new history row was inserted.
+     */
+    suspend fun recordImportedPlay(track: Track, playedAtMs: Long): Boolean {
+        dao.upsertTrack(TrackEntity.fromDomain(track))
+        if (dao.countHistoryForTrack(track.id) > 0) return false
+        val duration = track.durationMs.takeIf { it > 0L } ?: 180_000L
+        dao.insertHistory(
+            PlayHistoryEntity(
+                trackId = track.id,
+                playedAtMs = playedAtMs,
+                listenedMs = duration,
+            ),
+        )
+        return true
+    }
+
+    /**
+     * Imports a Liked Song from YouTube Music using OnConflictStrategy.IGNORE.
+     */
+    suspend fun saveImportedLike(track: Track) {
+        dao.upsertTrack(TrackEntity.fromDomain(track))
+        dao.insertLikeIfAbsent(LikedTrackEntity(trackId = track.id))
+    }
+
     suspend fun saveQueue(tracks: List<Track>) {
         if (tracks.isEmpty()) {
             dao.clearSavedQueue()

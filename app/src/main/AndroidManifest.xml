@@ -56,6 +56,12 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name="com.example.ui.account.YtSignInActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.Auris" />
+
         <service
             android:name=".player.PlaybackService"
             android:exported="true"

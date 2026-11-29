@@ -45,6 +45,8 @@ class RemoteConfigClient(private val http: OkHttpClient) {
         val candidateUrls = buildList {
             if (customConfigUrl.isNotBlank()) add(customConfigUrl.trim())
             if (normalizedRepo.isNotBlank()) {
+                add("https://raw.githubusercontent.com/$normalizedRepo/main/akari-remote.json")
+                add("https://raw.githubusercontent.com/$normalizedRepo/master/akari-remote.json")
                 add("https://raw.githubusercontent.com/$normalizedRepo/main/auris-remote.json")
                 add("https://raw.githubusercontent.com/$normalizedRepo/master/auris-remote.json")
             }
@@ -125,7 +127,7 @@ class RemoteConfigClient(private val http: OkHttpClient) {
     private fun getJson(url: String): JSONObject? = runCatching {
         val req = Request.Builder()
             .url(url)
-            .header("User-Agent", "Auris/${BuildConfig.VERSION_NAME}")
+            .header("User-Agent", "AKARI/${BuildConfig.VERSION_NAME}")
             .header("Accept", "application/vnd.github+json, application/json")
             .header("Cache-Control", "no-cache")
             .build()

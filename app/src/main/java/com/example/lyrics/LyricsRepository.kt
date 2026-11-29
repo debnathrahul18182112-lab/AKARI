@@ -103,7 +103,7 @@ class LyricsRepository(
                 if (durationSec > 0) addQueryParameter("duration", durationSec.toString())
             }
             .build()
-        val req = Request.Builder().url(url).header("User-Agent", "Auris/1.0.0").build()
+        val req = Request.Builder().url(url).header("User-Agent", "AKARI/2.1.0").build()
         http.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) return@use null
             val obj = JSONObject(resp.body?.string() ?: return@use null)
@@ -117,7 +117,7 @@ class LyricsRepository(
         val searchUrl = "https://lrclib.net/api/search".toHttpUrl().newBuilder()
             .addQueryParameter("q", "$title $artist")
             .build()
-        val req = Request.Builder().url(searchUrl).header("User-Agent", "Auris/1.0.0").build()
+        val req = Request.Builder().url(searchUrl).header("User-Agent", "AKARI/2.1.0").build()
         http.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) return@use null
             val arr = JSONArray(resp.body?.string() ?: return@use null)
@@ -138,7 +138,7 @@ class LyricsRepository(
                 .addQueryParameter("artist", artist)
                 .apply { if (durationSec > 0) addQueryParameter("duration", durationSec.toString()) }
                 .build()
-            val req = Request.Builder().url(url).header("User-Agent", "Auris/1.0.0").build()
+            val req = Request.Builder().url(url).header("User-Agent", "AKARI/2.1.0").build()
             http.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@use null
                 val obj = JSONObject(resp.body?.string() ?: return@use null)

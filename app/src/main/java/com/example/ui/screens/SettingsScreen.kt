@@ -37,6 +37,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.Login
+import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -46,6 +48,7 @@ import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.HorizontalDivider
@@ -99,6 +102,12 @@ fun SettingsScreen(
     remoteConfig: RemoteConfigPayload? = null,
     checkingUpdate: Boolean = false,
     updateStatusText: String? = null,
+    ytSignedIn: Boolean = false,
+    ytSyncing: Boolean = false,
+    ytSyncStatus: String? = null,
+    onSignInYouTubeMusic: () -> Unit = {},
+    onSyncYouTubeMusic: () -> Unit = {},
+    onSignOutYouTubeMusic: () -> Unit = {},
     onBack: () -> Unit,
     onOpenEqualiser: () -> Unit,
     onOpenMusicFolders: () -> Unit,
@@ -127,6 +136,18 @@ fun SettingsScreen(
                 Text(text = "AKARI · PREFERENCES", style = AurisType.MicroCaps)
                 Text(text = "Settings", style = AurisType.RoomScript)
             }
+        }
+
+        // YouTube Music Account & Full History/Taste Sync
+        item(key = "yt_account_group") {
+            YouTubeMusicAccountCard(
+                signedIn = ytSignedIn,
+                syncing = ytSyncing,
+                syncStatus = ytSyncStatus,
+                onSignIn = onSignInYouTubeMusic,
+                onSyncNow = onSyncYouTubeMusic,
+                onSignOut = onSignOutYouTubeMusic,
+            )
         }
 
         // Sound Section
@@ -383,7 +404,7 @@ fun SettingsScreen(
                         style = AurisType.CapsuleCaps.copy(color = AurisColors.Accent),
                     )
                     Text(
-                        text = "Package com.rahul.auris · Original-artist multi-platform music, Studio Voice Clarity DSP, Auto-Matching Custom Wallpaper & Glowy Themes, and seamless in-place GitHub APK updates. Zero tracking, zero ads.",
+                        text = "AKARI · Original-artist multi-platform music, Studio Voice Clarity DSP, YouTube Music Taste Sync, Auto-Matching Custom Wallpaper & Glowy Themes, and seamless in-place GitHub APK updates. Zero tracking, zero ads.",
                         style = AurisType.EditorialBody,
                     )
                 }
@@ -1365,5 +1386,111 @@ private fun LiveUpdatesCard(
         }
     }
 }
+
+@Composable
+private fun YouTubeMusicAccountCard(
+    signedIn: Boolean,
+    syncing: Boolean,
+    syncStatus: String?,
+    onSignIn: () -> Unit,
+    onSyncNow: () -> Unit,
+    onSignOut: () -> Unit,
+) {
+    SettingsCardGroup(title = "YOUTUBE MUSIC ACCOUNT & TASTE SYNC") {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = if (signedIn) "YouTube Music Connected" else "Personalize AKARI with YouTube Music",
+                        style = AurisType.TrackTitle,
+                    )
+                    Text(
+                        text = if (signedIn) {
+                            "Personalized Home feed, Listening History & Liked Songs sync active. Session encrypted on-device."
+                        } else {
+                            "Sign in with Google to import your Listening History, Liked Songs, and personalized Home recommendations locally."
+                        },
+                        style = AurisType.TrackSubtitle,
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(
+                            if (signedIn) AurisColors.Accent.copy(alpha = 0.20f)
+                            else AurisColors.SurfaceElevated,
+                        )
+                        .border(
+                            0.75.dp,
+                            if (signedIn) AurisColors.Accent.copy(alpha = 0.65f) else AurisColors.HairlineStrong,
+                            CircleShape,
+                        )
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                ) {
+                    Text(
+                        text = if (signedIn) "CONNECTED" else "GUEST",
+                        style = AurisType.MicroCaps.copy(
+                            color = if (signedIn) AurisColors.Accent else AurisColors.InkSecondary,
+                            fontSize = 9.sp,
+                        ),
+                    )
+                }
+            }
+
+            if (!syncStatus.isNullOrBlank()) {
+                Text(
+                    text = syncStatus,
+                    style = AurisType.MonoData.copy(
+                        color = if (signedIn) AurisColors.Accent else AurisColors.InkSecondary,
+                    ),
+                )
+            }
+
+            if (signedIn) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    GlassPillButton(
+                        text = if (syncing) "Syncing…" else "Sync History Now",
+                        leadingIcon = Icons.Rounded.Sync,
+                        filled = true,
+                        onClick = { if (!syncing) onSyncNow() },
+                        testTag = "settings_yt_sync_button",
+                        modifier = Modifier.weight(1.25f),
+                    )
+                    GlassPillButton(
+                        text = "Sign Out",
+                        leadingIcon = Icons.AutoMirrored.Rounded.Logout,
+                        filled = false,
+                        onClick = onSignOut,
+                        testTag = "settings_yt_signout_button",
+                        modifier = Modifier.weight(0.85f),
+                    )
+                }
+            } else {
+                GlassPillButton(
+                    text = "Sign in with YouTube Music",
+                    leadingIcon = Icons.AutoMirrored.Rounded.Login,
+                    filled = true,
+                    onClick = onSignIn,
+                    testTag = "settings_yt_signin_button",
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+}
+
 
 

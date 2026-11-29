@@ -43,11 +43,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
@@ -103,6 +105,11 @@ fun ProfileScreen(
     listenerName: String,
     stats: ListeningStats,
     currentTrackId: String?,
+    ytSignedIn: Boolean = false,
+    ytSyncing: Boolean = false,
+    ytSyncStatus: String? = null,
+    onSignInYouTubeMusic: () -> Unit = {},
+    onSyncYouTubeMusic: () -> Unit = {},
     onRenameListener: (String) -> Unit,
     onOpenMemberCard: () -> Unit,
     onOpenArtist: (String, String) -> Unit,
@@ -155,6 +162,32 @@ fun ProfileScreen(
                     testTag = "profile_member_card_button",
                     modifier = Modifier.fillMaxWidth(),
                 )
+                Spacer(Modifier.height(10.dp))
+                GlassPillButton(
+                    text = when {
+                        ytSyncing -> "Syncing YouTube Music…"
+                        ytSignedIn -> "Sync YouTube Music Taste"
+                        else -> "Connect YouTube Music History"
+                    },
+                    leadingIcon = if (ytSignedIn) Icons.Rounded.Sync else Icons.AutoMirrored.Rounded.Login,
+                    filled = false,
+                    onClick = {
+                        if (ytSignedIn) {
+                            if (!ytSyncing) onSyncYouTubeMusic()
+                        } else {
+                            onSignInYouTubeMusic()
+                        }
+                    },
+                    testTag = "profile_yt_sync_button",
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (!ytSyncStatus.isNullOrBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = ytSyncStatus,
+                        style = AurisType.MonoData.copy(color = AurisColors.Accent),
+                    )
+                }
             }
         }
 

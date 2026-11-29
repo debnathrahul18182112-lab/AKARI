@@ -67,6 +67,7 @@ object OriginalTrackMatcher {
         "jiosaavn",
         "youtube music",
         "spotify",
+        "akari",
         "auris",
     )
 

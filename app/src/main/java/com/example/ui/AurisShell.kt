@@ -1,9 +1,11 @@
 package com.example.ui
 
 import android.Manifest
+import android.app.Activity
 import android.content.pm.PackageManager
 import android.os.Build
 import android.view.HapticFeedbackConstants
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -74,6 +76,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.model.PlaybackState
+import com.example.ui.account.YtSignInActivity
 import com.example.ui.design.AurisArtwork
 import com.example.ui.design.GlassCircleButton
 import com.example.ui.design.aurisGlass
@@ -165,6 +168,12 @@ fun AurisShell(vm: AurisViewModel) {
     val updateStatusText by vm.updateStatusText.collectAsStateWithLifecycle()
     val remoteFeaturedShelf by vm.remoteFeaturedShelf.collectAsStateWithLifecycle()
 
+    val ytAccountCookies by vm.ytAccountCookies.collectAsStateWithLifecycle()
+    val ytSyncing by vm.ytSyncing.collectAsStateWithLifecycle()
+    val ytSyncStatus by vm.ytSyncStatus.collectAsStateWithLifecycle()
+    val ytSyncToast by vm.ytSyncToast.collectAsStateWithLifecycle()
+    val ytSignedIn = !ytAccountCookies.isNullOrBlank()
+
     val audioPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
@@ -177,11 +186,31 @@ fun AurisShell(vm: AurisViewModel) {
         if (uri != null) vm.saveCustomWallpaper(uri)
     }
 
+    val ytSignInLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            vm.syncYouTubeMusicHistory()
+        }
+    }
+
     val notifPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { /* MediaSession foreground notification displays once granted */ }
 
     val context = LocalContext.current
+    LaunchedEffect(ytSyncToast) {
+        val message = ytSyncToast
+        if (!message.isNullOrBlank()) {
+            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+            vm.consumeYtSyncToast()
+        }
+    }
+
+    val launchYtSignIn = {
+        ytSignInLauncher.launch(YtSignInActivity.intent(context))
+    }
+
     LaunchedEffect(settings.welcomeDone) {
         if (settings.welcomeDone && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
@@ -350,6 +379,12 @@ fun AurisShell(vm: AurisViewModel) {
                     remoteConfig = remoteConfig,
                     checkingUpdate = checkingUpdate,
                     updateStatusText = updateStatusText,
+                    ytSignedIn = ytSignedIn,
+                    ytSyncing = ytSyncing,
+                    ytSyncStatus = ytSyncStatus,
+                    onSignInYouTubeMusic = launchYtSignIn,
+                    onSyncYouTubeMusic = vm::syncYouTubeMusicHistory,
+                    onSignOutYouTubeMusic = vm::signOutYouTubeMusic,
                     onBack = { vm.popDetail() },
                     onOpenEqualiser = { vm.openDetail(DetailRoute.Equaliser) },
                     onOpenMusicFolders = { vm.openDetail(DetailRoute.MusicFolders) },
@@ -454,6 +489,11 @@ fun AurisShell(vm: AurisViewModel) {
                     listenerName = settings.listenerName,
                     stats = listeningStats,
                     currentTrackId = currentTrackId,
+                    ytSignedIn = ytSignedIn,
+                    ytSyncing = ytSyncing,
+                    ytSyncStatus = ytSyncStatus,
+                    onSignInYouTubeMusic = launchYtSignIn,
+                    onSyncYouTubeMusic = vm::syncYouTubeMusicHistory,
                     onRenameListener = { name -> vm.updateSettings { it.copy(listenerName = name) } },
                     onOpenMemberCard = { vm.setMemberCardOpen(true) },
                     onOpenArtist = { id, name -> vm.openDetail(DetailRoute.Artist(id, name)) },

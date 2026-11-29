@@ -1,5 +1,6 @@
 package com.example.ytmusic
 
+import com.example.data.YtAccountStore
 import com.example.model.AlbumPage
 import com.example.model.AlbumSummary
 import com.example.model.ArtistPage
@@ -35,12 +36,102 @@ import java.util.UUID
 /**
  * Fail-soft YouTube Music InnerTube (WEB_REMIX) catalogue client.
  * Returns real music catalogue data (Home, Explore, Charts, Moods, Search, Album, Artist,
- * Playlist, UpNext radio, and Lyrics) without requiring an account.
+ * Playlist, UpNext radio, and Lyrics), and automatically personalizes Home & enables
+ * History / Liked Songs sync when a YouTube Music session is signed in.
  */
-class YtMusicClient(private val http: OkHttpClient) {
+class YtMusicClient(
+    private val http: OkHttpClient,
+    private val accountStore: YtAccountStore? = null,
+) {
 
     @Volatile
     private var visitorData: String? = null
+
+    /**
+     * Fetches tracks from an authenticated YouTube Music browse endpoint such as
+     * `FEmusic_history` (Listening History) or `FEmusic_liked_videos` (Liked Songs).
+     * Walks all nested `musicResponsiveListItemRenderer` nodes across both single-column
+     * history shelves and two-column playlist shelves, plus up to 1 continuation page.
+     */
+    suspend fun fetchBrowseTracks(
+        browseId: String,
+        session: YtWebSession,
+    ): List<Track> = withContext(Dispatchers.IO) {
+        val collected = LinkedHashMap<String, Track>()
+        val firstBody = JSONObject().apply {
+            put("context", webRemixContext())
+            put("browseId", browseId)
+        }
+        val firstRoot = post("browse", firstBody, sessionOverride = session)
+            ?: return@withContext emptyList()
+        collectResponsiveTracks(firstRoot, collected)
+
+        // Follow first continuation token if present for richer history / likes coverage
+        val continuation = findFirstContinuationToken(firstRoot)
+        if (!continuation.isNullOrBlank() && collected.size < 120) {
+            val nextBody = JSONObject().apply {
+                put("context", webRemixContext())
+                put("continuation", continuation)
+            }
+            val nextRoot = post("browse", nextBody, sessionOverride = session)
+            if (nextRoot != null) {
+                collectResponsiveTracks(nextRoot, collected)
+            }
+        }
+        collected.values.toList()
+    }
+
+    private fun collectResponsiveTracks(node: Any?, out: LinkedHashMap<String, Track>) {
+        when (node) {
+            is JSONObject -> {
+                val row = node.optJSONObject("musicResponsiveListItemRenderer")
+                if (row != null) {
+                    val parsed = parseResponsiveRowItem(row)
+                    if (parsed is ShelfItem.SongItem && parsed.track.id.isNotBlank()) {
+                        out.putIfAbsent(parsed.track.id, parsed.track)
+                    }
+                    return
+                }
+                val keys = node.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    collectResponsiveTracks(node.opt(key), out)
+                }
+            }
+            is JSONArray -> {
+                for (i in 0 until node.length()) {
+                    collectResponsiveTracks(node.opt(i), out)
+                }
+            }
+        }
+    }
+
+    private fun findFirstContinuationToken(node: Any?): String? {
+        when (node) {
+            is JSONObject -> {
+                val nextCont = node.optJSONObject("nextContinuationData")
+                    ?.optString("continuation")
+                    ?.takeIf { it.isNotBlank() }
+                if (nextCont != null) return nextCont
+                val token = node.optJSONObject("continuationCommand")
+                    ?.optString("token")
+                    ?.takeIf { it.isNotBlank() }
+                if (token != null) return token
+                val keys = node.keys()
+                while (keys.hasNext()) {
+                    val found = findFirstContinuationToken(node.opt(keys.next()))
+                    if (found != null) return found
+                }
+            }
+            is JSONArray -> {
+                for (i in 0 until node.length()) {
+                    val found = findFirstContinuationToken(node.opt(i))
+                    if (found != null) return found
+                }
+            }
+        }
+        return null
+    }
 
     suspend fun home(params: String? = null, continuation: String? = null): HomePage =
         withContext(Dispatchers.IO) {
@@ -976,23 +1067,39 @@ class YtMusicClient(private val http: OkHttpClient) {
             )
         }
 
-    private fun post(endpoint: String, body: JSONObject): JSONObject? {
+    private fun post(
+        endpoint: String,
+        body: JSONObject,
+        sessionOverride: YtWebSession? = null,
+    ): JSONObject? {
+        val session = sessionOverride ?: YtWebSession.parse(accountStore?.cookies?.value)
         val reqBuilder = Request.Builder()
             .url("https://music.youtube.com/youtubei/v1/$endpoint?prettyPrint=false")
             .header("User-Agent", WEB_UA)
-            .header("Origin", "https://music.youtube.com")
+            .header("Origin", YtWebSession.ORIGIN)
+            .header("X-Origin", YtWebSession.ORIGIN)
             .header("Referer", "https://music.youtube.com/")
             .header("X-YouTube-Client-Name", "67")
             .header("X-YouTube-Client-Version", "1.20250401.01.00")
             .post(body.toString().toRequestBody(JSON_MEDIA))
-        visitorData?.let { reqBuilder.header("X-Goog-Visitor-Id", it) }
+
+        if (session != null) {
+            reqBuilder
+                .header("Cookie", session.cookieHeader)
+                .header("X-Goog-AuthUser", "0")
+            session.authorization()?.let { reqBuilder.header("Authorization", it) }
+        } else {
+            visitorData?.let { reqBuilder.header("X-Goog-Visitor-Id", it) }
+        }
 
         http.newCall(reqBuilder.build()).execute().use { resp ->
             if (!resp.isSuccessful) return null
             val raw = resp.body?.string() ?: return null
             val json = JSONObject(raw)
-            val newVisitor = json.optJSONObject("responseContext")?.optString("visitorData")
-            if (!newVisitor.isNullOrBlank()) visitorData = newVisitor
+            if (session == null) {
+                val newVisitor = json.optJSONObject("responseContext")?.optString("visitorData")
+                if (!newVisitor.isNullOrBlank()) visitorData = newVisitor
+            }
             return json
         }
     }

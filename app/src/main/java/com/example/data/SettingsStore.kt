@@ -103,7 +103,13 @@ class SettingsStore(context: Context) {
         vocalClarityDb = prefs.getFloat("vocal_clarity_db", 2.0f).coerceIn(0f, 6f),
         bassDepthDb = prefs.getFloat("bass_depth_db", 1.5f).coerceIn(0f, 6f),
         stereoWidth = prefs.getFloat("stereo_width", 0.28f).coerceIn(0f, 1f),
-        githubRepo = prefs.getString("github_repo", BuildConfig.GITHUB_REPO)?.ifBlank { BuildConfig.GITHUB_REPO }
+        githubRepo = prefs.getString("github_repo", BuildConfig.GITHUB_REPO)
+            ?.trim()
+            ?.takeIf {
+                it.isNotBlank() &&
+                    !it.equals("debnathrahul18182112-lab/auris", ignoreCase = true) &&
+                    !it.equals("debnathrahul18182112-lab/akari", ignoreCase = true)
+            }
             ?: BuildConfig.GITHUB_REPO,
         remoteConfigUrl = prefs.getString("remote_config_url", "") ?: "",
     )

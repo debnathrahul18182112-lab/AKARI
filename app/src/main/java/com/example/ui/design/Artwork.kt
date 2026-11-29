@@ -60,7 +60,7 @@ fun AurisArtwork(
     monochrome: Boolean = false,
     treatment: ArtworkTreatment = ArtworkTreatment.ORIGINAL,
     fallbackRes: Int? = null,
-    seed: String = url ?: contentDescription ?: "auris",
+    seed: String = url ?: contentDescription ?: "akari",
 ) {
     val effectiveTreatment = if (monochrome && treatment == ArtworkTreatment.ORIGINAL) {
         ArtworkTreatment.MONOCHROME

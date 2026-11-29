@@ -150,6 +150,9 @@ interface AurisDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun likeTrack(entity: LikedTrackEntity)
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertLikeIfAbsent(entity: LikedTrackEntity)
+
     @Query("DELETE FROM liked_tracks WHERE trackId = :trackId")
     suspend fun unlikeTrack(trackId: String)
 
@@ -189,6 +192,9 @@ interface AurisDao {
     // History
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertHistory(entry: PlayHistoryEntity)
+
+    @Query("SELECT COUNT(*) FROM play_history WHERE trackId = :trackId")
+    suspend fun countHistoryForTrack(trackId: String): Int
 
     @Query("SELECT * FROM play_history ORDER BY playedAtMs DESC LIMIT 500")
     fun observeHistoryEntries(): Flow<List<PlayHistoryEntity>>
