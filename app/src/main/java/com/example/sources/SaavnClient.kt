@@ -109,6 +109,19 @@ class SaavnClient(private val http: OkHttpClient) {
         }.getOrDefault(emptyList())
     }
 
+    suspend fun recommendationsByQuery(title: String, artist: String): List<Track> = withContext(Dispatchers.IO) {
+        val cleanTitle = OriginalTrackMatcher.normalizeTitle(title).ifBlank { title.trim() }
+        val primaryArtist = artist.substringBefore(",").trim()
+        val query = listOf(cleanTitle, primaryArtist)
+            .filter { it.isNotBlank() && !it.equals("Unknown Artist", ignoreCase = true) }
+            .joinToString(" ")
+            .trim()
+        if (query.isBlank()) return@withContext emptyList()
+        val hits = searchSongs(query, limit = 8)
+        val best = OriginalTrackMatcher.pickBestOriginal(hits, title, artist) ?: hits.firstOrNull() ?: return@withContext emptyList()
+        recommendations(best.id)
+    }
+
     suspend fun resolveStream(trackId: String, dataSaver: Boolean = false): PlayableStream? =
         withContext(Dispatchers.IO) {
             val rawId = trackId.removePrefix(ID_PREFIX)

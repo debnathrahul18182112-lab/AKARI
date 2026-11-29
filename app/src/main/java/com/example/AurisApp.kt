@@ -1,6 +1,11 @@
 package com.example
 
 import android.app.Application
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
 import com.example.data.AurisDatabase
 import com.example.data.EqualiserStore
 import com.example.data.LibraryRepository
@@ -20,13 +25,22 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
+import okhttp3.Dns
 import okhttp3.OkHttpClient
+import java.io.File
+import java.net.Inet4Address
+import java.net.InetAddress
 import java.util.concurrent.TimeUnit
 
+@OptIn(UnstableApi::class)
 class AurisApp : Application() {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     lateinit var httpClient: OkHttpClient
+        private set
+    lateinit var audioCache: SimpleCache
         private set
     lateinit var database: AurisDatabase
         private set
@@ -63,14 +77,42 @@ class AurisApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+
+        // Prefer IPv4 ahead of IPv6 (with full IPv6 fallback) to eliminate 3–5s mobile 5G/CGNAT IPv6 stalls,
+        // and expand concurrency so audio stream resolution NEVER queues behind artwork downloads.
+        val ipv4FirstDns = object : Dns {
+            override fun lookup(hostname: String): List<InetAddress> {
+                val all = Dns.SYSTEM.lookup(hostname)
+                if (all.size <= 1) return all
+                val v4 = all.filterIsInstance<Inet4Address>()
+                val others = all.filterNot { it is Inet4Address }
+                return v4 + others
+            }
+        }
+        val dispatcher = Dispatcher().apply {
+            maxRequests = 64
+            maxRequestsPerHost = 16
+        }
+
         httpClient = OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(25, TimeUnit.SECONDS)
-            .writeTimeout(15, TimeUnit.SECONDS)
-            .pingInterval(30, TimeUnit.SECONDS)
+            .dns(ipv4FirstDns)
+            .dispatcher(dispatcher)
+            .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .writeTimeout(12, TimeUnit.SECONDS)
+            .pingInterval(25, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
             .followRedirects(true)
             .build()
+
+        // 128 MB on-device Media3 audio cache: absorbs cellular tower handoffs & weak signal drops
+        val cacheDir = File(cacheDir, "akari_audio_cache").apply { mkdirs() }
+        audioCache = SimpleCache(
+            cacheDir,
+            LeastRecentlyUsedCacheEvictor(128L * 1024L * 1024L),
+            StandaloneDatabaseProvider(this),
+        )
 
         database = AurisDatabase.get(this)
         libraryRepository = LibraryRepository(database.dao())
@@ -91,12 +133,18 @@ class AurisApp : Application() {
             context = this,
             scope = appScope,
             httpClient = httpClient,
+            audioCache = audioCache,
             ytStreamResolver = ytStreamResolver,
             ytMusicClient = ytMusicClient,
             saavnClient = saavnClient,
             libraryRepository = libraryRepository,
             settingsStore = settingsStore,
         )
+
+        // Pre-warm InnerTube visitor tokens on startup so the first song tap starts immediately
+        appScope.launch(Dispatchers.IO) {
+            ytStreamResolver.prewarm()
+        }
 
         // Bind live EQ profile updates straight to the Media3 audio processor
         appScope.launch {

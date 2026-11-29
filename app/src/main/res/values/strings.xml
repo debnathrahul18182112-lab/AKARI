@@ -24,4 +24,5 @@
     <string name="github_owner">debnathrahul18182112-lab</string>
     <string name="colophon_tagline">Sound first. Everything else quiet.</string>
     <string name="welcome_subtitle">A quiet room for music. No account, no noise — your library and listening history live on your phone.</string>
+    <string name="notification_channel_playback">Music Playback</string>
 </resources>

@@ -3,6 +3,7 @@ package com.example.player
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.PowerManager
@@ -10,8 +11,10 @@ import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSourceBitmapLoader
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -20,10 +23,14 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.CacheBitmapLoader
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.example.AurisApp
 import com.example.MainActivity
+import com.example.R
+import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -31,6 +38,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.util.concurrent.Executors
 
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
@@ -55,6 +63,13 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         val app = application as AurisApp
+
+        // Explicit persistent media notification channel for Android & Xiaomi HyperOS Hyper Island
+        val notificationProvider = DefaultMediaNotificationProvider.Builder(this)
+            .setChannelId(PLAYBACK_CHANNEL_ID)
+            .setChannelName(R.string.notification_channel_playback)
+            .build()
+        setMediaNotificationProvider(notificationProvider)
 
         val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
         cpuWakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "akari:audio_playback")?.apply {
@@ -85,14 +100,13 @@ class PlaybackService : MediaSessionService() {
             }
         }
 
-        // Generous 2.5-minute ahead buffer prevents MIUI/HyperOS Doze ticks from stalling audio,
-        // while 1.0s initial playback threshold starts songs almost immediately
+        // Fast 0.9s start threshold + generous 3-minute ahead buffer so weak mobile networks & Doze never drop audio
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                35_000,   // minBufferMs
-                150_000,  // maxBufferMs
-                1_000,    // bufferForPlaybackMs
-                2_500,    // bufferForPlaybackAfterRebufferMs
+                45_000,   // minBufferMs
+                180_000,  // maxBufferMs (3 minutes ahead!)
+                900,      // bufferForPlaybackMs (snappy start!)
+                2_000,    // bufferForPlaybackAfterRebufferMs
             )
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
@@ -130,17 +144,25 @@ class PlaybackService : MediaSessionService() {
 
         val sessionPlayer = AkariSessionPlayer(exo, app.playbackController)
 
+        // Fast OkHttp-backed cached BitmapLoader so HyperOS Hyper Island & lock screen ALWAYS show crisp artwork
+        val bitmapExecutor = MoreExecutors.listeningDecorator(Executors.newFixedThreadPool(2))
+        val bitmapLoader = CacheBitmapLoader(DataSourceBitmapLoader(bitmapExecutor, dataSourceFactory))
+
         mediaSession = MediaSession.Builder(this, sessionPlayer)
             .setSessionActivity(sessionPendingIntent)
+            .setBitmapLoader(bitmapLoader)
             .build()
 
         app.playbackController.attachPlayer(exo)
 
-        // Keep CPU & Wi-Fi awake while PlaybackController is actively resolving next track
-        // in the background so MIUI/Android Doze never drops the network between tracks!
+        // Keep CPU & Wi-Fi awake AND refresh Hyper Island notification whenever playback state changes
         serviceScope.launch {
             app.playbackController.state.collect {
                 updateLocks()
+                val session = mediaSession
+                if (session != null && (it.isPlaying || it.isBuffering)) {
+                    runCatching { onUpdateNotification(session, true) }
+                }
             }
         }
     }
@@ -149,6 +171,16 @@ class PlaybackService : MediaSessionService() {
         super.onStartCommand(intent, flags, startId)
         updateLocks()
         return START_STICKY
+    }
+
+    override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) {
+        val exo = player
+        val ctrl = (application as? AurisApp)?.playbackController?.state?.value
+        // Keep Foreground Media Notification & HyperOS Hyper Island pinned across track changes & buffering!
+        val keepForeground = startInForegroundRequired ||
+            (exo != null && (exo.isPlaying || exo.playWhenReady || exo.playbackState == Player.STATE_BUFFERING)) ||
+            (ctrl != null && (ctrl.isPlaying || ctrl.isBuffering))
+        super.onUpdateNotification(session, keepForeground)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
@@ -190,9 +222,9 @@ class PlaybackService : MediaSessionService() {
                 }
             }
         } else if (releaseLocksJob == null) {
-            // Grace period of 25 seconds so track transitions & stream re-resolves NEVER lose CPU/Wi-Fi lock
+            // 30-second grace period so track switches & network recovery NEVER lose CPU/Wi-Fi lock
             releaseLocksJob = serviceScope.launch {
-                delay(25_000L)
+                delay(30_000L)
                 releaseLocksNow()
                 releaseLocksJob = null
             }
@@ -225,13 +257,28 @@ class PlaybackService : MediaSessionService() {
     }
 
     /**
-     * Bridges MediaSession transport controls (Notification shade, Lock Screen, Bluetooth)
+     * Bridges MediaSession transport controls & Xiaomi HyperOS Hyper Island metadata
      * with AKARI's multi-source queue in [PlaybackController].
      */
     private class AkariSessionPlayer(
         exo: ExoPlayer,
         private val controller: PlaybackController,
     ) : ForwardingPlayer(exo) {
+
+        override fun getMediaMetadata(): MediaMetadata {
+            val track = controller.state.value.currentTrack
+            if (track != null) {
+                return MediaMetadata.Builder()
+                    .setTitle(track.title)
+                    .setArtist(track.artistText)
+                    .setAlbumTitle(track.albumTitle)
+                    .apply {
+                        track.artworkUrl?.let { setArtworkUri(Uri.parse(it)) }
+                    }
+                    .build()
+            }
+            return super.getMediaMetadata()
+        }
 
         override fun getAvailableCommands(): Player.Commands {
             return super.getAvailableCommands()
@@ -296,5 +343,9 @@ class PlaybackService : MediaSessionService() {
                 super.play()
             }
         }
+    }
+
+    private companion object {
+        const val PLAYBACK_CHANNEL_ID = "akari_playback_channel"
     }
 }

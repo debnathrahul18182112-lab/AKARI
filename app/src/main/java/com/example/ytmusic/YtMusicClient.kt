@@ -606,54 +606,77 @@ class YtMusicClient(
 
     suspend fun upNextRadio(videoId: String): List<Track> = withContext(Dispatchers.IO) {
         runCatching {
-            val root = post(
-                "next",
-                JSONObject().apply {
-                    put("context", webRemixContext())
-                    put("videoId", videoId)
-                    put("playlistId", "RDAMVM$videoId")
-                    put("isAudioOnly", true)
-                },
-            ) ?: return@withContext emptyList()
-
-            val tabs = root.optJSONObject("contents")
-                ?.optJSONObject("singleColumnMusicWatchNextResultsRenderer")
-                ?.optJSONObject("tabbedRenderer")
-                ?.optJSONObject("watchNextTabbedResultsRenderer")
-                ?.optJSONArray("tabs")
-            val items = tabs?.optJSONObject(0)
-                ?.optJSONObject("tabRenderer")
-                ?.optJSONObject("content")
-                ?.optJSONObject("musicQueueRenderer")
-                ?.optJSONObject("content")
-                ?.optJSONObject("playlistPanelRenderer")
-                ?.optJSONArray("contents")
-                ?: return@withContext emptyList()
-
-            buildList {
-                for (i in 0 until items.length()) {
-                    val r = items.optJSONObject(i)
-                        ?.optJSONObject("playlistPanelVideoRenderer") ?: continue
-                    val id = r.optString("videoId")
-                    if (id.isBlank() || id == videoId) continue
-                    val title = runsText(r.optJSONObject("title"))
-                    val byline = r.optJSONObject("longBylineText") ?: r.optJSONObject("shortBylineText")
-                    val artists = extractArtistsFromRuns(byline?.optJSONArray("runs"))
-                    val durationMs = parseDurationMs(runsText(r.optJSONObject("lengthText")))
-                    val thumb = bestThumbnail(r.optJSONObject("thumbnail"))
-                    add(
-                        Track(
-                            id = id,
-                            title = title,
-                            artists = artists,
-                            artworkUrl = thumb,
-                            durationMs = durationMs,
-                            source = SourceOrigin.YTMUSIC,
-                        ),
-                    )
-                }
+            val primary = fetchNextPlaylist(videoId, "RDAMVM$videoId")
+            val combined = if (primary.size >= 5) {
+                primary
+            } else {
+                val fallback = fetchNextPlaylist(videoId, "RD$videoId")
+                val seenIds = HashSet<String>()
+                (primary + fallback).filter { seenIds.add(it.id) }
+            }
+            val seenTitles = HashSet<String>()
+            combined.filter { t ->
+                val durOk = t.durationMs == 0L || t.durationMs in 60_000L..780_000L
+                val key = t.title.lowercase().trim()
+                durOk && seenTitles.add(key)
             }
         }.getOrDefault(emptyList())
+    }
+
+    private fun fetchNextPlaylist(videoId: String, playlistId: String): List<Track> {
+        val root = post(
+            "next",
+            JSONObject().apply {
+                put("context", webRemixContext())
+                put("videoId", videoId)
+                put("playlistId", playlistId)
+                put("isAudioOnly", true)
+                put("enablePersistentPlaylistPanel", true)
+            },
+        ) ?: return emptyList()
+
+        val tabs = root.optJSONObject("contents")
+            ?.optJSONObject("singleColumnMusicWatchNextResultsRenderer")
+            ?.optJSONObject("tabbedRenderer")
+            ?.optJSONObject("watchNextTabbedResultsRenderer")
+            ?.optJSONArray("tabs")
+        val items = tabs?.optJSONObject(0)
+            ?.optJSONObject("tabRenderer")
+            ?.optJSONObject("content")
+            ?.optJSONObject("musicQueueRenderer")
+            ?.optJSONObject("content")
+            ?.optJSONObject("playlistPanelRenderer")
+            ?.optJSONArray("contents")
+            ?: return emptyList()
+
+        return buildList {
+            for (i in 0 until items.length()) {
+                val entry = items.optJSONObject(i) ?: continue
+                val r = entry.optJSONObject("playlistPanelVideoRenderer")
+                    ?: entry.optJSONObject("playlistPanelVideoWrapperRenderer")
+                        ?.optJSONObject("primaryRenderer")
+                        ?.optJSONObject("playlistPanelVideoRenderer")
+                    ?: continue
+                val id = r.optString("videoId")
+                if (id.isBlank() || id == videoId) continue
+                val title = runsText(r.optJSONObject("title"))
+                if (title.isBlank()) continue
+                val byline = r.optJSONObject("longBylineText") ?: r.optJSONObject("shortBylineText")
+                val artists = extractArtistsFromRuns(byline?.optJSONArray("runs"))
+                val durationMs = parseDurationMs(runsText(r.optJSONObject("lengthText")))
+                val thumb = bestThumbnail(r.optJSONObject("thumbnail"))
+                add(
+                    Track(
+                        id = id,
+                        title = title,
+                        artists = artists,
+                        artworkUrl = thumb,
+                        durationMs = durationMs,
+                        source = SourceOrigin.YTMUSIC,
+                    ),
+                )
+            }
+        }
     }
 
     suspend fun ytPlainLyrics(videoId: String): String? = withContext(Dispatchers.IO) {

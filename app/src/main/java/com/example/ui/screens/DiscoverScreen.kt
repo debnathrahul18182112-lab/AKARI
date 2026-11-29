@@ -273,7 +273,7 @@ fun DiscoverScreen(
                         RenderShelf(
                             shelf = shelf,
                             currentTrackId = currentTrackId,
-                            onPlayTrack = onPlayTrack,
+                            onPlayTrack = { track, _ -> onPlayTrack(track, listOf(track)) },
                             onTrackMore = onTrackMore,
                             onOpenAlbum = onOpenAlbum,
                             onOpenArtist = onOpenArtist,

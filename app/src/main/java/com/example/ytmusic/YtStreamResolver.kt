@@ -84,6 +84,23 @@ class YtStreamResolver(
     private val servedVia = ConcurrentHashMap<String, String>()
     private val refused = ConcurrentHashMap<String, Pair<Set<String>, Long>>()
 
+    @Volatile
+    private var lastWorkingClient: String? = null
+
+    /**
+     * Pre-warms InnerTube visitor tokens at app launch so the very first song tap
+     * doesn't pay an extra network round-trip.
+     */
+    suspend fun prewarm() = withContext(Dispatchers.IO) {
+        coroutineScope {
+            WAVE1_APPS.take(2).forEach { app ->
+                launch(Dispatchers.IO) {
+                    runCatching { visitorFor(app) }
+                }
+            }
+        }
+    }
+
     suspend fun resolve(videoId: String, dataSaver: Boolean = false): PlayableStream? =
         withContext(Dispatchers.IO) {
             val cacheKey = "$videoId|$dataSaver"
@@ -98,9 +115,15 @@ class YtStreamResolver(
             val session = YtWebSession.parse(accountStore?.cookies?.value)
             val fallbacks = java.util.Collections.synchronizedList(mutableListOf<FallbackCandidate>())
 
-            // Wave 1: Race the 3 fastest, highest-success InnerTube clients in parallel (max 4.5s)
-            val wave1 = withTimeoutOrNull(4_500L) {
-                raceFirstNonNull(WAVE1_APPS) { app ->
+            // Wave 1: Race the fastest InnerTube clients in parallel, prioritizing the last working client (max 4s)
+            val orderedWave1 = buildList {
+                val sticky = lastWorkingClient
+                val stickyApp = (WAVE1_APPS + WAVE2_APPS).firstOrNull { it.name == sticky }
+                if (stickyApp != null) add(stickyApp)
+                WAVE1_APPS.forEach { if (it.name != sticky) add(it) }
+            }
+            val wave1 = withTimeoutOrNull(4_000L) {
+                raceFirstNonNull(orderedWave1) { app ->
                     tryClient(
                         app = app,
                         videoId = videoId,
@@ -390,6 +413,7 @@ class YtStreamResolver(
                     manifest = StreamManifest.HLS,
                     cacheKey = "ytm:$videoId:hls",
                 )
+                lastWorkingClient = app.name
                 resolved[cacheKey] = stream
                 servedVia[cacheKey] = "${app.name}:hls"
                 return stream
@@ -419,6 +443,7 @@ class YtStreamResolver(
                     fallbackExpiresAt = defaultExpiresAt,
                     extraHeaders = extraHeaders,
                 )
+                lastWorkingClient = app.name
                 resolved[cacheKey] = stream
                 servedVia[cacheKey] = "${app.name}:${format.optLong("itag")}"
                 return stream
@@ -587,7 +612,7 @@ class YtStreamResolver(
         val builder = Request.Builder()
             .url(url)
             .header("User-Agent", userAgent)
-            .header("Range", "bytes=0-1023")
+            .header("Range", "bytes=0-63")
             .get()
         extraHeaders.forEach { (k, v) -> builder.header(k, v) }
         fastClient.newCall(builder.build()).execute().use { resp ->
