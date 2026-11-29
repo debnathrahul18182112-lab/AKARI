@@ -34,14 +34,27 @@ class SaavnClient(private val http: OkHttpClient) {
         val trimmed = query.trim()
         if (trimmed.isBlank()) return@withContext emptyList()
         runCatching {
-            val encoded = URLEncoder.encode(trimmed, "UTF-8")
-            val url = "$BASE?__call=search.getResults&_format=json&_marker=0&api_version=4&ctx=web6dot0&n=$limit&p=1&q=$encoded"
-            val root = getJson(url) ?: return@withContext emptyList()
-            val arr = root.optJSONArray("results") ?: return@withContext emptyList()
-            val parsed = parseSongArray(arr)
+            val direct = fetchSaavnSearch(trimmed, limit)
+            val parsed = if (direct.isNotEmpty()) {
+                direct
+            } else {
+                val cleaned = OriginalTrackMatcher.normalizeTitle(trimmed)
+                if (cleaned.isNotBlank() && !cleaned.equals(trimmed, ignoreCase = true)) {
+                    fetchSaavnSearch(cleaned, limit)
+                } else {
+                    emptyList()
+                }
+            }
             val originals = parsed.filterNot { OriginalTrackMatcher.isUnwantedVariant(it.title, it.artistText, trimmed) }
             originals.ifEmpty { parsed }
         }.getOrDefault(emptyList())
+    }
+
+    private fun fetchSaavnSearch(q: String, limit: Int): List<Track> {
+        val encoded = URLEncoder.encode(q, "UTF-8")
+        val url = "$BASE?__call=search.getResults&_format=json&_marker=0&api_version=4&ctx=web6dot0&n=$limit&p=1&q=$encoded"
+        val root = getJson(url) ?: return emptyList()
+        return parseSongArray(root.optJSONArray("results"))
     }
 
     suspend fun trendingShelves(): List<Shelf> = withContext(Dispatchers.IO) {
@@ -118,20 +131,27 @@ class SaavnClient(private val http: OkHttpClient) {
         durationMs: Long = 0L,
         dataSaver: Boolean = false,
     ): PlayableStream? = withContext(Dispatchers.IO) {
+        val cleanTitle = OriginalTrackMatcher.normalizeTitle(title).ifBlank { title.trim() }
         val primaryArtist = artist.substringBefore(",").trim()
-        val query = listOf(title, primaryArtist)
+        val queryWithArtist = listOf(cleanTitle, primaryArtist)
             .filter { it.isNotBlank() }
             .joinToString(" ")
             .trim()
-        if (query.isBlank()) return@withContext null
-        val hits = searchSongs(query, limit = 10)
-        val best = OriginalTrackMatcher.pickBestOriginal(
+        if (queryWithArtist.isBlank()) return@withContext null
+
+        val hits = searchSongs(queryWithArtist, limit = 12).ifEmpty {
+            if (cleanTitle != queryWithArtist) searchSongs(cleanTitle, limit = 12) else emptyList()
+        }
+        val ranked = OriginalTrackMatcher.rankOriginals(
             candidates = hits,
             targetTitle = title,
             targetArtist = artist,
             targetDurationMs = durationMs,
-        ) ?: return@withContext null
-        resolveStream(best.id, dataSaver)
+        )
+        for (candidate in ranked.take(3)) {
+            resolveStream(candidate.id, dataSaver)?.let { return@withContext it }
+        }
+        null
     }
 
     private fun fetchEncryptedMediaUrl(rawId: String): String? = runCatching {

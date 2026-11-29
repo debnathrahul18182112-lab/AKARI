@@ -1,9 +1,9 @@
 {
   "githubOwner": "debnathrahul18182112-lab",
-  "latestVersion": "2.3.0",
-  "latestVersionCode": 2300000,
-  "releaseNotes": "AKARI v2.3.0: Native Android Phone Google Account Picker for YouTube Music Sign-In, regional Google redirect & 2FA fix, History/Liked Songs Taste Sync, Auto-matching Custom Wallpaper & Glowy Themes, and Anti-Stop playback.",
-  "downloadUrl": "https://github.com/debnathrahul18182112-lab/AKARI/actions",
+  "latestVersion": "2.4.0",
+  "latestVersionCode": 2400000,
+  "releaseNotes": "AKARI v2.4.0: Fixed 10-15 min background playback stops (Wi-Fi + CPU lock & next-track pre-buffering), expanded song availability across 5 YouTube Music clients + JioSaavn fallback, direct .apk downloads (no ZIP), and permanent signing for in-place updates.",
+  "downloadUrl": "https://github.com/debnathrahul18182112-lab/AKARI/releases/latest/download/AKARI-v2.4.0.apk",
   "noticeTitle": "",
   "noticeMessage": "",
   "noticeUrl": "",

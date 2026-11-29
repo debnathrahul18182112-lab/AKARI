@@ -2,10 +2,12 @@ package com.example.player
 
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.OptIn
+import androidx.core.content.ContextCompat
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -72,6 +74,9 @@ class PlaybackController(
     private var loadJob: Job? = null
     private var tickerJob: Job? = null
     private var radioJob: Job? = null
+    private var prefetchJob: Job? = null
+    private var prefetchedTrackId: String? = null
+    private var consecutiveFailures: Int = 0
     private var lastRecordedTrackId: String? = null
     private var playedAccumulatedMs: Long = 0L
 
@@ -87,6 +92,7 @@ class PlaybackController(
             val buffering = playbackState == Player.STATE_BUFFERING
             _state.update {
                 if (playbackState == Player.STATE_READY) {
+                    consecutiveFailures = 0
                     it.copy(isBuffering = false, error = null)
                 } else {
                     it.copy(isBuffering = buffering)
@@ -162,7 +168,15 @@ class PlaybackController(
         startTicker()
     }
 
-    fun ensureConnected() {
+    fun ensureConnected(promoteForeground: Boolean = false) {
+        if (promoteForeground) {
+            runCatching {
+                val svcIntent = Intent(context, PlaybackService::class.java)
+                ContextCompat.startForegroundService(context, svcIntent)
+            }.onFailure {
+                runCatching { context.startService(Intent(context, PlaybackService::class.java)) }
+            }
+        }
         if (exoPlayer != null || mediaController != null) return
         scope.launch(Dispatchers.Main) {
             runCatching {
@@ -478,10 +492,11 @@ class PlaybackController(
     ) {
         val track = _state.value.currentTrack ?: return
         loadJob?.cancel()
-        ensureConnected()
+        ensureConnected(promoteForeground = autoPlay)
         if (!isRecovery) {
             playedAccumulatedMs = 0L
             lastRecordedTrackId = null
+            prefetchedTrackId = null
         }
 
         loadJob = scope.launch {
@@ -524,9 +539,24 @@ class PlaybackController(
             }
 
             val dataSaver = settingsStore.state.value.dataSaver
-            val stream = resolveStreamWithCrossFallback(track, dataSaver, preferAlternateSource)
+            var stream = resolveStreamWithCrossFallback(track, dataSaver, preferAlternateSource)
+            if (stream == null) {
+                // Brief network-handoff backoff retry with alternate source before giving up
+                delay(1200L)
+                if (_state.value.currentTrack?.id != track.id) return@launch
+                stream = resolveStreamWithCrossFallback(track, dataSaver, !preferAlternateSource)
+            }
 
             if (stream == null) {
+                val st = _state.value
+                val hasNext = st.queue.size > 1 && (st.currentIndex + 1 < st.queue.size || st.repeatMode == RepeatMode.ALL)
+                if (autoPlay && hasNext && consecutiveFailures < MAX_CONSECUTIVE_SKIPS) {
+                    consecutiveFailures++
+                    Log.w(TAG, "Stream unavailable for ${track.id}; skipping to next track ($consecutiveFailures/$MAX_CONSECUTIVE_SKIPS)")
+                    skipNext(allowRadioFallback = true)
+                    return@launch
+                }
+                consecutiveFailures = 0
                 _state.update {
                     it.copy(
                         isBuffering = false,
@@ -626,24 +656,47 @@ class PlaybackController(
         dataSaver: Boolean,
         excludeId: String? = null,
     ): PlayableStream? {
+        val cleanTitle = com.example.sources.OriginalTrackMatcher.normalizeTitle(title).ifBlank { title.trim() }
         val primaryArtist = artist.substringBefore(",").trim()
-        val query = listOf(title, primaryArtist)
+        val query = listOf(cleanTitle, primaryArtist)
             .filter { it.isNotBlank() }
             .joinToString(" ")
             .trim()
         if (query.isBlank()) return null
-        val candidates = ytMusicClient.search(query, SearchFilter.SONGS)
+
+        val songCandidates = ytMusicClient.search(query, SearchFilter.SONGS)
             .shelves.flatMap { it.items }
             .filterIsInstance<ShelfItem.SongItem>()
             .map { it.track }
             .filterNot { it.id == excludeId }
-        val verified = com.example.sources.OriginalTrackMatcher.pickBestOriginal(
-            candidates = candidates,
+
+        val rankedSongs = com.example.sources.OriginalTrackMatcher.rankOriginals(
+            candidates = songCandidates,
             targetTitle = title,
             targetArtist = artist,
             targetDurationMs = durationMs,
-        ) ?: return null
-        return ytStreamResolver.resolve(verified.id, dataSaver)
+        )
+        for (cand in rankedSongs.take(3)) {
+            ytStreamResolver.resolve(cand.id, dataSaver)?.let { return it }
+        }
+
+        // Broaden to SearchFilter.ALL (official audio / topic uploads) if SONGS had no playable stream
+        val allCandidates = ytMusicClient.search("$query official audio", SearchFilter.ALL)
+            .shelves.flatMap { it.items }
+            .filterIsInstance<ShelfItem.SongItem>()
+            .map { it.track }
+            .filterNot { it.id == excludeId || songCandidates.any { s -> s.id == it.id } }
+
+        val rankedAll = com.example.sources.OriginalTrackMatcher.rankOriginals(
+            candidates = allCandidates,
+            targetTitle = title,
+            targetArtist = artist,
+            targetDurationMs = durationMs,
+        )
+        for (cand in rankedAll.take(3)) {
+            ytStreamResolver.resolve(cand.id, dataSaver)?.let { return it }
+        }
+        return null
     }
 
     private fun buildMediaSource(
@@ -786,9 +839,51 @@ class PlaybackController(
                                 libraryRepository.recordPlay(current, dur.coerceAtLeast(30_000L))
                             }
                         }
+
+                        // Pre-resolve the next track's stream 25 seconds before this song ends
+                        // so background track transitions happen in 0ms without MIUI killing the service!
+                        if (dur > 35_000L && dur - pos in 1_000L..25_000L) {
+                            prefetchNextTrackIfNeeded()
+                        }
                     }
                 }
                 delay(250L)
+            }
+        }
+    }
+
+    private fun prefetchNextTrackIfNeeded() {
+        val st = _state.value
+        if (st.repeatMode == RepeatMode.ONE || st.queue.isEmpty()) return
+        val nextIdx = when {
+            st.currentIndex + 1 < st.queue.size -> st.currentIndex + 1
+            st.repeatMode == RepeatMode.ALL -> 0
+            else -> -1
+        }
+        if (nextIdx !in st.queue.indices) {
+            // Near end of queue: pre-fetch radio recommendations ahead of time so playback never stops!
+            val current = st.currentTrack
+            if (current != null &&
+                current.source != SourceOrigin.LOCAL &&
+                prefetchedTrackId != "radio:${current.id}" &&
+                radioJob?.isActive != true
+            ) {
+                prefetchedTrackId = "radio:${current.id}"
+                fetchAndAppendRadio(current, jumpToFirstNew = false)
+            }
+            return
+        }
+        val nextTrack = st.queue[nextIdx]
+        if (nextTrack.source == SourceOrigin.LOCAL || prefetchedTrackId == nextTrack.id) return
+        prefetchedTrackId = nextTrack.id
+        prefetchJob?.cancel()
+        prefetchJob = scope.launch(Dispatchers.IO) {
+            runCatching {
+                resolveStreamWithCrossFallback(
+                    track = nextTrack,
+                    dataSaver = settingsStore.state.value.dataSaver,
+                    preferAlternateSource = false,
+                )
             }
         }
     }
@@ -803,6 +898,7 @@ class PlaybackController(
     private companion object {
         const val TAG = "PlaybackController"
         const val MAX_RECOVERIES = 4
+        const val MAX_CONSECUTIVE_SKIPS = 3
         const val RECOVERY_WINDOW_MS = 120_000L
     }
 }

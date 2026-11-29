@@ -16,9 +16,13 @@ on:
 permissions:
   contents: write
 
+env:
+  APP_VERSION: "2.4.0"
+  APK_NAME: "AKARI-v2.4.0.apk"
+
 jobs:
   build:
-    name: Build AKARI v2.3.0 APK
+    name: Build AKARI v2.4.0 Direct APK
     runs-on: ubuntu-latest
 
     steps:
@@ -45,25 +49,27 @@ jobs:
         with:
           gradle-version: 9.3.1
 
-      - name: Prepare consistent signing keystore for in-place updates
+      - name: Prepare permanent signing keystore for seamless in-place updates
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           SECRET_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           SECRET_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         shell: bash
         run: |
+          set -euo pipefail
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$SECRET_STORE_PASSWORD" ] && [ -n "$SECRET_KEY_PASSWORD" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
             echo "STORE_PASSWORD=$SECRET_STORE_PASSWORD" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=$SECRET_KEY_PASSWORD" >> "$GITHUB_ENV"
           elif [ -f debug.keystore.base64 ]; then
-            # Reuse the repository's stable signing certificate on every build so
-            # future APKs install directly over existing Auris without uninstalling.
-            base64 -d debug.keystore.base64 > /tmp/auris-stable.keystore
+            # Reuse the exact permanent PKCS12 signing key from debug.keystore.base64
+            # so EVERY future AKARI APK (GitHub Release or AI Studio) shares the exact
+            # same SHA-256 signature and updates directly over the installed app without uninstalling!
+            base64 -d debug.keystore.base64 > /tmp/akari-stable.p12
             rm -f my-upload-key.jks
             keytool -importkeystore \
-              -srckeystore /tmp/auris-stable.keystore \
-              -srcstoretype JKS \
+              -srckeystore /tmp/akari-stable.p12 \
+              -srcstoretype PKCS12 \
               -srcstorepass android \
               -srcalias androiddebugkey \
               -srckeypass android \
@@ -73,37 +79,52 @@ jobs:
               -destalias upload \
               -destkeypass android \
               -noprompt
-            rm -f /tmp/auris-stable.keystore
+            rm -f /tmp/akari-stable.p12
+            keytool -list -keystore my-upload-key.jks -storepass android | grep -E "SHA-256|SHA256|upload" || true
             echo "STORE_PASSWORD=android" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=android" >> "$GITHUB_ENV"
           else
-            CI_PASS="auris-ci-signing-key"
-            keytool -genkeypair -v \
-              -keystore my-upload-key.jks \
-              -storepass "$CI_PASS" \
-              -alias upload \
-              -keypass "$CI_PASS" \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Rahul Debnath,O=Auris,C=IN"
-            echo "STORE_PASSWORD=$CI_PASS" >> "$GITHUB_ENV"
-            echo "KEY_PASSWORD=$CI_PASS" >> "$GITHUB_ENV"
+            echo "ERROR: Neither KEYSTORE_BASE64 secret nor debug.keystore.base64 found — refusing to generate a random conflicting key!"
+            exit 1
           fi
 
       - name: Build single AKARI APK
         run: gradle :app:assembleRelease --no-daemon --stacktrace
 
-      - name: Package single APK
+      - name: Package direct APK (no ZIP)
         shell: bash
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-release.apk dist/AKARI-v2.3.0.apk
-          ls -lh dist/AKARI-v2.3.0.apk
+          cp app/build/outputs/apk/release/app-release.apk "dist/${APK_NAME}"
+          ls -lh "dist/${APK_NAME}"
 
-      - name: Upload AKARI APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: AKARI-v2.3.0-APK
-          path: dist/AKARI-v2.3.0.apk
-          retention-days: 30
+      - name: Publish direct APK to GitHub Releases (no ZIP extraction needed)
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="v${APP_VERSION}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "dist/${APK_NAME}" --clobber
+            gh release edit "$TAG" \
+              --title "AKARI v${APP_VERSION}" \
+              --notes "Direct APK download (no ZIP). Installs directly over previous AKARI builds signed with the permanent keystore." \
+              --latest
+          else
+            gh release create "$TAG" "dist/${APK_NAME}" \
+              --title "AKARI v${APP_VERSION}" \
+              --notes "Direct APK download (no ZIP). Installs directly over previous AKARI builds signed with the permanent keystore." \
+              --latest
+          fi
+
+          DIRECT_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${APK_NAME}"
+          {
+            echo "## AKARI v${APP_VERSION} Direct APK Ready"
+            echo ""
+            echo "Download normal \`.apk\` directly (NO \`.zip\`):"
+            echo "**[${APK_NAME}](${DIRECT_URL})**"
+            echo ""
+            echo "Signed with the permanent in-place update key (no need to uninstall before updating)."
+          } >> "$GITHUB_STEP_SUMMARY"

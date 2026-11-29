@@ -3,6 +3,8 @@ package com.example.player
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.wifi.WifiManager
+import android.os.Build
 import android.os.PowerManager
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -22,6 +24,13 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.example.AurisApp
 import com.example.MainActivity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
@@ -29,14 +38,17 @@ class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private var player: ExoPlayer? = null
     private var cpuWakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var releaseLocksJob: Job? = null
 
     private val keepAliveListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            updateWakeLock()
+            updateLocks()
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
-            updateWakeLock()
+            updateLocks()
         }
     }
 
@@ -46,6 +58,17 @@ class PlaybackService : MediaSessionService() {
 
         val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
         cpuWakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "akari:audio_playback")?.apply {
+            setReferenceCounted(false)
+        }
+
+        val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        @Suppress("DEPRECATION")
+        val wifiLockMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+        } else {
+            WifiManager.WIFI_MODE_FULL_HIGH_PERF
+        }
+        wifiLock = wm?.createWifiLock(wifiLockMode, "akari:audio_wifi")?.apply {
             setReferenceCounted(false)
         }
 
@@ -62,11 +85,11 @@ class PlaybackService : MediaSessionService() {
             }
         }
 
-        // Generous 2-minute ahead buffer prevents MIUI/Doze network ticks from cutting off songs
+        // Generous 2.5-minute ahead buffer prevents MIUI/HyperOS Doze ticks from stalling audio
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                30_000,   // minBufferMs
-                120_000,  // maxBufferMs
+                35_000,   // minBufferMs
+                150_000,  // maxBufferMs
                 1_500,    // bufferForPlaybackMs
                 3_000,    // bufferForPlaybackAfterRebufferMs
             )
@@ -104,9 +127,6 @@ class PlaybackService : MediaSessionService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
-        // Wrap ExoPlayer in a ForwardingPlayer that exposes Previous / Next / Play-Pause
-        // commands to Android System Media Notification, MIUI Control Center, Lock Screen,
-        // and Bluetooth headsets, delegating queue skips directly to PlaybackController.
         val sessionPlayer = AkariSessionPlayer(exo, app.playbackController)
 
         mediaSession = MediaSession.Builder(this, sessionPlayer)
@@ -114,10 +134,19 @@ class PlaybackService : MediaSessionService() {
             .build()
 
         app.playbackController.attachPlayer(exo)
+
+        // Keep CPU & Wi-Fi awake while PlaybackController is actively resolving next track
+        // in the background so MIUI/Android Doze never drops the network between tracks!
+        serviceScope.launch {
+            app.playbackController.state.collect {
+                updateLocks()
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
+        updateLocks()
         return START_STICKY
     }
 
@@ -125,31 +154,65 @@ class PlaybackService : MediaSessionService() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val exo = player
-        val keepPlaying = exo != null && (exo.isPlaying || exo.playWhenReady || exo.playbackState == Player.STATE_BUFFERING)
+        val app = application as? AurisApp
+        val ctrlState = app?.playbackController?.state?.value
+        val keepPlaying = (exo != null && (exo.isPlaying || exo.playWhenReady || exo.playbackState == Player.STATE_BUFFERING)) ||
+            (ctrlState != null && (ctrlState.isPlaying || ctrlState.isBuffering))
         if (!keepPlaying) {
             stopSelf()
         }
     }
 
-    private fun updateWakeLock() {
+    private fun updateLocks() {
         val exo = player ?: return
-        val active = exo.isPlaying || (exo.playWhenReady && exo.playbackState == Player.STATE_BUFFERING)
-        runCatching {
-            val wl = cpuWakeLock ?: return
-            if (active && !wl.isHeld) {
-                // Hold CPU awake while actively streaming/playing (auto-timeout safety cap of 4 hours)
-                wl.acquire(4 * 60 * 60 * 1000L)
-            } else if (!active && wl.isHeld) {
-                wl.release()
+        val app = application as? AurisApp
+        val ctrlState = app?.playbackController?.state?.value
+        val active = exo.isPlaying ||
+            exo.playWhenReady ||
+            exo.playbackState == Player.STATE_BUFFERING ||
+            (ctrlState?.isPlaying == true) ||
+            (ctrlState?.isBuffering == true)
+
+        if (active) {
+            releaseLocksJob?.cancel()
+            releaseLocksJob = null
+            runCatching {
+                val wl = cpuWakeLock
+                if (wl != null && !wl.isHeld) {
+                    wl.acquire(6 * 60 * 60 * 1000L)
+                }
+            }
+            runCatching {
+                val wfl = wifiLock
+                if (wfl != null && !wfl.isHeld) {
+                    wfl.acquire()
+                }
+            }
+        } else if (releaseLocksJob == null) {
+            // Grace period of 25 seconds so track transitions & stream re-resolves NEVER lose CPU/Wi-Fi lock
+            releaseLocksJob = serviceScope.launch {
+                delay(25_000L)
+                releaseLocksNow()
+                releaseLocksJob = null
             }
         }
     }
 
-    override fun onDestroy() {
+    private fun releaseLocksNow() {
         runCatching {
             if (cpuWakeLock?.isHeld == true) cpuWakeLock?.release()
         }
+        runCatching {
+            if (wifiLock?.isHeld == true) wifiLock?.release()
+        }
+    }
+
+    override fun onDestroy() {
+        releaseLocksJob?.cancel()
+        releaseLocksNow()
         cpuWakeLock = null
+        wifiLock = null
+        serviceScope.cancel()
         player?.removeListener(keepAliveListener)
         val app = application as? AurisApp
         app?.playbackController?.detachPlayer()

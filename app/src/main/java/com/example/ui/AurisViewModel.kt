@@ -488,19 +488,23 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
             }
             val seenKeys = HashSet<String>()
             val cleanedYtShelves = remote.shelves.mapNotNull { shelf ->
-                val kept = shelf.items.filter { item ->
+                val rawItems = shelf.items
+                val kept = rawItems.filter { item ->
                     if (item is ShelfItem.SongItem) {
                         val t = item.track
-                        if (com.example.sources.OriginalTrackMatcher.isUnwantedVariant(t.title, t.artistText, trimmed)) {
-                            false
-                        } else {
-                            seenKeys.add(com.example.sources.OriginalTrackMatcher.dedupeKey(t))
-                        }
+                        !com.example.sources.OriginalTrackMatcher.isUnwantedVariant(t.title, t.artistText, trimmed)
+                    } else {
+                        true
+                    }
+                }.ifEmpty { rawItems }
+                val deduped = kept.filter { item ->
+                    if (item is ShelfItem.SongItem) {
+                        seenKeys.add(com.example.sources.OriginalTrackMatcher.dedupeKey(item.track))
                     } else {
                         true
                     }
                 }
-                if (kept.isEmpty()) null else shelf.copy(items = kept)
+                if (deduped.isEmpty()) null else shelf.copy(items = deduped)
             }
             val uniqueGlobal = globalSongs.filter { seenKeys.add(com.example.sources.OriginalTrackMatcher.dedupeKey(it)) }
             val uniqueSaavn = saavnSongs.filter { seenKeys.add(com.example.sources.OriginalTrackMatcher.dedupeKey(it)) }

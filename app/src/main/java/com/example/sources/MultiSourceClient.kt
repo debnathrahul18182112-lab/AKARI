@@ -69,6 +69,27 @@ object OriginalTrackMatcher {
         "spotify",
         "akari",
         "auris",
+        "t-series",
+        "t series",
+        "sony music india",
+        "sony music",
+        "zee music company",
+        "zee music",
+        "saregama",
+        "saregama music",
+        "tips official",
+        "tips",
+        "yrf",
+        "yash raj films",
+        "speed records",
+        "desi music factory",
+        "eros now",
+        "svf",
+        "svf music",
+        "windows",
+        "aditya music",
+        "lahari music",
+        "think music",
     )
 
     fun normalizeTitle(raw: String): String {
@@ -120,6 +141,7 @@ object OriginalTrackMatcher {
         targetTitle: String,
         targetArtist: String,
         targetDurationMs: Long = 0L,
+        allowRelaxedArtist: Boolean = false,
     ): Int {
         if (isUnwantedVariant(candidate.title, candidate.artistText, targetTitle)) {
             return Int.MIN_VALUE
@@ -138,7 +160,7 @@ object OriginalTrackMatcher {
             normCandTitle.contains(normTargetTitle) || normTargetTitle.contains(normCandTitle) -> 45
             targetTitleWords.isNotEmpty() -> {
                 val overlap = targetTitleWords.intersect(candTitleWords).size.toFloat() / targetTitleWords.size
-                if (overlap >= 0.7f) 38 else if (overlap >= 0.5f) 20 else return Int.MIN_VALUE
+                if (overlap >= 0.7f) 38 else if (overlap >= 0.5f) 24 else return Int.MIN_VALUE
             }
             else -> return Int.MIN_VALUE
         }
@@ -147,16 +169,17 @@ object OriginalTrackMatcher {
         val candArtistTokens = extractArtistTokens(candidate.artistText)
         val candTitleAndArtistTokens = candArtistTokens + extractArtistTokens(candidate.title)
 
-        val artistScore = if (targetArtistTokens.isEmpty()) {
-            20
+        val artistScore = if (targetArtistTokens.isEmpty() || candArtistTokens.isEmpty()) {
+            24
         } else {
             val exactArtistOverlap = targetArtistTokens.intersect(candArtistTokens).size
             val looseOverlap = targetArtistTokens.intersect(candTitleAndArtistTokens).size
             when {
                 exactArtistOverlap == targetArtistTokens.size -> 60
                 exactArtistOverlap > 0 -> 45
-                looseOverlap > 0 -> 25
-                else -> return Int.MIN_VALUE // Strict rejection: different artist!
+                looseOverlap > 0 -> 28
+                allowRelaxedArtist && titleScore >= 45 -> 12
+                else -> return Int.MIN_VALUE
             }
         }
 
@@ -166,17 +189,44 @@ object OriginalTrackMatcher {
             durationScore = when {
                 diffSec <= 6L -> 25
                 diffSec <= 15L -> 15
-                diffSec <= 30L -> 0
-                diffSec <= 60L -> -25
-                else -> -60
+                diffSec <= 35L -> 5
+                diffSec <= 65L -> -15
+                else -> -55
             }
-        } else if (candidate.durationMs in 1L..59_999L && targetDurationMs >= 90_000L) {
+        } else if (candidate.durationMs in 1L..55_999L && targetDurationMs >= 90_000L) {
             // Reject short previews/ringtones for full songs
             return Int.MIN_VALUE
         }
 
         val total = titleScore + artistScore + durationScore
-        return if (total >= 65) total else Int.MIN_VALUE
+        val threshold = if (allowRelaxedArtist) 50 else 60
+        return if (total >= threshold) total else Int.MIN_VALUE
+    }
+
+    /**
+     * Ranks verified candidates from best to worst:
+     * 1) Strict artist + title studio originals first (zero covers/remixes).
+     * 2) If none matched (e.g., film label vs singer credit mismatch), relaxes only the artist
+     *    credit check while STILL strictly blocking covers, karaoke, slowed, and remixes.
+     */
+    fun rankOriginals(
+        candidates: List<Track>,
+        targetTitle: String,
+        targetArtist: String,
+        targetDurationMs: Long = 0L,
+    ): List<Track> {
+        val strict = candidates
+            .map { it to scoreCandidate(it, targetTitle, targetArtist, targetDurationMs, allowRelaxedArtist = false) }
+            .filter { it.second > Int.MIN_VALUE }
+            .sortedByDescending { it.second }
+            .map { it.first }
+        if (strict.isNotEmpty()) return strict
+
+        return candidates
+            .map { it to scoreCandidate(it, targetTitle, targetArtist, targetDurationMs, allowRelaxedArtist = true) }
+            .filter { it.second > Int.MIN_VALUE }
+            .sortedByDescending { it.second }
+            .map { it.first }
     }
 
     fun pickBestOriginal(
@@ -184,11 +234,7 @@ object OriginalTrackMatcher {
         targetTitle: String,
         targetArtist: String,
         targetDurationMs: Long = 0L,
-    ): Track? = candidates
-        .map { it to scoreCandidate(it, targetTitle, targetArtist, targetDurationMs) }
-        .filter { it.second > Int.MIN_VALUE }
-        .maxByOrNull { it.second }
-        ?.first
+    ): Track? = rankOriginals(candidates, targetTitle, targetArtist, targetDurationMs).firstOrNull()
 
     fun dedupeKey(track: Track): String {
         val t = normalizeTitle(track.title)

@@ -57,7 +57,7 @@ class RemoteConfigClient(private val http: OkHttpClient) {
             val json = getJson(url)
             if (json != null) {
                 val repoActionsUrl = if (normalizedRepo.isNotBlank()) {
-                    "https://github.com/$normalizedRepo/actions"
+                    "https://github.com/$normalizedRepo/releases/latest"
                 } else ""
                 val rawDownload = json.optString("downloadUrl").trim()
                 configPayload = RemoteConfigPayload(
@@ -96,7 +96,7 @@ class RemoteConfigClient(private val http: OkHttpClient) {
                         }
                     }
                 }
-                val bestUrl = apkAssetUrl.ifBlank { htmlUrl }.ifBlank { "https://github.com/$normalizedRepo/actions" }
+                val bestUrl = apkAssetUrl.ifBlank { htmlUrl }.ifBlank { "https://github.com/$normalizedRepo/releases/latest" }
                 if (tag.isNotBlank()) {
                     val base = configPayload ?: RemoteConfigPayload(sourceLabel = "GitHub · $normalizedRepo")
                     val releaseIsNewer = compareSemver(tag, base.latestVersion) > 0
@@ -107,15 +107,14 @@ class RemoteConfigClient(private val http: OkHttpClient) {
                             downloadUrl = bestUrl,
                         )
                     } else {
-                        base.copy(downloadUrl = base.downloadUrl.ifBlank { bestUrl })
+                        base.copy(downloadUrl = apkAssetUrl.ifBlank { base.downloadUrl }.ifBlank { bestUrl })
                     }
                 }
             } else if (configPayload == null) {
-                // Repo reachable check fallback so user always gets a valid link to Actions
                 return@withContext RemoteConfigPayload(
                     latestVersion = BuildConfig.VERSION_NAME,
                     latestVersionCode = BuildConfig.VERSION_CODE,
-                    downloadUrl = "https://github.com/$normalizedRepo/actions",
+                    downloadUrl = "https://github.com/$normalizedRepo/releases/latest",
                     sourceLabel = "GitHub · $normalizedRepo",
                 )
             }

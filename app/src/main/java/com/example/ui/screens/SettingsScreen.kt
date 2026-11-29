@@ -1309,8 +1309,8 @@ private fun LiveUpdatesCard(
 ) {
     var repoDraft by remember(githubRepo) { mutableStateOf(githubRepo) }
     val resolvedDownloadUrl = remoteConfig?.downloadUrl?.ifBlank {
-        "https://github.com/${repoDraft.ifBlank { BuildConfig.GITHUB_REPO }}/actions"
-    } ?: "https://github.com/${repoDraft.ifBlank { BuildConfig.GITHUB_REPO }}/actions"
+        "https://github.com/${repoDraft.ifBlank { BuildConfig.GITHUB_REPO }}/releases/latest"
+    } ?: "https://github.com/${repoDraft.ifBlank { BuildConfig.GITHUB_REPO }}/releases/latest"
 
     SettingsCardGroup(title = "LIVE UPDATES & REMOTE CONFIG") {
         Column(

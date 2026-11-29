@@ -52,7 +52,7 @@ fun UpdateAvailableOverlay(
     BackHandler(onBack = onDismiss)
     val context = LocalContext.current
     val downloadUrl = payload.downloadUrl.ifBlank {
-        "https://github.com/${BuildConfig.GITHUB_REPO}/actions"
+        "https://github.com/${BuildConfig.GITHUB_REPO}/releases/latest"
     }
 
     Box(
