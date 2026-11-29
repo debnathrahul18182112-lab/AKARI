@@ -19,8 +19,8 @@ permissions:
   contents: write
 
 env:
-  APP_VERSION: "2.5.1"
-  APK_NAME: "AKARI-v2.5.1.apk"
+  APP_VERSION: "2.5.2"
+  APK_NAME: "AKARI-v2.5.2.apk"
 
 jobs:
   keep-keystore-alive:
@@ -36,7 +36,7 @@ jobs:
           fail-on-cache-miss: false
 
   build:
-    name: Build AKARI v2.5.1 Direct APK
+    name: Build AKARI v2.5.2 Direct APK
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
 

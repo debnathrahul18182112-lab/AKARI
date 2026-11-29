@@ -317,6 +317,108 @@ class YtMusicClient(
             }.getOrDefault(SearchResults(query))
         }
 
+    /**
+     * Full standard YouTube InnerTube search fallback (`www.youtube.com/youtubei/v1/search`).
+     * Finds EVERY song on YouTube — including Bengali/Hindi indie, rare hip-hop, anime OSTs,
+     * unreleased tracks, remixes, and live audio that YouTube Music's strict index omits.
+     */
+    suspend fun youtubeSearch(query: String, limit: Int = 18): List<Track> =
+        withContext(Dispatchers.IO) {
+            val trimmed = query.trim()
+            if (trimmed.isBlank()) return@withContext emptyList()
+            runCatching {
+                val payload = JSONObject().apply {
+                    put(
+                        "context",
+                        JSONObject().put(
+                            "client",
+                            JSONObject().apply {
+                                put("clientName", "WEB")
+                                put("clientVersion", "2.20260301.00.00")
+                                put("hl", Locale.getDefault().language.ifBlank { "en" })
+                                put("gl", Locale.getDefault().country.ifBlank { "IN" })
+                            },
+                        ),
+                    )
+                    put("query", trimmed)
+                }
+                val req = Request.Builder()
+                    .url("https://www.youtube.com/youtubei/v1/search?prettyPrint=false")
+                    .header("User-Agent", WEB_UA)
+                    .header("Content-Type", "application/json")
+                    .header("Origin", "https://www.youtube.com")
+                    .header("Referer", "https://www.youtube.com/")
+                    .header("X-YouTube-Client-Name", "1")
+                    .header("X-YouTube-Client-Version", "2.20260301.00.00")
+                    .post(payload.toString().toRequestBody(JSON_MEDIA))
+                    .build()
+
+                val root = http.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use null
+                    val raw = resp.body?.string().orEmpty()
+                    if (raw.isBlank()) null else JSONObject(raw)
+                } ?: return@withContext emptyList()
+
+                val out = LinkedHashMap<String, Track>()
+                collectYoutubeVideoRenderers(root, out, limit)
+                out.values.toList()
+            }.getOrDefault(emptyList())
+        }
+
+    private fun collectYoutubeVideoRenderers(
+        node: Any?,
+        out: LinkedHashMap<String, Track>,
+        limit: Int,
+    ) {
+        if (out.size >= limit) return
+        when (node) {
+            is JSONObject -> {
+                val vr = node.optJSONObject("videoRenderer")
+                if (vr != null) {
+                    val videoId = vr.optString("videoId").trim()
+                    val title = runsText(vr.optJSONObject("title"))
+                    val lengthText = runsText(vr.optJSONObject("lengthText"))
+                    val durationMs = parseDurationMs(lengthText)
+                    // Skip Shorts (<45s) and long livestreams (>25 min) when searching music
+                    if (videoId.length == 11 &&
+                        title.isNotBlank() &&
+                        durationMs in 45_000L..1_500_000L
+                    ) {
+                        val channel = runsText(vr.optJSONObject("ownerText"))
+                            .ifBlank { runsText(vr.optJSONObject("longBylineText")) }
+                            .replace(" - Topic", "")
+                            .trim()
+                            .ifBlank { "YouTube" }
+                        val thumb = bestThumbnail(vr.optJSONObject("thumbnail"))
+                            ?: "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+                        out.putIfAbsent(
+                            videoId,
+                            Track(
+                                id = videoId,
+                                title = title,
+                                artists = listOf(ArtistRef(null, channel)),
+                                artworkUrl = thumb,
+                                durationMs = durationMs,
+                                source = SourceOrigin.YTMUSIC,
+                            ),
+                        )
+                    }
+                    return
+                }
+                val keys = node.keys()
+                while (keys.hasNext() && out.size < limit) {
+                    collectYoutubeVideoRenderers(node.opt(keys.next()), out, limit)
+                }
+            }
+            is JSONArray -> {
+                for (i in 0 until node.length()) {
+                    if (out.size >= limit) break
+                    collectYoutubeVideoRenderers(node.opt(i), out, limit)
+                }
+            }
+        }
+    }
+
     suspend fun album(browseId: String): AlbumPage? = withContext(Dispatchers.IO) {
         runCatching {
             val root = post(
@@ -874,11 +976,8 @@ class YtMusicClient(
         val thumb = bestThumbnail(row.optJSONObject("thumbnail"))
 
         val videoId = row.optJSONObject("playlistItemData")?.optString("videoId")?.ifBlank { null }
-            ?: col0Runs?.optJSONObject(0)
-                ?.optJSONObject("navigationEndpoint")
-                ?.optJSONObject("watchEndpoint")
-                ?.optString("videoId")
-                ?.ifBlank { null }
+            ?: row.optJSONObject("navigationEndpoint")?.optJSONObject("watchEndpoint")?.optString("videoId")?.ifBlank { null }
+            ?: findWatchVideoIdInRuns(col0Runs)
             ?: row.optJSONObject("overlay")
                 ?.optJSONObject("musicItemThumbnailOverlayRenderer")
                 ?.optJSONObject("content")
@@ -887,6 +986,7 @@ class YtMusicClient(
                 ?.optJSONObject("watchEndpoint")
                 ?.optString("videoId")
                 ?.ifBlank { null }
+            ?: findWatchVideoIdInMenu(row.optJSONObject("menu"))
 
         if (!videoId.isNullOrBlank()) {
             val fixedCols = row.optJSONArray("fixedColumns")
@@ -1053,13 +1153,47 @@ class YtMusicClient(
         }
     }
 
-    private fun webRemixContext(country: String = Locale.getDefault().country.ifBlank { "US" }): JSONObject =
+    private fun findWatchVideoIdInRuns(runs: JSONArray?): String? {
+        if (runs == null) return null
+        for (i in 0 until runs.length()) {
+            val vid = runs.optJSONObject(i)
+                ?.optJSONObject("navigationEndpoint")
+                ?.optJSONObject("watchEndpoint")
+                ?.optString("videoId")
+                ?.ifBlank { null }
+            if (vid != null) return vid
+        }
+        return null
+    }
+
+    private fun findWatchVideoIdInMenu(menu: JSONObject?): String? {
+        val items = menu?.optJSONObject("menuRenderer")?.optJSONArray("items") ?: return null
+        for (i in 0 until items.length()) {
+            val item = items.optJSONObject(i) ?: continue
+            val navVid = item.optJSONObject("menuNavigationItemRenderer")
+                ?.optJSONObject("navigationEndpoint")
+                ?.optJSONObject("watchEndpoint")
+                ?.optString("videoId")
+                ?.ifBlank { null }
+            if (navVid != null) return navVid
+            val svcVid = item.optJSONObject("menuServiceItemRenderer")
+                ?.optJSONObject("serviceEndpoint")
+                ?.optJSONObject("queueAddEndpoint")
+                ?.optJSONObject("queueTarget")
+                ?.optString("videoId")
+                ?.ifBlank { null }
+            if (svcVid != null) return svcVid
+        }
+        return null
+    }
+
+    private fun webRemixContext(country: String = Locale.getDefault().country.ifBlank { "IN" }): JSONObject =
         JSONObject().apply {
             put(
                 "client",
                 JSONObject().apply {
                     put("clientName", "WEB_REMIX")
-                    put("clientVersion", "1.20250401.01.00")
+                    put("clientVersion", WEB_REMIX_VERSION)
                     put("hl", Locale.getDefault().language.ifBlank { "en" })
                     put("gl", country)
                     visitorData?.let { put("visitorData", it) }
@@ -1073,6 +1207,21 @@ class YtMusicClient(
         sessionOverride: YtWebSession? = null,
     ): JSONObject? {
         val session = sessionOverride ?: YtWebSession.parse(accountStore?.cookies?.value)
+        val first = executePost(endpoint, body, session)
+        if (first != null) return first
+        // If a signed-in Google cookie is expired or rejected on search/browse, immediately
+        // fall back to an anonymous guest call so search & music discovery NEVER go blank!
+        if (session != null && sessionOverride == null) {
+            return executePost(endpoint, body, session = null)
+        }
+        return null
+    }
+
+    private fun executePost(
+        endpoint: String,
+        body: JSONObject,
+        session: YtWebSession?,
+    ): JSONObject? = runCatching {
         val reqBuilder = Request.Builder()
             .url("https://music.youtube.com/youtubei/v1/$endpoint?prettyPrint=false")
             .header("User-Agent", WEB_UA)
@@ -1080,7 +1229,7 @@ class YtMusicClient(
             .header("X-Origin", YtWebSession.ORIGIN)
             .header("Referer", "https://music.youtube.com/")
             .header("X-YouTube-Client-Name", "67")
-            .header("X-YouTube-Client-Version", "1.20250401.01.00")
+            .header("X-YouTube-Client-Version", WEB_REMIX_VERSION)
             .post(body.toString().toRequestBody(JSON_MEDIA))
 
         if (session != null) {
@@ -1093,20 +1242,21 @@ class YtMusicClient(
         }
 
         http.newCall(reqBuilder.build()).execute().use { resp ->
-            if (!resp.isSuccessful) return null
-            val raw = resp.body?.string() ?: return null
+            if (!resp.isSuccessful) return@use null
+            val raw = resp.body?.string() ?: return@use null
             val json = JSONObject(raw)
             if (session == null) {
                 val newVisitor = json.optJSONObject("responseContext")?.optString("visitorData")
                 if (!newVisitor.isNullOrBlank()) visitorData = newVisitor
             }
-            return json
+            json
         }
-    }
+    }.getOrNull()
 
     private companion object {
         val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
+        const val WEB_REMIX_VERSION = "1.20260301.01.00"
         const val WEB_UA =
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36"
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36"
     }
 }

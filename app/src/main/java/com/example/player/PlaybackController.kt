@@ -641,9 +641,9 @@ class PlaybackController(
                 if (!preferAlternateSource) {
                     ytStreamResolver.resolve(track.id, dataSaver)?.let { return it }
                 }
-                // Cross-fallback ONLY to verified exact-artist original on JioSaavn or official YT Music alternate
-                saavnClient.resolveByQuery(track.title, track.artistText, track.durationMs, dataSaver)
-                    ?: resolveViaYoutubeQuery(track.title, track.artistText, track.durationMs, dataSaver, excludeId = track.id)
+                // Cross-fallback: official alternate YouTube Music / YouTube upload OR verified JioSaavn stream
+                resolveViaYoutubeQuery(track.title, track.artistText, track.durationMs, dataSaver, excludeId = track.id)
+                    ?: saavnClient.resolveByQuery(track.title, track.artistText, track.durationMs, dataSaver)
                     ?: ytStreamResolver.resolve(track.id, dataSaver)
             }
         }
@@ -659,16 +659,19 @@ class PlaybackController(
         val cleanTitle = com.example.sources.OriginalTrackMatcher.normalizeTitle(title).ifBlank { title.trim() }
         val primaryArtist = artist.substringBefore(",").trim()
         val query = listOf(cleanTitle, primaryArtist)
-            .filter { it.isNotBlank() }
+            .filter { it.isNotBlank() && !it.equals("Unknown Artist", ignoreCase = true) && !it.equals("YouTube", ignoreCase = true) }
             .joinToString(" ")
             .trim()
+            .ifBlank { title.trim() }
         if (query.isBlank()) return null
+
+        val triedIds = HashSet<String>().apply { if (excludeId != null) add(excludeId) }
 
         val songCandidates = ytMusicClient.search(query, SearchFilter.SONGS)
             .shelves.flatMap { it.items }
             .filterIsInstance<ShelfItem.SongItem>()
             .map { it.track }
-            .filterNot { it.id == excludeId }
+            .filterNot { it.id in triedIds }
 
         val rankedSongs = com.example.sources.OriginalTrackMatcher.rankOriginals(
             candidates = songCandidates,
@@ -677,7 +680,9 @@ class PlaybackController(
             targetDurationMs = durationMs,
         )
         for (cand in rankedSongs.take(3)) {
-            ytStreamResolver.resolve(cand.id, dataSaver)?.let { return it }
+            if (triedIds.add(cand.id)) {
+                ytStreamResolver.resolve(cand.id, dataSaver)?.let { return it }
+            }
         }
 
         // Broaden to SearchFilter.ALL (official audio / topic uploads) if SONGS had no playable stream
@@ -685,7 +690,7 @@ class PlaybackController(
             .shelves.flatMap { it.items }
             .filterIsInstance<ShelfItem.SongItem>()
             .map { it.track }
-            .filterNot { it.id == excludeId || songCandidates.any { s -> s.id == it.id } }
+            .filterNot { it.id in triedIds }
 
         val rankedAll = com.example.sources.OriginalTrackMatcher.rankOriginals(
             candidates = allCandidates,
@@ -694,7 +699,32 @@ class PlaybackController(
             targetDurationMs = durationMs,
         )
         for (cand in rankedAll.take(3)) {
-            ytStreamResolver.resolve(cand.id, dataSaver)?.let { return it }
+            if (triedIds.add(cand.id)) {
+                ytStreamResolver.resolve(cand.id, dataSaver)?.let { return it }
+            }
+        }
+
+        // Full YouTube search fallback for rare, regional, indie, or differently-scripted titles
+        val ytWebCandidates = ytMusicClient.youtubeSearch("$query audio", limit = 10)
+            .filterNot { it.id in triedIds }
+        val rankedYtWeb = com.example.sources.OriginalTrackMatcher.rankOriginals(
+            candidates = ytWebCandidates,
+            targetTitle = title,
+            targetArtist = artist,
+            targetDurationMs = durationMs,
+        )
+        for (cand in rankedYtWeb.take(3)) {
+            if (triedIds.add(cand.id)) {
+                ytStreamResolver.resolve(cand.id, dataSaver)?.let { return it }
+            }
+        }
+
+        // Final soft fallback: try the #1 non-spam candidate returned directly for this query
+        val softFallback = (songCandidates + ytWebCandidates)
+            .filterNot { it.id in triedIds }
+            .firstOrNull { !com.example.sources.OriginalTrackMatcher.isUnwantedVariant(it.title, it.artistText, title) }
+        if (softFallback != null) {
+            ytStreamResolver.resolve(softFallback.id, dataSaver)?.let { return it }
         }
         return null
     }

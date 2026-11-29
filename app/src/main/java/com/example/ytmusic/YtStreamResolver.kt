@@ -19,16 +19,15 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /**
- * High-availability YouTube Music audio stream resolver.
+ * High-availability YouTube & YouTube Music audio stream resolver.
  *
- * Uses 5 proven InnerTube client identities in measured working order:
- *   ANDROID_VR (28) -> IOS (5) -> VISIONOS (101) -> ANDROID_MUSIC (21) -> TVHTML5_SIMPLY_EMBEDDED_PLAYER (85)
+ * Uses 6 InnerTube client identities tuned for fast, high-success playback:
+ *   ANDROID_VR (28) -> IOS (5, fast HLS) -> VISIONOS (101, fast HLS)
+ *   -> ANDROID (3) -> ANDROID_MUSIC (21) -> TVHTML5_SIMPLY_EMBEDDED_PLAYER (85)
  *
- * When a track is age-restricted or unavailable to guest clients and the user is signed in
- * via [YtAccountStore], falls back automatically to an authenticated request using SAPISIDHASH.
- *
- * Never aborts early when one client returns ERROR/UNPLAYABLE — always checks remaining clients,
- * HLS manifests, and progressive muxed fallbacks so maximum tracks play reliably.
+ * Includes `sw.js_data` visitorData recovery, authenticated cookie fallback for
+ * age-restricted / regional tracks, and last-resort unprobed direct URL fallback
+ * so transient mobile probe timeouts never block playback.
  */
 class YtStreamResolver(
     private val http: OkHttpClient,
@@ -46,6 +45,8 @@ class YtStreamResolver(
         val device: Map<String, Any>,
         val apiBase: String = API,
         val useEmbedParam: Boolean = false,
+        val isHtml5: Boolean = false,
+        val preferHlsFirst: Boolean = false,
         val allowAuthCookies: Boolean = false,
     )
 
@@ -53,13 +54,15 @@ class YtStreamResolver(
         val app: AppClient,
         val hlsUrl: String?,
         val muxedFormats: List<JSONObject>,
+        val unprobedAudio: Pair<JSONObject, Long?>?,
         val expiresAtMs: Long,
         val extraHeaders: Map<String, String> = emptyMap(),
     )
 
     private val probeClient: OkHttpClient = http.newBuilder()
-        .readTimeout(8, TimeUnit.SECONDS)
-        .callTimeout(10, TimeUnit.SECONDS)
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(5, TimeUnit.SECONDS)
+        .callTimeout(7, TimeUnit.SECONDS)
         .followRedirects(true)
         .build()
 
@@ -101,8 +104,7 @@ class YtStreamResolver(
                 if (stream != null) return@withContext stream
             }
 
-            // Pass 2: If signed in and all guest clients failed (e.g. age-gated / private music),
-            // retry with authenticated WEB_REMIX / TV_EMBEDDED cookies
+            // Pass 2: Signed-in fallback for age-gated / regional / member-only music
             if (session != null) {
                 for (authApp in AUTH_APPS) {
                     val stream = tryClient(
@@ -118,12 +120,12 @@ class YtStreamResolver(
                 }
             }
 
-            // Secondary pass 1: verified HLS manifest (e.g., IOS / VISIONOS)
+            // Secondary pass 1: verified HLS manifest (IOS / VISIONOS / TV)
             for (fb in fallbacks) {
                 val hlsUrl = fb.hlsUrl ?: continue
                 val tag = "${fb.app.name}:hls"
                 if (tag in failedKeys) continue
-                if (probeHls(hlsUrl, fb.app.userAgent)) {
+                if (probeHls(hlsUrl, fb.app.userAgent, fb.extraHeaders)) {
                     val expiresAt = hlsUrl.queryLong("expire")?.times(1000L) ?: fb.expiresAtMs
                     val stream = PlayableStream(
                         url = hlsUrl,
@@ -144,7 +146,7 @@ class YtStreamResolver(
 
             // Secondary pass 2: verified progressive muxed stream (e.g., itag 18)
             for (fb in fallbacks) {
-                for (format in fb.muxedFormats.take(3)) {
+                for (format in fb.muxedFormats.take(2)) {
                     val itag = format.optLong("itag")
                     val tag = "${fb.app.name}:$itag"
                     if (tag in failedKeys) continue
@@ -153,7 +155,7 @@ class YtStreamResolver(
                     val length = format.optString("contentLength").toLongOrNull()
                         ?: format.optLong("contentLength", -1L).takeIf { it > 0L }
                         ?: url.queryLong("clen")
-                    if (serves(url, fb.app.userAgent)) {
+                    if (serves(url, fb.app.userAgent, fb.extraHeaders)) {
                         val stream = buildAudioStream(
                             videoId = videoId,
                             app = fb.app,
@@ -168,6 +170,39 @@ class YtStreamResolver(
                         return@withContext stream
                     }
                 }
+            }
+
+            // Secondary pass 3: last-resort unprobed HLS or direct adaptive audio if mobile probe timed out
+            for (fb in fallbacks) {
+                val hlsUrl = fb.hlsUrl
+                if (!hlsUrl.isNullOrBlank() && "${fb.app.name}:hls" !in failedKeys) {
+                    val expiresAt = hlsUrl.queryLong("expire")?.times(1000L) ?: fb.expiresAtMs
+                    val stream = PlayableStream(
+                        url = hlsUrl,
+                        mimeType = "application/x-mpegURL",
+                        codec = "HLS",
+                        headers = fb.extraHeaders + ("User-Agent" to fb.app.userAgent),
+                        expiresAtMs = expiresAt,
+                        isLocal = false,
+                        manifest = StreamManifest.HLS,
+                        cacheKey = "ytm:$videoId:hls",
+                    )
+                    servedVia[cacheKey] = "${fb.app.name}:hls"
+                    return@withContext stream
+                }
+                val (fmt, len) = fb.unprobedAudio ?: continue
+                val tag = "${fb.app.name}:${fmt.optLong("itag")}"
+                if (tag in failedKeys) continue
+                val stream = buildAudioStream(
+                    videoId = videoId,
+                    app = fb.app,
+                    format = fmt,
+                    length = len,
+                    fallbackExpiresAt = fb.expiresAtMs,
+                    extraHeaders = fb.extraHeaders,
+                )
+                servedVia[cacheKey] = tag
+                return@withContext stream
             }
 
             Log.w(TAG, "No playable stream resolved for videoId=$videoId")
@@ -187,7 +222,6 @@ class YtStreamResolver(
         val playability = root.optJSONObject("playabilityStatus")
         val status = playability?.optString("status")
         if (status != "OK") {
-            // Do NOT abort early on ERROR/UNPLAYABLE — other clients (e.g. ANDROID_VR / TV_EMBEDDED) often succeed!
             return null
         }
         val returnedId = root.optJSONObject("videoDetails")?.optString("videoId")
@@ -195,24 +229,60 @@ class YtStreamResolver(
 
         val streamingData = root.optJSONObject("streamingData") ?: return null
         val defaultExpiresAt = now() + ((streamingData.optString("expiresInSeconds").toLongOrNull() ?: 18_000L) * 1000L)
+        val extraHeaders = if (session != null) {
+            mapOf(
+                "Cookie" to session.cookieHeader,
+                "Origin" to YtWebSession.ORIGIN,
+                "Referer" to "https://music.youtube.com/",
+            )
+        } else {
+            emptyMap()
+        }
+
+        val hlsUrl = streamingData.optString("hlsManifestUrl").takeIf { it.isNotBlank() }
+
+        // On IOS / VISIONOS, adaptive URLs often 403 without a PO Token whereas HLS plays immediately!
+        if (app.preferHlsFirst && hlsUrl != null && "${app.name}:hls" !in failedKeys) {
+            if (probeHls(hlsUrl, app.userAgent, extraHeaders)) {
+                val expiresAt = hlsUrl.queryLong("expire")?.times(1000L) ?: defaultExpiresAt
+                val stream = PlayableStream(
+                    url = hlsUrl,
+                    mimeType = "application/x-mpegURL",
+                    codec = "HLS",
+                    headers = extraHeaders + ("User-Agent" to app.userAgent),
+                    expiresAtMs = expiresAt,
+                    isLocal = false,
+                    manifest = StreamManifest.HLS,
+                    cacheKey = "ytm:$videoId:hls",
+                )
+                lastServed = app.name
+                resolved[cacheKey] = stream
+                servedVia[cacheKey] = "${app.name}:hls"
+                return stream
+            }
+        }
 
         val adaptive = extractAudioFormats(streamingData.optJSONArray("adaptiveFormats"))
         val ranked = rankAudioFormats(adaptive, dataSaver)
+            .filterNot { "${app.name}:${it.optLong("itag")}" in failedKeys }
 
-        for (format in ranked.filterNot { "${app.name}:${it.optLong("itag")}" in failedKeys }.take(4)) {
+        var firstUnprobed: Pair<JSONObject, Long?>? = null
+        for (format in ranked.take(2)) {
             val url = format.optString("url")
             if (url.isBlank()) continue
             val length = format.optString("contentLength").toLongOrNull()
                 ?: format.optLong("contentLength", -1L).takeIf { it > 0L }
                 ?: url.queryLong("clen")
+            if (firstUnprobed == null) firstUnprobed = format to length
 
-            if (serves(url, app.userAgent)) {
+            if (serves(url, app.userAgent, extraHeaders)) {
                 val stream = buildAudioStream(
                     videoId = videoId,
                     app = app,
                     format = format,
                     length = length,
                     fallbackExpiresAt = defaultExpiresAt,
+                    extraHeaders = extraHeaders,
                 )
                 lastServed = app.name
                 resolved[cacheKey] = stream
@@ -221,10 +291,18 @@ class YtStreamResolver(
             }
         }
 
-        val hlsUrl = streamingData.optString("hlsManifestUrl").takeIf { it.isNotBlank() }
         val muxed = extractMuxedFormats(streamingData.optJSONArray("formats"))
-        if (hlsUrl != null || muxed.isNotEmpty()) {
-            fallbacks.add(FallbackCandidate(app, hlsUrl, muxed, defaultExpiresAt))
+        if (hlsUrl != null || muxed.isNotEmpty() || firstUnprobed != null) {
+            fallbacks.add(
+                FallbackCandidate(
+                    app = app,
+                    hlsUrl = hlsUrl,
+                    muxedFormats = muxed,
+                    unprobedAudio = firstUnprobed,
+                    expiresAtMs = defaultExpiresAt,
+                    extraHeaders = extraHeaders,
+                ),
+            )
         }
         return null
     }
@@ -343,20 +421,22 @@ class YtStreamResolver(
             put("videoId", videoId)
             put("contentCheckOk", true)
             put("racyCheckOk", true)
-            put(
-                "playbackContext",
-                JSONObject().put(
-                    "contentPlaybackContext",
-                    JSONObject().put("html5Preference", "HTML5_PREF_WANTS"),
-                ),
-            )
+            if (app.isHtml5) {
+                put(
+                    "playbackContext",
+                    JSONObject().put(
+                        "contentPlaybackContext",
+                        JSONObject().put("html5Preference", "HTML5_PREF_WANTS"),
+                    ),
+                )
+            }
         }
         val request = Request.Builder()
             .url("${app.apiBase}/player?prettyPrint=false")
             .headers(appHeaders(app, visitor, session))
             .post(body.toString().toRequestBody(JSON_MEDIA))
             .build()
-        http.newCall(request).execute().use { resp ->
+        probeClient.newCall(request).execute().use { resp ->
             if (!resp.isSuccessful) return null
             val raw = resp.body?.string().orEmpty()
             if (raw.isBlank()) null else JSONObject(raw)
@@ -365,18 +445,18 @@ class YtStreamResolver(
         null
     }
 
-    /**
-     * Verifies the stream responds cleanly to a fast 1 KB range request (accepts HTTP 200 or 206).
-     * Avoids rejecting valid streams on mobile networks where tail-byte probes time out.
-     */
-    private fun serves(url: String, userAgent: String): Boolean = try {
-        val request = Request.Builder()
+    private fun serves(
+        url: String,
+        userAgent: String,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Boolean = try {
+        val builder = Request.Builder()
             .url(url)
             .header("User-Agent", userAgent)
             .header("Range", "bytes=0-1023")
             .get()
-            .build()
-        probeClient.newCall(request).execute().use { resp ->
+        extraHeaders.forEach { (k, v) -> builder.header(k, v) }
+        probeClient.newCall(builder.build()).execute().use { resp ->
             if (!resp.isSuccessful) return false
             val body = resp.body ?: return false
             body.source().request(2L)
@@ -385,13 +465,17 @@ class YtStreamResolver(
         false
     }
 
-    private fun probeHls(url: String, userAgent: String): Boolean = try {
-        val request = Request.Builder()
+    private fun probeHls(
+        url: String,
+        userAgent: String,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Boolean = try {
+        val builder = Request.Builder()
             .url(url)
             .header("User-Agent", userAgent)
             .get()
-            .build()
-        probeClient.newCall(request).execute().use { resp ->
+        extraHeaders.forEach { (k, v) -> builder.header(k, v) }
+        probeClient.newCall(builder.build()).execute().use { resp ->
             if (!resp.isSuccessful) return false
             val text = resp.body?.string().orEmpty()
             text.contains("#EXTM3U")
@@ -402,18 +486,20 @@ class YtStreamResolver(
 
     private fun visitorFor(app: AppClient): String? {
         visitors[app.name]?.takeIf { now() - it.second < VISITOR_TTL_MS }?.let { return it.first }
-        val body = JSONObject().put(
-            "context",
-            JSONObject().put("client", clientContext(app, null)),
-        )
-        val request = Request.Builder()
-            .url("${app.apiBase}/visitor_id?prettyPrint=false")
-            .headers(appHeaders(app, null, null))
-            .post(body.toString().toRequestBody(JSON_MEDIA))
-            .build()
-        val visitor = try {
-            http.newCall(request).execute().use { resp ->
-                if (!resp.isSuccessful) return null
+        visitors["GLOBAL"]?.takeIf { now() - it.second < VISITOR_TTL_MS }?.let { return it.first }
+
+        val fromApi = runCatching {
+            val body = JSONObject().put(
+                "context",
+                JSONObject().put("client", clientContext(app, null)),
+            )
+            val request = Request.Builder()
+                .url("${app.apiBase}/visitor_id?prettyPrint=false")
+                .headers(appHeaders(app, null, null))
+                .post(body.toString().toRequestBody(JSON_MEDIA))
+                .build()
+            probeClient.newCall(request).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching null
                 val raw = resp.body?.string().orEmpty()
                 if (raw.isBlank()) {
                     null
@@ -424,12 +510,27 @@ class YtStreamResolver(
                         ?.takeIf { it.isNotBlank() }
                 }
             }
-        } catch (_: Exception) {
-            null
-        } ?: return null
+        }.getOrNull()
+
+        val visitor = fromApi ?: fetchSwJsVisitorData() ?: return null
         visitors[app.name] = visitor to now()
+        if (fromApi == null) visitors["GLOBAL"] = visitor to now()
         return visitor
     }
+
+    private fun fetchSwJsVisitorData(): String? = runCatching {
+        val req = Request.Builder()
+            .url("https://www.youtube.com/sw.js_data")
+            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/136.0.0.0 Safari/537.36")
+            .get()
+            .build()
+        probeClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return@runCatching null
+            val raw = resp.body?.string().orEmpty()
+            val match = VISITOR_REGEX.find(raw)
+            match?.value
+        }
+    }.getOrNull()
 
     private fun clientContext(app: AppClient, visitor: String?): JSONObject = JSONObject().apply {
         put("clientName", app.name)
@@ -472,8 +573,8 @@ class YtStreamResolver(
         const val EXPIRY_MARGIN_MS = 60_000L
         const val REFUSED_MS = 10 * 60_000L
         val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
+        val VISITOR_REGEX = Regex("""Cg[t|s][A-Za-z0-9_\-%]{14,64}""")
 
-        // 5 proven YouTube InnerTube client identities for maximum global & Indian song availability.
         val APPS = listOf(
             AppClient(
                 name = "ANDROID_VR",
@@ -499,6 +600,7 @@ class YtStreamResolver(
                     "osName" to "iPhone",
                     "osVersion" to "18.7.2.22H124",
                 ),
+                preferHlsFirst = true,
             ),
             AppClient(
                 name = "VISIONOS",
@@ -511,6 +613,34 @@ class YtStreamResolver(
                     "osName" to "visionOS",
                     "osVersion" to "25.6.0.23O471",
                 ),
+                preferHlsFirst = true,
+            ),
+            AppClient(
+                name = "ANDROID",
+                id = 3,
+                version = "20.10.38",
+                userAgent = "com.google.android.youtube/20.10.38 (Linux; U; Android 14; Pixel 8) gzip",
+                device = mapOf(
+                    "deviceMake" to "Google",
+                    "deviceModel" to "Pixel 8",
+                    "androidSdkVersion" to 34,
+                    "osName" to "Android",
+                    "osVersion" to "14",
+                ),
+            ),
+            AppClient(
+                name = "ANDROID_MUSIC",
+                id = 21,
+                version = "8.12.51",
+                userAgent = "com.google.android.apps.youtube.music/8.12.51 (Linux; U; Android 14; Pixel 8) gzip",
+                device = mapOf(
+                    "deviceMake" to "Google",
+                    "deviceModel" to "Pixel 8",
+                    "androidSdkVersion" to 34,
+                    "osName" to "Android",
+                    "osVersion" to "14",
+                ),
+                apiBase = MUSIC_API,
             ),
             AppClient(
                 name = "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
@@ -521,20 +651,7 @@ class YtStreamResolver(
                     "clientScreen" to "EMBED",
                 ),
                 useEmbedParam = true,
-            ),
-            AppClient(
-                name = "ANDROID_MUSIC",
-                id = 21,
-                version = "7.29.52",
-                userAgent = "com.google.android.apps.youtube.music/7.29.52 (Linux; U; Android 14; Pixel 8) gzip",
-                device = mapOf(
-                    "deviceMake" to "Google",
-                    "deviceModel" to "Pixel 8",
-                    "androidSdkVersion" to 34,
-                    "osName" to "Android",
-                    "osVersion" to "14",
-                ),
-                apiBase = MUSIC_API,
+                isHtml5 = true,
             ),
         )
 
@@ -546,15 +663,17 @@ class YtStreamResolver(
                 userAgent = "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version",
                 device = mapOf("clientScreen" to "EMBED"),
                 useEmbedParam = true,
+                isHtml5 = true,
                 allowAuthCookies = true,
             ),
             AppClient(
                 name = "WEB_REMIX",
                 id = 67,
-                version = "1.20250401.01.00",
-                userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36",
+                version = "1.20260301.01.00",
+                userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36",
                 device = emptyMap(),
                 apiBase = MUSIC_API,
+                isHtml5 = true,
                 allowAuthCookies = true,
             ),
         )

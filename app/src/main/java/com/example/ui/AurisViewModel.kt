@@ -94,6 +94,7 @@ private data class SearchBundle(
     val remote: SearchResults,
     val ytSongs: List<Track>,
     val ytVideos: List<Track>,
+    val ytWeb: List<Track>,
     val globalSongs: List<Track>,
 )
 
@@ -481,7 +482,7 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             app.libraryRepository.addRecentSearch(trimmed)
             _searchState.value = DetailLoadState(loading = true)
-            val (remote, ytFullSongs, ytVideos, globalSongs) = coroutineScope {
+            val (remote, ytFullSongs, ytVideos, ytWebTracks, globalSongs) = coroutineScope {
                 val ytDeferred = async { app.ytMusicClient.search(trimmed, filter) }
                 val ytSongsDeferred = async {
                     if (filter == SearchFilter.ALL) {
@@ -503,6 +504,13 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
                         emptyList()
                     }
                 }
+                val ytWebDeferred = async {
+                    if (filter == SearchFilter.ALL || filter == SearchFilter.SONGS || filter == SearchFilter.VIDEOS) {
+                        app.ytMusicClient.youtubeSearch(trimmed, limit = 16)
+                    } else {
+                        emptyList()
+                    }
+                }
                 val globalDeferred = async {
                     if (filter == SearchFilter.ALL || filter == SearchFilter.SONGS) {
                         app.multiSourceClient.searchCatalog(trimmed, limit = 12)
@@ -514,25 +522,19 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
                     remote = ytDeferred.await(),
                     ytSongs = ytSongsDeferred.await(),
                     ytVideos = ytVideosDeferred.await(),
+                    ytWeb = ytWebDeferred.await(),
                     globalSongs = globalDeferred.await(),
                 )
             }
             val seenTrackIds = HashSet<String>()
             val seenKeys = HashSet<String>()
+            // Never strip YouTube Music's own search results — deduplicate only by exact videoId
+            // so rare tracks, DJ artists, remixes, unplugged & non-Latin titles ALWAYS show up.
             val cleanedYtShelves = remote.shelves.mapNotNull { shelf ->
-                val rawItems = shelf.items
-                val kept = rawItems.filter { item ->
+                val deduped = shelf.items.filter { item ->
                     if (item is ShelfItem.SongItem) {
-                        val t = item.track
-                        !com.example.sources.OriginalTrackMatcher.isUnwantedVariant(t.title, t.artistText, trimmed)
-                    } else {
-                        true
-                    }
-                }.ifEmpty { rawItems }
-                val deduped = kept.filter { item ->
-                    if (item is ShelfItem.SongItem) {
-                        seenTrackIds.add(item.track.id)
                         seenKeys.add(com.example.sources.OriginalTrackMatcher.dedupeKey(item.track))
+                        seenTrackIds.add(item.track.id)
                     } else {
                         true
                     }
@@ -542,11 +544,10 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
 
             val extraYtSongs = ytFullSongs
                 .filter { seenTrackIds.add(it.id) }
-                .filter { seenKeys.add(com.example.sources.OriginalTrackMatcher.dedupeKey(it)) }
-            val extraYtVideos = ytVideos
+                .onEach { seenKeys.add(com.example.sources.OriginalTrackMatcher.dedupeKey(it)) }
+            val extraYtVideos = (ytVideos + ytWebTracks)
                 .filter { seenTrackIds.add(it.id) }
-                .filter { !com.example.sources.OriginalTrackMatcher.isUnwantedVariant(it.title, it.artistText, trimmed) }
-                .take(12)
+                .take(18)
             val uniqueGlobal = globalSongs
                 .filter { seenKeys.add(com.example.sources.OriginalTrackMatcher.dedupeKey(it)) }
 
@@ -567,8 +568,8 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
                     add(
                         Shelf(
                             id = "yt_videos_$trimmed",
-                            title = "YouTube Music · Official Audio & Videos",
-                            strapline = "RARE, ANIME OST & LIVE TRACKS",
+                            title = "YouTube · Official Audio, Videos & Rare Tracks",
+                            strapline = "COMPLETE YOUTUBE CATALOGUE",
                             items = extraYtVideos.map { ShelfItem.SongItem(it) },
                             style = ShelfStyle.QUICK_PICKS,
                         ),

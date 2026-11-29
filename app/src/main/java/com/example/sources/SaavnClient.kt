@@ -29,6 +29,7 @@ import javax.crypto.spec.SecretKeySpec
 class SaavnClient(private val http: OkHttpClient) {
 
     private val encryptedUrlCache = ConcurrentHashMap<String, String>()
+    private val has320Cache = ConcurrentHashMap<String, Boolean>()
 
     suspend fun searchSongs(query: String, limit: Int = 20): List<Track> = withContext(Dispatchers.IO) {
         val trimmed = query.trim()
@@ -106,8 +107,9 @@ class SaavnClient(private val http: OkHttpClient) {
         withContext(Dispatchers.IO) {
             val rawId = trackId.removePrefix(ID_PREFIX)
             val encrypted = encryptedUrlCache[rawId] ?: fetchEncryptedMediaUrl(rawId) ?: return@withContext null
-            val streamUrl = decryptMediaUrl(encrypted, dataSaver) ?: return@withContext null
-            val kbps = if (dataSaver) 160 else 320
+            val has320 = has320Cache[rawId] ?: true
+            val resolved = decryptAndVerifyMediaUrl(encrypted, dataSaver, has320) ?: return@withContext null
+            val (streamUrl, kbps) = resolved
             PlayableStream(
                 url = streamUrl,
                 mimeType = "audio/mp4",
@@ -160,7 +162,10 @@ class SaavnClient(private val http: OkHttpClient) {
         val root = getJson(url) ?: return null
         val songsArr = root.optJSONArray("songs")
         val songObj = songsArr?.optJSONObject(0) ?: root.optJSONObject(rawId) ?: return null
-        val enc = songObj.optJSONObject("more_info")?.optString("encrypted_media_url")
+        val more = songObj.optJSONObject("more_info")
+        val flag320 = more?.optString("320kbps")?.ifBlank { null } ?: songObj.optString("320kbps").ifBlank { null }
+        if (flag320 != null) has320Cache[rawId] = flag320.equals("true", ignoreCase = true)
+        val enc = more?.optString("encrypted_media_url")
             ?.takeIf { it.isNotBlank() }
             ?: songObj.optString("encrypted_media_url").takeIf { it.isNotBlank() }
         if (enc != null) encryptedUrlCache[rawId] = enc
@@ -183,6 +188,10 @@ class SaavnClient(private val http: OkHttpClient) {
         if (rawId.isBlank() || title.isBlank()) return null
 
         val more = obj.optJSONObject("more_info")
+        val flag320 = more?.optString("320kbps")?.ifBlank { null } ?: obj.optString("320kbps").ifBlank { null }
+        if (flag320 != null) {
+            has320Cache[rawId] = flag320.equals("true", ignoreCase = true)
+        }
         val enc = more?.optString("encrypted_media_url")?.takeIf { it.isNotBlank() }
             ?: obj.optString("encrypted_media_url").takeIf { it.isNotBlank() }
         if (enc != null) {
@@ -240,19 +249,48 @@ class SaavnClient(private val http: OkHttpClient) {
         return list.ifEmpty { listOf(ArtistRef(name = "JioSaavn")) }
     }
 
-    private fun decryptMediaUrl(encrypted: String, dataSaver: Boolean): String? = runCatching {
+    private fun decryptAndVerifyMediaUrl(
+        encrypted: String,
+        dataSaver: Boolean,
+        has320: Boolean,
+    ): Pair<String, Int>? = runCatching {
         val keySpec = SecretKeySpec(DES_KEY.toByteArray(Charsets.UTF_8), "DES")
         val cipher = Cipher.getInstance("DES/ECB/PKCS5Padding")
         cipher.init(Cipher.DECRYPT_MODE, keySpec)
         val decoded = Base64.decode(encrypted.trim(), Base64.DEFAULT)
-        val plain = String(cipher.doFinal(decoded), Charsets.UTF_8).trim()
-        val targetSuffix = if (dataSaver) "_160.mp4" else "_320.mp4"
-        plain
+        val plain = String(cipher.doFinal(decoded), Charsets.UTF_8)
+            .trim()
             .replace("http://", "https://")
-            .replace("_96.mp4", targetSuffix)
-            .replace("_96_p.mp4", targetSuffix)
-            .replace("_160.mp4", targetSuffix)
+        if (plain.isBlank()) return@runCatching null
+
+        fun withSuffix(suffix: String): String = plain
+            .replace("_96_p.mp4", suffix)
+            .replace("_96.mp4", suffix)
+            .replace("_160.mp4", suffix)
+            .replace("_320.mp4", suffix)
+
+        val candidates = buildList {
+            if (!dataSaver && has320) add(withSuffix("_320.mp4") to 320)
+            add(withSuffix("_160.mp4") to 160)
+            add(withSuffix("_96.mp4") to 96)
+            add(plain to 96)
+        }.distinctBy { it.first }
+
+        for (cand in candidates) {
+            if (probeUrl(cand.first)) return@runCatching cand
+        }
+        candidates.firstOrNull()
     }.getOrNull()
+
+    private fun probeUrl(url: String): Boolean = runCatching {
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", UA)
+            .header("Range", "bytes=0-1023")
+            .get()
+            .build()
+        http.newCall(req).execute().use { resp -> resp.isSuccessful }
+    }.getOrDefault(false)
 
     private fun getJson(url: String): JSONObject? {
         val req = Request.Builder()

@@ -26,38 +26,23 @@ import kotlin.math.abs
  */
 object OriginalTrackMatcher {
     private val NOISE_PARENS = Regex("""\s*[\(\[](official\s*(music\s*)?(video|audio)|lyric(s)?(\s*video)?|hd|4k|hq|audio|video|full\s*song|from\s*"[^"]*"|from\s*[^\)\]]+|feat\.?[^\)\]]+|ft\.?[^\)\]]+|with\s+[^\)\]]+)[\)\]]""", RegexOption.IGNORE_CASE)
-    private val NON_ALNUM = Regex("""[^a-z0-9\s]+""")
+    private val NON_ALNUM = Regex("""[^\p{L}\p{N}\s]+""")
     private val WHITESPACE = Regex("""\s+""")
 
-    private val UNWANTED_VARIANT_TOKENS = listOf(
-        "cover",
-        "karaoke",
-        "instrumental",
-        "tribute",
-        "slowed",
-        "reverb",
-        "sped up",
-        "speed up",
-        "nightcore",
-        "8d audio",
-        "8d ",
-        "lofi",
-        "lo-fi",
-        "ringtone",
-        "piano version",
-        "guitar cover",
-        "violin cover",
-        "flute cover",
-        "remix",
-        "dj ",
-        "mashup",
-        "unplugged",
-        "live at",
-        "live session",
-        "parody",
-        "chipmunk",
-        "bass boosted",
-        "reprise",
+    private val UNWANTED_VARIANT_REGEXES = listOf(
+        Regex("""\bkaraoke\b""", RegexOption.IGNORE_CASE),
+        Regex("""\btribute\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bnightcore\b""", RegexOption.IGNORE_CASE),
+        Regex("""\b8d\s+audio\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bringtone\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bpiano\s+cover\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bguitar\s+cover\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bviolin\s+cover\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bflute\s+cover\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bcover\s+by\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bparody\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bchipmunk\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bbass\s+boosted\b""", RegexOption.IGNORE_CASE),
     )
 
     private val GENERIC_ARTIST_NAMES = setOf(
@@ -127,8 +112,8 @@ object OriginalTrackMatcher {
     fun isUnwantedVariant(candidateTitle: String, candidateArtist: String, targetTitle: String): Boolean {
         val candCombined = "${candidateTitle.lowercase()} ${candidateArtist.lowercase()}"
         val targetLower = targetTitle.lowercase()
-        return UNWANTED_VARIANT_TOKENS.any { bad ->
-            candCombined.contains(bad) && !targetLower.contains(bad)
+        return UNWANTED_VARIANT_REGEXES.any { regex ->
+            regex.containsMatchIn(candCombined) && !regex.containsMatchIn(targetLower)
         }
     }
 
@@ -238,6 +223,7 @@ object OriginalTrackMatcher {
 
     fun dedupeKey(track: Track): String {
         val t = normalizeTitle(track.title)
+        if (t.isBlank()) return "id:${track.id}"
         val a = extractArtistTokens(track.artistText).sorted().take(2).joinToString("_")
         return "$t|$a"
     }
