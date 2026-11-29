@@ -25,7 +25,7 @@ import kotlin.math.abs
  * tribute bands, slowed+reverb, lofi edits, 8D audio, and mismatched artists.
  */
 object OriginalTrackMatcher {
-    private val NOISE_PARENS = Regex("""\s*[\(\[](official\s*(music\s*)?(video|audio)|lyric(s)?(\s*video)?|hd|4k|hq|audio|video|full\s*song|from\s*"[^"]*"|from\s*[^\)\]]+|feat\.?[^\)\]]+|ft\.?[^\)\]]+|with\s+[^\)\]]+)[\)\]]""", RegexOption.IGNORE_CASE)
+    private val NOISE_PARENS = Regex("""\s*[(\[](?:official\s*(?:music\s*)?(?:video|audio)|lyric(?:s)?(?:\s*video)?|hd|4k|hq|audio|video|full\s*song|from\s*"[^"]*"|from\s*[^)\]]+|feat\.?[^)\]]+|ft\.?[^)\]]+|with\s+[^)\]]+)[\)\]]""", RegexOption.IGNORE_CASE)
     private val NON_ALNUM = Regex("""[^\p{L}\p{N}\s]+""")
     private val WHITESPACE = Regex("""\s+""")
 

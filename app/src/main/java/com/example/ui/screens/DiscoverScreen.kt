@@ -105,14 +105,14 @@ fun DiscoverScreen(
             }
         }
 
-        // Glass Search Field
+        // Glass Search Field with Neon Midnight cyan-to-magenta gradient rim
         item(key = "search_bar") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
                     .height(54.dp)
-                    .aurisGlass(CircleShape)
+                    .aurisGlass(CircleShape, neonBorder = AurisColors.IsGlowy)
                     .padding(horizontal = 18.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

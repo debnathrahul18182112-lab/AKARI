@@ -13,6 +13,7 @@ import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import java.io.File
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -79,6 +80,7 @@ import com.example.model.PlaybackState
 import com.example.ui.account.YtSignInActivity
 import com.example.ui.design.AurisArtwork
 import com.example.ui.design.GlassCircleButton
+import com.example.ui.design.NeonWaveformProgress
 import com.example.ui.design.aurisGlass
 import com.example.ui.screens.AddToPlaylistOverlay
 import com.example.ui.screens.AlbumDetailScreen
@@ -261,7 +263,11 @@ fun AurisShell(vm: AurisViewModel) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(AurisColors.Void),
+            .background(
+                Brush.verticalGradient(
+                    listOf(AurisColors.Void, AurisColors.VoidBottom),
+                ),
+            ),
     ) {
         // Custom Gallery Wallpaper backdrop with smooth theme-tinted scrim,
         // or ambient luminous dual-orb halo when a Glowy Theme is active
@@ -728,14 +734,14 @@ private fun MiniPlayerBar(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .aurisGlass(RoundedCornerShape(22.dp))
+            .aurisGlass(RoundedCornerShape(22.dp), neonBorder = AurisColors.IsGlowy)
             .testTag("mini_player_bar")
             .clickable(onClick = onClick),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 10.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                .padding(start = 10.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             AurisArtwork(
@@ -745,7 +751,7 @@ private fun MiniPlayerBar(
                 modifier = Modifier
                     .size(44.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .border(0.5.dp, AurisColors.Hairline, RoundedCornerShape(10.dp)),
+                    .border(0.75.dp, AurisColors.HairlineStrong, RoundedCornerShape(10.dp)),
             )
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -783,19 +789,27 @@ private fun MiniPlayerBar(
                 )
             }
         }
-        // Razor-thin accent progress bar along bottom edge
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(2.dp)
-                .background(AurisColors.Hairline),
-        ) {
+        // Glowing cyan-to-hot-pink reactive waveform progress along bottom edge
+        if (AurisColors.IsGlowy) {
+            NeonWaveformProgress(
+                progress = progress,
+                isPlaying = playback.isPlaying,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
+            )
+        } else {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(progress)
-                    .fillMaxHeight()
-                    .background(AurisColors.Accent),
-            )
+                    .fillMaxWidth()
+                    .height(2.dp)
+                    .background(AurisColors.Hairline),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(progress)
+                        .fillMaxHeight()
+                        .background(AurisColors.Accent),
+                )
+            }
         }
     }
 }
@@ -816,11 +830,23 @@ private fun FloatingGlassDock(
         )
     }
 
+    val targetPillAccent = if (
+        AurisColors.IsGlowy && (selectedRoom == RoomTab.LIBRARY || selectedRoom == RoomTab.PROFILE)
+    ) {
+        AurisColors.GlowSecondary
+    } else {
+        AurisColors.Accent
+    }
+    val activePillColor by animateColorAsState(
+        targetValue = targetPillAccent,
+        label = "dock_pill_color",
+    )
+
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .height(62.dp)
-            .aurisGlass(CircleShape)
+            .height(64.dp)
+            .aurisGlass(CircleShape, neonBorder = AurisColors.IsGlowy)
             .padding(5.dp),
     ) {
         val tabW = maxWidth / tabs.size
@@ -830,15 +856,22 @@ private fun FloatingGlassDock(
             label = "dock_pill",
         )
 
-        // Sliding luminous glass indicator pill
+        // Sliding luminous glass indicator pill (cyan on Listen/Discover, hot-pink on Library/Profile)
         Box(
             modifier = Modifier
                 .offset(x = pillOffset)
                 .width(tabW)
                 .fillMaxHeight()
                 .clip(CircleShape)
-                .background(AurisColors.Accent.copy(alpha = 0.22f))
-                .border(0.85.dp, AurisColors.Accent.copy(alpha = 0.55f), CircleShape),
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            activePillColor.copy(alpha = 0.36f),
+                            activePillColor.copy(alpha = 0.16f),
+                        ),
+                    ),
+                )
+                .border(1.1.dp, activePillColor.copy(alpha = 0.85f), CircleShape),
         )
 
         Row(modifier = Modifier.fillMaxSize()) {
@@ -848,6 +881,7 @@ private fun FloatingGlassDock(
                     tab = tab,
                     icon = icon,
                     active = active,
+                    activeTint = activePillColor,
                     onClick = {
                         if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                         onSelectRoom(tab)
@@ -864,6 +898,7 @@ private fun DockTabItem(
     tab: RoomTab,
     icon: ImageVector,
     active: Boolean,
+    activeTint: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -882,7 +917,7 @@ private fun DockTabItem(
         Icon(
             imageVector = icon,
             contentDescription = tab.label,
-            tint = if (active) AurisColors.Accent else AurisColors.InkSecondary,
+            tint = if (active) activeTint else AurisColors.InkSecondary,
             modifier = Modifier.size(20.dp),
         )
         Spacer(Modifier.height(2.dp))

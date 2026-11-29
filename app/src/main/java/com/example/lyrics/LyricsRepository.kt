@@ -218,7 +218,7 @@ class LyricsRepository(
         }.getOrNull()
 
     private fun cleanQuery(raw: String): String =
-        raw.replace(Regex("""\s*[\(\[](?:Official|Lyrics|Audio|Video|HD|HQ|Remastered|feat\.|ft\.)[^)\]]*[\)\]]""", RegexOption.IGNORE_CASE), "")
+        raw.replace(Regex("""\s*[(\[](?:Official|Lyrics|Audio|Video|HD|HQ|Remastered|feat\.|ft\.)[^)\]]*[\)\]]""", RegexOption.IGNORE_CASE), "")
             .trim()
 
     private fun cacheKey(track: Track): String {

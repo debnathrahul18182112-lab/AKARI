@@ -1,13 +1,20 @@
 package com.example.player
 
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.AudioManager
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.PowerManager
+import android.util.LruCache
 import androidx.annotation.OptIn
+import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
@@ -38,6 +45,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
 
 @OptIn(UnstableApi::class)
@@ -45,24 +56,67 @@ class PlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
     private var player: ExoPlayer? = null
+    private var sessionPlayer: AkariSessionPlayer? = null
     private var cpuWakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var releaseLocksJob: Job? = null
+    private var artworkFetchJob: Job? = null
+    private var lastSyncedTrackKey: String? = null
+    private var lastSyncedPlaying: Boolean? = null
+    private var lastSyncedBuffering: Boolean? = null
+    private var noisyReceiverRegistered: Boolean = false
+
+    private val artworkBytesCache = object : LruCache<String, ByteArray>(48) {}
+
+    /**
+     * Immediately pauses playback when Bluetooth earbuds disconnect or wired headphones
+     * are unplugged (ACTION_AUDIO_BECOMING_NOISY), preventing sudden speaker output.
+     */
+    private val noisyAudioReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+                val exo = player
+                if (exo != null && (exo.isPlaying || exo.playWhenReady)) {
+                    exo.pause()
+                    mediaSession?.let { session ->
+                        runCatching { onUpdateNotification(session, false) }
+                    }
+                }
+            }
+        }
+    }
 
     private val keepAliveListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             updateLocks()
+            refreshSessionNotification()
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             updateLocks()
+            refreshSessionNotification()
+        }
+
+        override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
+            refreshSessionNotification()
         }
     }
 
     override fun onCreate() {
         super.onCreate()
         val app = application as AurisApp
+
+        // Register explicit noisy-audio receiver for instant pause on Bluetooth/headphone disconnect
+        runCatching {
+            ContextCompat.registerReceiver(
+                this,
+                noisyAudioReceiver,
+                IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+            noisyReceiverRegistered = true
+        }
 
         // Explicit persistent media notification channel for Android & Xiaomi HyperOS Hyper Island
         val notificationProvider = DefaultMediaNotificationProvider.Builder(this)
@@ -142,28 +196,99 @@ class PlaybackService : MediaSessionService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
-        val sessionPlayer = AkariSessionPlayer(exo, app.playbackController)
+        val forwarding = AkariSessionPlayer(exo, app.playbackController)
+        sessionPlayer = forwarding
 
         // Fast OkHttp-backed cached BitmapLoader so HyperOS Hyper Island & lock screen ALWAYS show crisp artwork
         val bitmapExecutor = MoreExecutors.listeningDecorator(Executors.newFixedThreadPool(2))
         val bitmapLoader = CacheBitmapLoader(DataSourceBitmapLoader(bitmapExecutor, dataSourceFactory))
 
-        mediaSession = MediaSession.Builder(this, sessionPlayer)
+        mediaSession = MediaSession.Builder(this, forwarding)
             .setSessionActivity(sessionPendingIntent)
             .setBitmapLoader(bitmapLoader)
             .build()
 
         app.playbackController.attachPlayer(exo)
 
-        // Keep CPU & Wi-Fi awake AND refresh Hyper Island notification whenever playback state changes
+        // Keep CPU & Wi-Fi awake AND sync MediaSession metadata, album art Bitmap & HyperOS Hyper Island immediately
         serviceScope.launch {
-            app.playbackController.state.collect {
+            app.playbackController.state.collect { st ->
                 updateLocks()
-                val session = mediaSession
-                if (session != null && (it.isPlaying || it.isBuffering)) {
-                    runCatching { onUpdateNotification(session, true) }
+                val track = st.currentTrack
+                val trackKey = track?.let { "${it.id}|${it.artworkUrl.orEmpty()}|${st.durationMs}" }
+                val trackChanged = trackKey != lastSyncedTrackKey
+                val transportChanged = st.isPlaying != lastSyncedPlaying || st.isBuffering != lastSyncedBuffering
+
+                if (trackChanged) {
+                    lastSyncedTrackKey = trackKey
+                    val artUrl = track?.artworkUrl
+                    if (!artUrl.isNullOrBlank()) {
+                        val cached = synchronized(artworkBytesCache) { artworkBytesCache.get(artUrl) }
+                        forwarding.updateArtworkBytes(artUrl, cached)
+                        if (cached == null) {
+                            fetchHighResArtworkAsync(app.httpClient, artUrl, forwarding)
+                        }
+                    } else {
+                        forwarding.updateArtworkBytes(null, null)
+                    }
+                }
+
+                if (trackChanged || transportChanged) {
+                    lastSyncedPlaying = st.isPlaying
+                    lastSyncedBuffering = st.isBuffering
+                    refreshSessionNotification(forceForeground = st.isPlaying || st.isBuffering)
                 }
             }
+        }
+    }
+
+    private fun fetchHighResArtworkAsync(
+        http: OkHttpClient,
+        url: String,
+        forwarding: AkariSessionPlayer,
+    ) {
+        artworkFetchJob?.cancel()
+        artworkFetchJob = serviceScope.launch(Dispatchers.IO) {
+            val bytes = runCatching {
+                val req = Request.Builder().url(url).get().build()
+                http.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use null
+                    val raw = resp.body?.bytes() ?: return@use null
+                    val decoded = BitmapFactory.decodeByteArray(raw, 0, raw.size) ?: return@use raw
+                    val scaled = if (decoded.width > 512 || decoded.height > 512) {
+                        Bitmap.createScaledBitmap(decoded, 512, 512, true).also {
+                            if (it !== decoded) decoded.recycle()
+                        }
+                    } else {
+                        decoded
+                    }
+                    ByteArrayOutputStream().use { out ->
+                        scaled.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                        scaled.recycle()
+                        out.toByteArray()
+                    }
+                }
+            }.getOrNull()
+
+            if (bytes != null) {
+                synchronized(artworkBytesCache) { artworkBytesCache.put(url, bytes) }
+                withContext(Dispatchers.Main.immediate) {
+                    forwarding.updateArtworkBytes(url, bytes)
+                    refreshSessionNotification()
+                }
+            }
+        }
+    }
+
+    private fun refreshSessionNotification(forceForeground: Boolean = false) {
+        val session = mediaSession ?: return
+        val exo = player
+        val ctrl = (application as? AurisApp)?.playbackController?.state?.value
+        val active = forceForeground ||
+            (exo != null && (exo.isPlaying || exo.playWhenReady || exo.playbackState == Player.STATE_BUFFERING)) ||
+            (ctrl != null && (ctrl.isPlaying || ctrl.isBuffering))
+        if (ctrl?.currentTrack != null || active) {
+            runCatching { onUpdateNotification(session, active) }
         }
     }
 
@@ -176,7 +301,7 @@ class PlaybackService : MediaSessionService() {
     override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) {
         val exo = player
         val ctrl = (application as? AurisApp)?.playbackController?.state?.value
-        // Keep Foreground Media Notification & HyperOS Hyper Island pinned across track changes & buffering!
+        // Keep Foreground Media Notification & HyperOS Hyper Island pinned across track changes, buffering & reconnects!
         val keepForeground = startInForegroundRequired ||
             (exo != null && (exo.isPlaying || exo.playWhenReady || exo.playbackState == Player.STATE_BUFFERING)) ||
             (ctrl != null && (ctrl.isPlaying || ctrl.isBuffering))
@@ -241,6 +366,11 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        if (noisyReceiverRegistered) {
+            runCatching { unregisterReceiver(noisyAudioReceiver) }
+            noisyReceiverRegistered = false
+        }
+        artworkFetchJob?.cancel()
         releaseLocksJob?.cancel()
         releaseLocksNow()
         cpuWakeLock = null
@@ -251,6 +381,7 @@ class PlaybackService : MediaSessionService() {
         app?.playbackController?.detachPlayer()
         mediaSession?.release()
         mediaSession = null
+        sessionPlayer = null
         player?.release()
         player = null
         super.onDestroy()
@@ -258,26 +389,55 @@ class PlaybackService : MediaSessionService() {
 
     /**
      * Bridges MediaSession transport controls & Xiaomi HyperOS Hyper Island metadata
-     * with AKARI's multi-source queue in [PlaybackController].
+     * (including high-res artwork Bitmap bytes & duration) with AKARI's multi-source
+     * queue in [PlaybackController].
      */
     private class AkariSessionPlayer(
         exo: ExoPlayer,
         private val controller: PlaybackController,
     ) : ForwardingPlayer(exo) {
 
+        @Volatile
+        private var cachedArtUrl: String? = null
+
+        @Volatile
+        private var cachedArtBytes: ByteArray? = null
+
+        fun updateArtworkBytes(url: String?, bytes: ByteArray?) {
+            cachedArtUrl = url
+            cachedArtBytes = bytes
+        }
+
         override fun getMediaMetadata(): MediaMetadata {
-            val track = controller.state.value.currentTrack
+            val st = controller.state.value
+            val track = st.currentTrack
             if (track != null) {
                 return MediaMetadata.Builder()
                     .setTitle(track.title)
+                    .setDisplayTitle(track.title)
                     .setArtist(track.artistText)
+                    .setSubtitle(track.artistText)
                     .setAlbumTitle(track.albumTitle)
                     .apply {
-                        track.artworkUrl?.let { setArtworkUri(Uri.parse(it)) }
+                        val artUrl = track.artworkUrl
+                        if (!artUrl.isNullOrBlank()) {
+                            setArtworkUri(Uri.parse(artUrl))
+                            val bytes = cachedArtBytes
+                            if (bytes != null && cachedArtUrl == artUrl) {
+                                setArtworkData(bytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+                            }
+                        }
                     }
                     .build()
             }
             return super.getMediaMetadata()
+        }
+
+        override fun getDuration(): Long {
+            val exoDur = super.getDuration()
+            if (exoDur > 0L && exoDur != C.TIME_UNSET) return exoDur
+            val fallback = controller.state.value.durationMs
+            return if (fallback > 0L) fallback else C.TIME_UNSET
         }
 
         override fun getAvailableCommands(): Player.Commands {

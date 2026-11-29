@@ -2,8 +2,6 @@ package com.example.ui.screens
 
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -34,12 +32,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -66,7 +61,6 @@ import com.example.ui.design.GlassPillButton
 import com.example.ui.design.aurisGlass
 import com.example.ui.theme.AurisColors
 import com.example.ui.theme.AurisType
-import kotlinx.coroutines.delay
 
 @Composable
 fun HomeScreen(
@@ -93,14 +87,6 @@ fun HomeScreen(
 ) {
     val context = LocalContext.current
     val listState = rememberLazyListState()
-    var statueIndex by remember { mutableIntStateOf(0) }
-
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(14_000L)
-            statueIndex = (statueIndex + 1) % 2
-        }
-    }
 
     val shouldLoadMore by remember {
         derivedStateOf {
@@ -113,77 +99,69 @@ fun HomeScreen(
         if (shouldLoadMore) onLoadMore()
     }
 
-    LazyColumn(
-        state = listState,
-        modifier = Modifier
-            .fillMaxSize()
-            .background(AurisColors.ScreenCanvas)
-            .testTag("home_listen_list"),
-        verticalArrangement = Arrangement.spacedBy(28.dp),
-    ) {
-        // Editorial Masthead (shows classical sculpture when no custom wallpaper is set; reveals custom wallpaper cleanly when set)
-        item(key = "masthead") {
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Bundled high-res Listen page background wallpaper (girl with headphones) with dark navy readability vignette.
+        // If user chooses a custom gallery photo in Settings, AurisShell's custom wallpaper layer takes precedence.
+        if (!AurisColors.hasCustomWallpaper) {
+            Image(
+                painter = painterResource(R.drawable.bg_listen_wallpaper),
+                contentDescription = "Listen page background wallpaper",
+                contentScale = ContentScale.Crop,
+                alignment = Alignment.TopCenter,
+                modifier = Modifier.fillMaxSize(),
+            )
+            // Smooth dark midnight-navy vignette keeping the portrait luminous above and text 100% readable below
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(if (AurisColors.hasCustomWallpaper) 260.dp else 410.dp),
-            ) {
-                if (!AurisColors.hasCustomWallpaper) {
-                    Crossfade(
-                        targetState = statueIndex,
-                        animationSpec = tween(2200),
-                        label = "statue_morph",
-                    ) { idx ->
-                        Image(
-                            painter = painterResource(
-                                if (idx == 0) R.drawable.img_statue_listen else R.drawable.img_statue_apollo,
-                            ),
-                            contentDescription = "Classical sculpture masthead",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .alpha(0.74f),
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.00f to AurisColors.Void.copy(alpha = 0.28f),
+                            0.28f to AurisColors.Void.copy(alpha = 0.18f),
+                            0.50f to AurisColors.Void.copy(alpha = 0.68f),
+                            0.72f to AurisColors.Void.copy(alpha = 0.88f),
+                            1.00f to AurisColors.VoidBottom.copy(alpha = 0.96f),
+                        ),
+                    ),
+            )
+        }
+
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Transparent)
+                .testTag("home_listen_list"),
+            verticalArrangement = Arrangement.spacedBy(28.dp),
+        ) {
+            // Editorial Masthead framed cleanly over the Listen wallpaper
+            item(key = "masthead") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(if (AurisColors.hasCustomWallpaper) 260.dp else 400.dp),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(horizontal = 20.dp, vertical = 14.dp),
+                    ) {
+                        Text(
+                            text = "AKARI · ROOM I",
+                            style = AurisType.MicroCaps,
+                        )
+                        Text(
+                            text = "Listen",
+                            style = AurisType.RoomScript.copy(fontSize = 60.sp, lineHeight = 64.sp),
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "Curated editions, local folders & smart discovery.",
+                            style = AurisType.EditorialSub,
                         )
                     }
-
-                    // Bottom and top editorial fade into active theme canvas
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        AurisColors.Void.copy(alpha = 0.60f),
-                                        Color.Transparent,
-                                        AurisColors.Void.copy(alpha = 0.72f),
-                                        AurisColors.Void,
-                                    ),
-                                ),
-                            ),
-                    )
-                }
-
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(horizontal = 20.dp, vertical = 14.dp),
-                ) {
-                    Text(
-                        text = "AKARI · ROOM I",
-                        style = AurisType.MicroCaps,
-                    )
-                    Text(
-                        text = "Listen",
-                        style = AurisType.RoomScript.copy(fontSize = 62.sp, lineHeight = 66.sp),
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = "Curated editions, local lossless & quiet discovery.",
-                        style = AurisType.EditorialSub,
-                    )
                 }
             }
-        }
 
         // Mood / Quick Filter Ribbon
         item(key = "mood_ribbon") {
@@ -404,6 +382,7 @@ fun HomeScreen(
 
         item(key = "colophon") {
             AurisColophon()
+        }
         }
     }
 }

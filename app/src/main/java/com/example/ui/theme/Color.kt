@@ -20,6 +20,7 @@ data class AurisPalette(
     val glassTint: Color,
     val accent: Color,
     val glowSecondary: Color = accent,
+    val canvasBottom: Color = canvas,
 )
 
 enum class AurisPaletteTheme(
@@ -29,12 +30,35 @@ enum class AurisPaletteTheme(
     val isGlowy: Boolean = false,
     val palette: AurisPalette,
 ) {
+    // v2.7.0 Default Signature Theme: Neon Midnight (deep midnight navy + electric cyan & hot pink glassmorphism)
+    NEON_MIDNIGHT(
+        id = "neon_midnight",
+        label = "Neon Midnight",
+        tagline = "Midnight navy, electric cyan & hot pink glass",
+        isGlowy = true,
+        palette = AurisPalette(
+            canvas = Color(0xFF090D24),
+            canvasBottom = Color(0xFF11163A),
+            primary = Color(0xFFF6FAFF),
+            secondary = Color(0xFFA8B9E0),
+            tertiary = Color(0xFF6B7EB0),
+            faint = Color(0xFF283566),
+            surface = Color(0xFF0F1638),
+            surfaceRaised = Color(0xFF17204D),
+            hairline = Color(0x382EE6D6),
+            edge = Color(0x882EE6D6),
+            glassTint = Color(0x8810183D),
+            accent = Color(0xFF2EE6D6),
+            glowSecondary = Color(0xFFFF4FD8),
+        ),
+    ),
     AURORA(
         id = "aurora",
         label = "Aurora",
         tagline = "Iridescent teal & mint glow",
         palette = AurisPalette(
             canvas = Color(0xFF0B1F2E),
+            canvasBottom = Color(0xFF0E2A3D),
             primary = Color(0xFFF0FBFF),
             secondary = Color(0xFF9BCAD8),
             tertiary = Color(0xFF5D92A6),
@@ -54,6 +78,7 @@ enum class AurisPaletteTheme(
         tagline = "Plum twilight & rose pink",
         palette = AurisPalette(
             canvas = Color(0xFF24132B),
+            canvasBottom = Color(0xFF31193B),
             primary = Color(0xFFFFF2F8),
             secondary = Color(0xFFD8B0CC),
             tertiary = Color(0xFF9A6F90),
@@ -73,6 +98,7 @@ enum class AurisPaletteTheme(
         tagline = "Warm crimson & coral dusk",
         palette = AurisPalette(
             canvas = Color(0xFF2A1418),
+            canvasBottom = Color(0xFF3A1B21),
             primary = Color(0xFFFFF4EE),
             secondary = Color(0xFFE0B4A6),
             tertiary = Color(0xFFA67468),
@@ -92,6 +118,7 @@ enum class AurisPaletteTheme(
         tagline = "Synthwave indigo & orchid",
         palette = AurisPalette(
             canvas = Color(0xFF161238),
+            canvasBottom = Color(0xFF221B54),
             primary = Color(0xFFF5F3FF),
             secondary = Color(0xFFB7B2EA),
             tertiary = Color(0xFF7B74BA),
@@ -111,6 +138,7 @@ enum class AurisPaletteTheme(
         tagline = "Sapphire lagoon & sky aqua",
         palette = AurisPalette(
             canvas = Color(0xFF0D2149),
+            canvasBottom = Color(0xFF132E63),
             primary = Color(0xFFF0F8FF),
             secondary = Color(0xFF9EC3EB),
             tertiary = Color(0xFF628BC0),
@@ -132,6 +160,7 @@ enum class AurisPaletteTheme(
         isGlowy = true,
         palette = AurisPalette(
             canvas = Color(0xFF050B18),
+            canvasBottom = Color(0xFF0B152C),
             primary = Color(0xFFF2FDFF),
             secondary = Color(0xFF9CE8FF),
             tertiary = Color(0xFF53A8C8),
@@ -152,6 +181,7 @@ enum class AurisPaletteTheme(
         isGlowy = true,
         palette = AurisPalette(
             canvas = Color(0xFF12061A),
+            canvasBottom = Color(0xFF1E0B2B),
             primary = Color(0xFFFFF2FA),
             secondary = Color(0xFFFFAFDC),
             tertiary = Color(0xFFB5669A),
@@ -172,6 +202,7 @@ enum class AurisPaletteTheme(
         isGlowy = true,
         palette = AurisPalette(
             canvas = Color(0xFF041411),
+            canvasBottom = Color(0xFF07211C),
             primary = Color(0xFFF0FFF9),
             secondary = Color(0xFF9AF5D4),
             tertiary = Color(0xFF4CA88B),
@@ -192,6 +223,7 @@ enum class AurisPaletteTheme(
         isGlowy = true,
         palette = AurisPalette(
             canvas = Color(0xFF170D05),
+            canvasBottom = Color(0xFF241508),
             primary = Color(0xFFFFFAF0),
             secondary = Color(0xFFFFD494),
             tertiary = Color(0xFFB88446),
@@ -212,6 +244,7 @@ enum class AurisPaletteTheme(
         isGlowy = true,
         palette = AurisPalette(
             canvas = Color(0xFF0B071E),
+            canvasBottom = Color(0xFF150E36),
             primary = Color(0xFFF8F4FF),
             secondary = Color(0xFFDAB8FF),
             tertiary = Color(0xFF8C6BB8),
@@ -227,21 +260,23 @@ enum class AurisPaletteTheme(
     );
 
     companion object {
-        fun byId(id: String?): AurisPaletteTheme = entries.firstOrNull { it.id == id } ?: AURORA
+        fun byId(id: String?): AurisPaletteTheme = entries.firstOrNull { it.id == id } ?: NEON_MIDNIGHT
     }
 }
 
 /**
- * Reactive palette tokens for Auris. Reading any property inside a Composable
+ * Reactive palette tokens for AKARI. Reading any property inside a Composable
  * subscribes to [theme], so switching themes updates the entire app immediately.
  */
 object AurisColors {
-    var theme by mutableStateOf(AurisPaletteTheme.AURORA)
+    var theme by mutableStateOf(AurisPaletteTheme.NEON_MIDNIGHT)
     var remoteAccentOverride by mutableStateOf<Color?>(null)
     var hasCustomWallpaper by mutableStateOf(false)
 
     val IsGlowy: Boolean get() = theme.isGlowy
+    val IsNeonMidnight: Boolean get() = theme == AurisPaletteTheme.NEON_MIDNIGHT
     val Void: Color get() = theme.palette.canvas
+    val VoidBottom: Color get() = theme.palette.canvasBottom
     val ScreenCanvas: Color get() = if (hasCustomWallpaper || IsGlowy) Color.Transparent else theme.palette.canvas
     val Surface: Color get() = theme.palette.surface
     val SurfaceElevated: Color get() = theme.palette.surfaceRaised
@@ -260,7 +295,7 @@ object AurisColors {
     val GlassFillDark: Color get() = theme.palette.surface.copy(alpha = 0.88f)
     val GlassRim: Color get() = theme.palette.edge
 
-    // Theme-matched vibrant signal accent (optionally live-updated via auris-remote.json)
+    // Theme-matched vibrant signal accent (optionally live-updated via akari-remote.json)
     val Accent: Color get() = remoteAccentOverride ?: theme.palette.accent
     val GlowSecondary: Color get() = theme.palette.glowSecondary
     val NeedleRed: Color get() = remoteAccentOverride ?: theme.palette.accent

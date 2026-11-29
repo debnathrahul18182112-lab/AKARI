@@ -125,8 +125,10 @@ fun LibraryScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             GlassPillButton(
-                                text = "New Folio",
+                                text = "New Playlist",
                                 leadingIcon = Icons.Rounded.Add,
+                                neonGradient = AurisColors.IsGlowy,
+                                pinkLead = true,
                                 onClick = { showCreateDialog = true },
                                 testTag = "library_create_playlist_button",
                                 modifier = Modifier.weight(1f),
@@ -134,6 +136,8 @@ fun LibraryScreen(
                             GlassPillButton(
                                 text = "Folders",
                                 leadingIcon = Icons.Rounded.FolderOpen,
+                                neonGradient = AurisColors.IsGlowy,
+                                pinkLead = true,
                                 onClick = onOpenMusicFolders,
                                 testTag = "library_folders_button",
                                 modifier = Modifier.weight(1f),
@@ -377,12 +381,29 @@ private fun EmptyLibraryCard(title: String, body: String) {
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp)
-            .aurisGlass(RoundedCornerShape(20.dp))
+            .aurisGlass(
+                shape = RoundedCornerShape(22.dp),
+                frosted = true,
+                neonBorder = AurisColors.IsGlowy,
+                pinkLead = true,
+            )
+            .then(
+                if (AurisColors.IsGlowy) {
+                    Modifier.background(
+                        androidx.compose.ui.graphics.Brush.horizontalGradient(
+                            listOf(
+                                AurisColors.GlowSecondary.copy(alpha = 0.28f),
+                                AurisColors.Accent.copy(alpha = 0.26f),
+                            ),
+                        ),
+                    )
+                } else Modifier,
+            )
             .padding(22.dp),
     ) {
         Text(text = title, style = AurisType.SectionEditorial)
         Spacer(Modifier.height(6.dp))
-        Text(text = body, style = AurisType.EditorialBody)
+        Text(text = body, style = AurisType.EditorialBody.copy(color = AurisColors.Ink.copy(alpha = 0.88f)))
     }
 }
 

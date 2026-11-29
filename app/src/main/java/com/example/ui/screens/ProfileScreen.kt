@@ -155,9 +155,11 @@ fun ProfileScreen(
                 }
                 Spacer(Modifier.height(16.dp))
                 GlassPillButton(
-                    text = "AKARI Metallic Card",
+                    text = "Metal Member Card",
                     leadingIcon = Icons.Rounded.CreditCard,
-                    filled = true,
+                    filled = !AurisColors.IsGlowy,
+                    neonBorder = AurisColors.IsGlowy,
+                    pinkLead = true,
                     onClick = onOpenMemberCard,
                     testTag = "profile_member_card_button",
                     modifier = Modifier.fillMaxWidth(),
@@ -167,7 +169,7 @@ fun ProfileScreen(
                     text = when {
                         ytSyncing -> "Syncing YouTube Music…"
                         ytSignedIn -> "Sync YouTube Music Taste"
-                        else -> "Connect YouTube Music History"
+                        else -> "Connect YouTube"
                     },
                     leadingIcon = if (ytSignedIn) Icons.Rounded.Sync else Icons.AutoMirrored.Rounded.Login,
                     filled = false,
@@ -191,7 +193,7 @@ fun ProfileScreen(
             }
         }
 
-        // Stats Band Hairline Grid
+        // Stats Band Hairline Grid with Neon Midnight magenta-cyan border glow
         item(key = "stats_band") {
             val hours = stats.totalMs / 3_600_000.0
             val hourText = if (hours >= 10) "%.0f".format(hours) else "%.1f".format(hours)
@@ -201,7 +203,11 @@ fun ProfileScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
-                    .aurisGlass(RoundedCornerShape(20.dp)),
+                    .aurisGlass(
+                        shape = RoundedCornerShape(22.dp),
+                        neonBorder = AurisColors.IsGlowy,
+                        pinkLead = true,
+                    ),
             ) {
                 Row(modifier = Modifier.fillMaxWidth()) {
                     StatCell("PLAYS", "${stats.totalPlays}", Modifier.weight(1f))

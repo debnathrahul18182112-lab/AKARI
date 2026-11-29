@@ -1,6 +1,7 @@
 package com.example.sources
 
 import android.util.Base64
+import android.util.LruCache
 import com.example.model.ArtistRef
 import com.example.model.PlayableStream
 import com.example.model.Shelf
@@ -24,18 +25,46 @@ import javax.crypto.spec.SecretKeySpec
  *
  * Supplies massive Hindi, Bengali, Punjabi, Tamil, Telugu, Indie & Global catalogues
  * with direct 320 kbps / 160 kbps AAC streams (`aac.saavncdn.com`) decrypted from
- * `encrypted_media_url`.
+ * `encrypted_media_url`. Includes a 160-track in-memory LRU cache for instant playback.
  */
 class SaavnClient(private val http: OkHttpClient) {
 
     private val encryptedUrlCache = ConcurrentHashMap<String, String>()
     private val has320Cache = ConcurrentHashMap<String, Boolean>()
+    private val streamLruCache = object : LruCache<String, PlayableStream>(STREAM_CACHE_SIZE) {}
+    private val queryStreamLruCache = object : LruCache<String, PlayableStream>(STREAM_CACHE_SIZE) {}
+
     private val probeClient: OkHttpClient = http.newBuilder()
-        .connectTimeout(2500, java.util.concurrent.TimeUnit.MILLISECONDS)
-        .readTimeout(2500, java.util.concurrent.TimeUnit.MILLISECONDS)
-        .callTimeout(3500, java.util.concurrent.TimeUnit.MILLISECONDS)
+        .connectTimeout(1800, java.util.concurrent.TimeUnit.MILLISECONDS)
+        .readTimeout(1800, java.util.concurrent.TimeUnit.MILLISECONDS)
+        .callTimeout(2600, java.util.concurrent.TimeUnit.MILLISECONDS)
         .followRedirects(true)
         .build()
+
+    fun invalidateCachedStream(trackId: String, title: String? = null, artist: String? = null) {
+        val rawId = trackId.removePrefix(ID_PREFIX)
+        synchronized(streamLruCache) {
+            streamLruCache.remove("id:$rawId:false")
+            streamLruCache.remove("id:$rawId:true")
+        }
+        if (!title.isNullOrBlank()) {
+            val qFalse = queryCacheKey(title, artist.orEmpty(), dataSaver = false)
+            val qTrue = queryCacheKey(title, artist.orEmpty(), dataSaver = true)
+            synchronized(queryStreamLruCache) {
+                queryStreamLruCache.remove(qFalse)
+                queryStreamLruCache.remove(qTrue)
+            }
+        }
+    }
+
+    private fun queryCacheKey(title: String, artist: String, dataSaver: Boolean): String {
+        val cleanTitle = OriginalTrackMatcher.normalizeTitle(title).ifBlank { title.trim().lowercase() }
+        val primaryArtist = artist.substringBefore(",").trim().lowercase()
+        return "q:$cleanTitle|$primaryArtist|$dataSaver"
+    }
+
+    private fun isFresh(stream: PlayableStream): Boolean =
+        System.currentTimeMillis() < stream.expiresAtMs - 120_000L
 
     suspend fun searchSongs(query: String, limit: Int = 20): List<Track> = withContext(Dispatchers.IO) {
         val trimmed = query.trim()
@@ -125,6 +154,11 @@ class SaavnClient(private val http: OkHttpClient) {
     suspend fun resolveStream(trackId: String, dataSaver: Boolean = false): PlayableStream? =
         withContext(Dispatchers.IO) {
             val rawId = trackId.removePrefix(ID_PREFIX)
+            val cacheKey = "id:$rawId:$dataSaver"
+            synchronized(streamLruCache) { streamLruCache.get(cacheKey) }
+                ?.takeIf(::isFresh)
+                ?.let { return@withContext it }
+
             val encrypted = encryptedUrlCache[rawId] ?: fetchEncryptedMediaUrl(rawId) ?: return@withContext null
             val has320 = has320Cache[rawId] ?: true
             val resolved = decryptAndVerifyMediaUrl(encrypted, dataSaver, has320) ?: return@withContext null
@@ -139,12 +173,15 @@ class SaavnClient(private val http: OkHttpClient) {
                 expiresAtMs = System.currentTimeMillis() + 3_600_000L,
                 isLocal = false,
                 cacheKey = "saavn:$rawId:$kbps",
-            )
+            ).also { stream ->
+                synchronized(streamLruCache) { streamLruCache.put(cacheKey, stream) }
+            }
         }
 
     /**
      * Strict cross-platform lookup: ONLY resolves from JioSaavn when the candidate matches
      * the exact original artist and title (never substitutes a cover or wrong singer).
+     * Results are stored in a 160-track LRU cache for instant replays and queue pre-resolution.
      */
     suspend fun resolveByQuery(
         title: String,
@@ -152,10 +189,15 @@ class SaavnClient(private val http: OkHttpClient) {
         durationMs: Long = 0L,
         dataSaver: Boolean = false,
     ): PlayableStream? = withContext(Dispatchers.IO) {
+        val qKey = queryCacheKey(title, artist, dataSaver)
+        synchronized(queryStreamLruCache) { queryStreamLruCache.get(qKey) }
+            ?.takeIf(::isFresh)
+            ?.let { return@withContext it }
+
         val cleanTitle = OriginalTrackMatcher.normalizeTitle(title).ifBlank { title.trim() }
         val primaryArtist = artist.substringBefore(",").trim()
         val queryWithArtist = listOf(cleanTitle, primaryArtist)
-            .filter { it.isNotBlank() }
+            .filter { it.isNotBlank() && !it.equals("Unknown Artist", ignoreCase = true) && !it.equals("YouTube", ignoreCase = true) }
             .joinToString(" ")
             .trim()
         if (queryWithArtist.isBlank()) return@withContext null
@@ -170,7 +212,10 @@ class SaavnClient(private val http: OkHttpClient) {
             targetDurationMs = durationMs,
         )
         for (candidate in ranked.take(3)) {
-            resolveStream(candidate.id, dataSaver)?.let { return@withContext it }
+            resolveStream(candidate.id, dataSaver)?.let { stream ->
+                synchronized(queryStreamLruCache) { queryStreamLruCache.put(qKey, stream) }
+                return@withContext stream
+            }
         }
         null
     }
@@ -354,6 +399,7 @@ class SaavnClient(private val http: OkHttpClient) {
 
     companion object {
         const val ID_PREFIX = "saavn_"
+        private const val STREAM_CACHE_SIZE = 160
         private const val BASE = "https://www.jiosaavn.com/api.php"
         private const val DES_KEY = "38346591"
         private const val UA =

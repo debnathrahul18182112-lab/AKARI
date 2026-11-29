@@ -1,8 +1,14 @@
 package com.example.ui.design
 
 import android.view.HapticFeedbackConstants
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -18,7 +24,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,7 +39,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -42,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -115,27 +120,40 @@ fun LightCross(
 }
 
 /**
- * Crossed Keys architectural emblem for the Library room.
+ * Crossed Keys architectural emblem for the Library room (luminous cyan-tinted in Glowy themes).
  */
 @Composable
 fun CrossedKeysEmblem(modifier: Modifier = Modifier, size: Dp = 52.dp) {
+    val glowy = AurisColors.IsGlowy
+    val tint = if (glowy) AurisColors.Accent.copy(alpha = 0.92f) else AurisColors.Ink.copy(alpha = 0.86f)
     Canvas(modifier = modifier.size(size)) {
         val w = this.size.width
         val h = this.size.height
-        val stroke = Stroke(width = 2.2f, cap = StrokeCap.Round)
-        val tint = AurisColors.Ink.copy(alpha = 0.86f)
+        val stroke = Stroke(width = 2.4f, cap = StrokeCap.Round)
+
+        if (glowy) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(AurisColors.Accent.copy(alpha = 0.22f), Color.Transparent),
+                    center = Offset(w / 2f, h / 2f),
+                    radius = w * 0.56f,
+                ),
+                radius = w * 0.56f,
+                center = Offset(w / 2f, h / 2f),
+            )
+        }
 
         // Left-to-right key shaft
-        drawLine(tint, Offset(w * 0.24f, h * 0.24f), Offset(w * 0.78f, h * 0.78f), strokeWidth = 2.2f, cap = StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.24f, h * 0.24f), Offset(w * 0.78f, h * 0.78f), strokeWidth = 2.4f, cap = StrokeCap.Round)
         drawCircle(tint, radius = w * 0.12f, center = Offset(w * 0.20f, h * 0.20f), style = stroke)
-        drawLine(tint, Offset(w * 0.70f, h * 0.70f), Offset(w * 0.62f, h * 0.78f), strokeWidth = 2.2f, cap = StrokeCap.Round)
-        drawLine(tint, Offset(w * 0.76f, h * 0.76f), Offset(w * 0.68f, h * 0.84f), strokeWidth = 2.2f, cap = StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.70f, h * 0.70f), Offset(w * 0.62f, h * 0.78f), strokeWidth = 2.4f, cap = StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.76f, h * 0.76f), Offset(w * 0.68f, h * 0.84f), strokeWidth = 2.4f, cap = StrokeCap.Round)
 
         // Right-to-left key shaft
-        drawLine(tint, Offset(w * 0.76f, h * 0.24f), Offset(w * 0.22f, h * 0.78f), strokeWidth = 2.2f, cap = StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.76f, h * 0.24f), Offset(w * 0.22f, h * 0.78f), strokeWidth = 2.4f, cap = StrokeCap.Round)
         drawCircle(tint, radius = w * 0.12f, center = Offset(w * 0.80f, h * 0.20f), style = stroke)
-        drawLine(tint, Offset(w * 0.30f, h * 0.70f), Offset(w * 0.38f, h * 0.78f), strokeWidth = 2.2f, cap = StrokeCap.Round)
-        drawLine(tint, Offset(w * 0.24f, h * 0.76f), Offset(w * 0.32f, h * 0.84f), strokeWidth = 2.2f, cap = StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.30f, h * 0.70f), Offset(w * 0.38f, h * 0.78f), strokeWidth = 2.4f, cap = StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.24f, h * 0.76f), Offset(w * 0.32f, h * 0.84f), strokeWidth = 2.4f, cap = StrokeCap.Round)
     }
 }
 
@@ -184,6 +202,9 @@ fun GlassPillButton(
     modifier: Modifier = Modifier,
     leadingIcon: ImageVector? = null,
     filled: Boolean = false,
+    neonGradient: Boolean = false,
+    neonBorder: Boolean = false,
+    pinkLead: Boolean = false,
     testTag: String? = null,
 ) {
     val view = LocalView.current
@@ -191,6 +212,11 @@ fun GlassPillButton(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.96f else 1f, AurisMotion.snappy(), label = "pill_scale")
+    val accent = AurisColors.Accent
+    val secondary = AurisColors.GlowSecondary
+    val useGradientFill = neonGradient || (filled && AurisColors.IsGlowy)
+    val startColor = if (pinkLead) secondary else accent
+    val endColor = if (pinkLead) accent else secondary
 
     Row(
         modifier = modifier
@@ -198,37 +224,51 @@ fun GlassPillButton(
             .defaultMinSize(minHeight = 48.dp)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .then(
-                if (filled) {
-                    Modifier
+                when {
+                    useGradientFill -> Modifier
+                        .drawBehind {
+                            val spread = 8.dp.toPx()
+                            drawRoundRect(
+                                brush = Brush.horizontalGradient(
+                                    listOf(startColor.copy(alpha = 0.28f), endColor.copy(alpha = 0.28f)),
+                                ),
+                                topLeft = Offset(-spread / 2f, -spread / 2f),
+                                size = Size(size.width + spread, size.height + spread),
+                                cornerRadius = CornerRadius(size.height, size.height),
+                            )
+                        }
+                        .clip(CircleShape)
+                        .background(Brush.horizontalGradient(listOf(startColor, endColor)), CircleShape)
+                        .border(1.dp, Color(0x66FFFFFF), CircleShape)
+                    filled -> Modifier
                         .clip(CircleShape)
                         .background(AurisColors.Accent, CircleShape)
-                } else {
-                    Modifier.aurisGlass(CircleShape)
+                    else -> Modifier.aurisGlass(CircleShape, neonBorder = neonBorder, pinkLead = pinkLead)
                 },
             )
             .clickable(interactionSource = interaction, indication = null) {
                 if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 onClick()
             }
-            .padding(horizontal = 22.dp, vertical = 12.dp),
+            .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
+        val contentColor = if (filled || useGradientFill) Color(0xFF070B1E) else AurisColors.Ink
         if (leadingIcon != null) {
             Icon(
                 imageVector = leadingIcon,
                 contentDescription = null,
-                tint = if (filled) AurisColors.Void else AurisColors.Ink,
+                tint = contentColor,
                 modifier = Modifier.size(16.dp),
             )
             Spacer(Modifier.width(8.dp))
         }
         Text(
             text = text.uppercase(),
-            style = AurisType.CapsuleCaps.copy(
-                color = if (filled) AurisColors.Void else AurisColors.Ink,
-            ),
+            style = AurisType.CapsuleCaps.copy(color = contentColor),
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -238,11 +278,15 @@ fun PillToggle(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    useSecondaryAccent: Boolean = false,
     testTag: String? = null,
 ) {
     val view = LocalView.current
     val haptics = LocalHapticsEnabled.current
     val thumbOffset by animateDpAsState(if (checked) 22.dp else 2.dp, AurisMotion.snappy(), label = "toggle")
+    val activeColor = if (useSecondaryAccent && AurisColors.IsGlowy) AurisColors.GlowSecondary else AurisColors.Accent
+    val glowColor = if (useSecondaryAccent && AurisColors.IsGlowy) AurisColors.Accent else AurisColors.GlowSecondary
+
     Box(
         modifier = modifier
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
@@ -260,9 +304,35 @@ fun PillToggle(
             modifier = Modifier
                 .width(50.dp)
                 .height(28.dp)
+                .then(
+                    if (checked && AurisColors.IsGlowy) {
+                        Modifier.drawBehind {
+                            drawRoundRect(
+                                color = activeColor.copy(alpha = 0.28f),
+                                topLeft = Offset(-3.dp.toPx(), -3.dp.toPx()),
+                                size = Size(size.width + 6.dp.toPx(), size.height + 6.dp.toPx()),
+                                cornerRadius = CornerRadius(size.height, size.height),
+                            )
+                        }
+                    } else Modifier,
+                )
                 .clip(CircleShape)
-                .background(if (checked) AurisColors.Accent else AurisColors.SurfaceElevated)
-                .border(0.75.dp, if (checked) AurisColors.Accent else AurisColors.HairlineStrong, CircleShape),
+                .then(
+                    if (checked) {
+                        Modifier.background(
+                            Brush.horizontalGradient(
+                                listOf(activeColor, if (AurisColors.IsGlowy) glowColor.copy(alpha = 0.85f) else activeColor),
+                            ),
+                        )
+                    } else {
+                        Modifier.background(AurisColors.SurfaceElevated)
+                    },
+                )
+                .border(
+                    width = if (checked) 1.dp else 0.75.dp,
+                    color = if (checked) activeColor.copy(alpha = 0.90f) else AurisColors.HairlineStrong,
+                    shape = CircleShape,
+                ),
             contentAlignment = Alignment.CenterStart,
         ) {
             Box(
@@ -270,7 +340,230 @@ fun PillToggle(
                     .offset(x = thumbOffset)
                     .size(24.dp)
                     .clip(CircleShape)
-                    .background(if (checked) AurisColors.Void else AurisColors.Ink),
+                    .background(if (checked) Color.White else AurisColors.Ink),
+            )
+        }
+    }
+}
+
+/**
+ * Custom Neon Midnight glowing gradient slider with optional tick marks (Settings DSP & Crossfade).
+ */
+@Composable
+fun NeonSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    valueRange: ClosedFloatingPointRange<Float>,
+    modifier: Modifier = Modifier,
+    useSecondaryAccent: Boolean = false,
+    tickCount: Int = 0,
+) {
+    val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.0001f)
+    val fraction = ((value - valueRange.start) / span).coerceIn(0f, 1f)
+    val primary = if (useSecondaryAccent && AurisColors.IsGlowy) AurisColors.GlowSecondary else AurisColors.Accent
+    val secondary = if (useSecondaryAccent && AurisColors.IsGlowy) AurisColors.Accent else AurisColors.GlowSecondary
+    val inactiveColor = AurisColors.InkDim.copy(alpha = 0.75f)
+
+    fun updateFromX(x: Float, width: Float) {
+        if (width <= 0f) return
+        val frac = (x / width).coerceIn(0f, 1f)
+        val raw = valueRange.start + frac * span
+        val snapped = if (tickCount > 0) {
+            val step = span / tickCount
+            valueRange.start + ((raw - valueRange.start) / step).roundToInt() * step
+        } else {
+            raw
+        }
+        onValueChange(snapped.coerceIn(valueRange.start, valueRange.endInclusive))
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(34.dp)
+            .pointerInput(valueRange, tickCount) {
+                detectTapGestures { offset -> updateFromX(offset.x, size.width.toFloat()) }
+            }
+            .pointerInput(valueRange, tickCount) {
+                detectHorizontalDragGestures { change, _ ->
+                    change.consume()
+                    updateFromX(change.position.x, size.width.toFloat())
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val pad = 10.dp.toPx()
+            val trackW = (size.width - pad * 2f).coerceAtLeast(1f)
+            val cy = size.height / 2f
+            val trackH = 6.dp.toPx()
+            val thumbX = pad + trackW * fraction
+
+            // Inactive track pill
+            drawRoundRect(
+                color = inactiveColor,
+                topLeft = Offset(pad, cy - trackH / 2f),
+                size = Size(trackW, trackH),
+                cornerRadius = CornerRadius(trackH / 2f, trackH / 2f),
+            )
+
+            // Optional graduated ticks along track
+            if (tickCount > 1) {
+                for (i in 0..tickCount) {
+                    val tx = pad + trackW * (i.toFloat() / tickCount)
+                    drawLine(
+                        color = if (tx <= thumbX) Color.White.copy(alpha = 0.55f) else AurisColors.InkTertiary.copy(alpha = 0.45f),
+                        start = Offset(tx, cy - 6.dp.toPx()),
+                        end = Offset(tx, cy + 6.dp.toPx()),
+                        strokeWidth = 1.4f,
+                        cap = StrokeCap.Round,
+                    )
+                }
+            }
+
+            // Active glowing gradient fill
+            val activeW = (thumbX - pad).coerceAtLeast(0f)
+            if (activeW > 1f) {
+                if (AurisColors.IsGlowy) {
+                    drawRoundRect(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(primary.copy(alpha = 0.32f), secondary.copy(alpha = 0.26f)),
+                            startX = pad,
+                            endX = thumbX,
+                        ),
+                        topLeft = Offset(pad, cy - trackH),
+                        size = Size(activeW, trackH * 2f),
+                        cornerRadius = CornerRadius(trackH, trackH),
+                    )
+                }
+                drawRoundRect(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(primary, if (AurisColors.IsGlowy) secondary.copy(alpha = 0.90f) else primary),
+                        startX = pad,
+                        endX = pad + trackW,
+                    ),
+                    topLeft = Offset(pad, cy - trackH / 2f),
+                    size = Size(activeW, trackH),
+                    cornerRadius = CornerRadius(trackH / 2f, trackH / 2f),
+                )
+            }
+
+            // Glowing neon thumb
+            drawCircle(
+                color = primary.copy(alpha = 0.34f),
+                radius = 12.dp.toPx(),
+                center = Offset(thumbX, cy),
+            )
+            drawCircle(
+                color = Color.White,
+                radius = 8.dp.toPx(),
+                center = Offset(thumbX, cy),
+            )
+            drawCircle(
+                color = primary,
+                radius = 4.dp.toPx(),
+                center = Offset(thumbX, cy),
+            )
+        }
+    }
+}
+
+/**
+ * Glowing cyan-to-magenta audio waveform line along the bottom edge of the floating MiniPlayerBar.
+ */
+@Composable
+fun NeonWaveformProgress(
+    progress: Float,
+    isPlaying: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val transition = rememberInfiniteTransition(label = "mini_waveform")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1600, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "wave_phase",
+    )
+    val accent = AurisColors.Accent
+    val secondary = AurisColors.GlowSecondary
+    val hairline = AurisColors.Hairline
+
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(14.dp),
+    ) {
+        val w = size.width
+        val h = size.height
+        val midY = h * 0.54f
+        val splitX = (w * progress.coerceIn(0f, 1f)).coerceIn(w * 0.06f, w)
+        val samples = 64
+
+        val activePath = Path()
+        val inactivePath = Path()
+        val activeStarted = booleanArrayOf(false)
+        val inactiveStarted = booleanArrayOf(false)
+
+        for (i in 0..samples) {
+            val f = i.toFloat() / samples
+            val x = f * w
+            val centerDist = 1f - kotlin.math.abs(f - (progress.coerceIn(0.15f, 0.85f))) * 1.4f
+            val env = centerDist.coerceIn(0.18f, 1f)
+            val liveAmp = if (isPlaying) 1f else 0.38f
+            val wave = (
+                sin(f * 38f + phase) * 0.55f +
+                    sin(f * 72f - phase * 1.4f) * 0.30f +
+                    sin(f * 18f + phase * 0.6f) * 0.15f
+                ) * (h * 0.36f) * env * liveAmp
+            val y = midY + wave
+
+            if (x <= splitX) {
+                if (!activeStarted[0]) {
+                    activePath.moveTo(x, y)
+                    activeStarted[0] = true
+                } else {
+                    activePath.lineTo(x, y)
+                }
+            } else {
+                if (!inactiveStarted[0]) {
+                    inactivePath.moveTo(splitX, midY)
+                    inactiveStarted[0] = true
+                }
+                inactivePath.lineTo(x, midY + wave * 0.32f)
+            }
+        }
+
+        // Subtle baseline
+        drawLine(
+            color = hairline.copy(alpha = 0.45f),
+            start = Offset(0f, midY),
+            end = Offset(w, midY),
+            strokeWidth = 1f,
+        )
+
+        if (inactiveStarted[0]) {
+            drawPath(
+                path = inactivePath,
+                color = secondary.copy(alpha = 0.32f),
+                style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round),
+            )
+        }
+
+        if (activeStarted[0]) {
+            val glowBrush = Brush.horizontalGradient(listOf(accent.copy(alpha = 0.32f), secondary.copy(alpha = 0.32f)))
+            val strokeBrush = Brush.horizontalGradient(listOf(accent, secondary))
+            drawPath(
+                path = activePath,
+                brush = glowBrush,
+                style = Stroke(width = 5.dp.toPx(), cap = StrokeCap.Round),
+            )
+            drawPath(
+                path = activePath,
+                brush = strokeBrush,
+                style = Stroke(width = 1.9.dp.toPx(), cap = StrokeCap.Round),
             )
         }
     }
@@ -304,8 +597,15 @@ fun GlassSegments(
                 .width(segWidth)
                 .fillMaxHeight()
                 .clip(CircleShape)
-                .background(AurisColors.Accent.copy(alpha = 0.24f))
-                .border(0.75.dp, AurisColors.Accent.copy(alpha = 0.55f), CircleShape),
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            AurisColors.Accent.copy(alpha = 0.34f),
+                            AurisColors.Accent.copy(alpha = 0.18f),
+                        ),
+                    ),
+                )
+                .border(1.dp, AurisColors.Accent.copy(alpha = 0.78f), CircleShape),
         )
         Row(modifier = Modifier.fillMaxSize()) {
             options.forEachIndexed { idx, label ->
@@ -339,7 +639,7 @@ fun GlassSegments(
 
 /**
  * Signature Auris Frosted Glass Folder Card:
- * Grey translucent frosted glass sleeve with full-colour album covers peeking out the top.
+ * Translucent frosted glass sleeve with full-colour album covers peeking out the top.
  */
 @Composable
 fun FolderCard(
@@ -407,7 +707,7 @@ fun FolderCard(
                 )
             }
 
-            // Frosted grey glass front pocket
+            // Frosted glass front pocket
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -443,7 +743,7 @@ fun FolderCard(
 }
 
 /**
- * Signature Semicircular Watch-Dial Seekbar with the single #FF3B30 red hand.
+ * Signature Semicircular Watch-Dial Seekbar with theme-accented hand.
  */
 @Composable
 fun ClockDial(
@@ -533,7 +833,7 @@ fun ClockDial(
                     )
                 }
 
-                // The single red accent in the entire app: the watch needle
+                // Accent watch needle
                 val handAngle = PI + animatedProgress * PI
                 val handCos = cos(handAngle).toFloat()
                 val handSin = sin(handAngle).toFloat()
@@ -613,7 +913,7 @@ fun AurisColophon(modifier: Modifier = Modifier) {
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            listOf(AurisColors.Void, Color.Transparent, AurisColors.Void),
+                            listOf(AurisColors.Void, Color.Transparent, AurisColors.VoidBottom),
                         ),
                     ),
             )

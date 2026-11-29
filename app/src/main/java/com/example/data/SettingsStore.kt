@@ -35,7 +35,7 @@ data class AurisSettings(
     val addonBaseUrl: String = "",
     val cardMetallicSilver: Boolean = false,
     val spotifyLinks: List<SpotifyLinkedEntry> = emptyList(),
-    val themeId: String = "aurora",
+    val themeId: String = "neon_midnight",
     val fontStyleId: String = "modern",
     // Custom Wallpaper
     val wallpaperPath: String = "",
@@ -94,7 +94,7 @@ class SettingsStore(context: Context) {
         addonBaseUrl = prefs.getString("addon_url", "") ?: "",
         cardMetallicSilver = prefs.getBoolean("card_silver", false),
         spotifyLinks = decodeSpotifyLinks(prefs.getStringSet("spotify_links", emptySet()).orEmpty()),
-        themeId = prefs.getString("theme_id", "aurora") ?: "aurora",
+        themeId = prefs.getString("theme_id", "neon_midnight") ?: "neon_midnight",
         fontStyleId = prefs.getString("font_style_id", "modern") ?: "modern",
         wallpaperPath = prefs.getString("wallpaper_path", "") ?: "",
         wallpaperDim = prefs.getFloat("wallpaper_dim", 0.58f).coerceIn(0.20f, 0.88f),

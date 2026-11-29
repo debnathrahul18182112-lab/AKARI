@@ -12,7 +12,7 @@ val LocalHapticsEnabled = staticCompositionLocalOf { true }
 
 @Composable
 fun AurisTheme(
-    themeId: String = "aurora",
+    themeId: String = "neon_midnight",
     fontStyleId: String = "modern",
     liquidGlass: Boolean = true,
     reduceMotion: Boolean = false,

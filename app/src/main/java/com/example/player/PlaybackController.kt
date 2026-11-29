@@ -148,16 +148,18 @@ class PlaybackController(
                     interruptedByNetwork = true
                     networkResumePositionMs = resumeMs
                     Log.w(TAG, "Playback error (${error.errorCodeName}) for ${track.id}; retrying #${attempts + 1}", error)
+                    // Evict stale cached URLs so fallback switches sources cleanly
+                    saavnClient.invalidateCachedStream(track.id, track.title, track.artistText)
                     if (track.source == SourceOrigin.YTMUSIC) {
                         ytStreamResolver.forget(track.id)
                     }
                     scope.launch {
                         // Progressive backoff absorbs 5G/4G tower handoffs smoothly
                         val backoffMs = when (attempts) {
-                            0 -> 450L
-                            1 -> 1200L
-                            2 -> 2500L
-                            else -> 4000L
+                            0 -> 350L
+                            1 -> 1000L
+                            2 -> 2200L
+                            else -> 3800L
                         }
                         delay(backoffMs)
                         if (_state.value.currentTrack?.id == track.id) {
@@ -165,7 +167,8 @@ class PlaybackController(
                                 autoPlay = resumePlay,
                                 startPositionMs = resumeMs,
                                 isRecovery = true,
-                                preferAlternateSource = attempts % 2 == 1,
+                                // On first retry after a JioSaavn playback failure, switch straight to YouTube Music fallback
+                                preferAlternateSource = attempts % 2 == 0,
                             )
                         }
                     }
@@ -428,6 +431,7 @@ class PlaybackController(
         val updated = st.queue.toMutableList().apply { add(insertAt, track) }
         _state.update { it.copy(queue = updated) }
         persistQueue(updated, st.currentIndex)
+        prefetchUpcomingTracks(force = true)
     }
 
     fun addToQueue(track: Track) {
@@ -439,6 +443,9 @@ class PlaybackController(
         val updated = st.queue + track
         _state.update { it.copy(queue = updated) }
         persistQueue(updated, st.currentIndex)
+        if (st.currentIndex == st.queue.lastIndex) {
+            prefetchUpcomingTracks(force = true)
+        }
     }
 
     fun removeFromQueue(index: Int) {
@@ -716,94 +723,77 @@ class PlaybackController(
     }
 
     /**
-     * Ultra-fast parallel multi-source resolver:
-     * Races YouTube direct stream and verified studio JioSaavn 320/160 kbps concurrently,
-     * giving YouTube a crisp 1.4s preference window before accepting an already-ready JioSaavn
-     * original — slashing mobile 5G loading time dramatically.
+     * AKARI v2.7.0 JioSaavn-First Ultra-Fast Stream Resolver:
+     * 1. Always resolves audio playback streams from JioSaavn CDN FIRST (320/160 kbps)
+     *    using [SaavnClient] + [com.example.sources.OriginalTrackMatcher] and its 160-track
+     *    in-memory LRU cache so songs across Home, Discover, Library, Playlists, Radio,
+     *    and Spotify Bridge start in under 1 second.
+     * 2. Uses [YtStreamResolver] (YouTube Music) STRICTLY as a fallback ONLY when JioSaavn
+     *    returns no verified original match or fails during playback recovery.
      */
     private suspend fun resolveStreamWithCrossFallback(
         track: Track,
         dataSaver: Boolean,
         preferAlternateSource: Boolean,
     ): PlayableStream? = coroutineScope {
-        if (com.example.sources.MultiSourceClient.isExternalCatalogId(track.id)) {
-            val saavnDef = async(Dispatchers.IO) {
-                runCatching { saavnClient.resolveByQuery(track.title, track.artistText, track.durationMs, dataSaver) }.getOrNull()
+        val isExternal = com.example.sources.MultiSourceClient.isExternalCatalogId(track.id)
+
+        // Step 1: JioSaavn-First (unless explicitly recovering from a JioSaavn playback failure)
+        if (!preferAlternateSource) {
+            val saavnStream = withTimeoutOrNull(3_800L) {
+                runCatching {
+                    if (track.source == SourceOrigin.SAAVN) {
+                        saavnClient.resolveStream(track.id, dataSaver)
+                            ?: saavnClient.resolveByQuery(track.title, track.artistText, track.durationMs, dataSaver)
+                    } else {
+                        saavnClient.resolveByQuery(track.title, track.artistText, track.durationMs, dataSaver)
+                    }
+                }.getOrNull()
             }
-            val ytDef = async(Dispatchers.IO) {
-                runCatching { resolveViaYoutubeQuery(track.title, track.artistText, track.durationMs, dataSaver) }.getOrNull()
+            if (saavnStream != null) {
+                return@coroutineScope saavnStream
             }
-            val primary = if (preferAlternateSource) saavnDef else ytDef
-            val secondary = if (preferAlternateSource) ytDef else saavnDef
-            val firstFast = withTimeoutOrNull(1_600L) { primary.await() }
-            if (firstFast != null) {
-                secondary.cancel()
-                return@coroutineScope firstFast
-            }
-            if (secondary.isCompleted) {
-                secondary.await()?.let {
-                    primary.cancel()
-                    return@coroutineScope it
-                }
-            }
-            secondary.await()?.let {
-                primary.cancel()
-                return@coroutineScope it
-            }
-            return@coroutineScope primary.await()
         }
 
-        when (track.source) {
-            SourceOrigin.SAAVN -> {
-                if (!preferAlternateSource) {
-                    saavnClient.resolveStream(track.id, dataSaver)?.let { return@coroutineScope it }
-                }
-                resolveViaYoutubeQuery(track.title, track.artistText, track.durationMs, dataSaver)
-                    ?: saavnClient.resolveStream(track.id, dataSaver)
+        // Step 2: Strict YouTube Music Fallback (ONLY when JioSaavn has no verified original or failed)
+        if (track.source == SourceOrigin.YTMUSIC && !isExternal) {
+            val ytDirect = withTimeoutOrNull(4_500L) {
+                runCatching { ytStreamResolver.resolve(track.id, dataSaver) }.getOrNull()
             }
-            else -> {
-                val ytDirect = async(Dispatchers.IO) {
-                    if (!preferAlternateSource) {
-                        runCatching { ytStreamResolver.resolve(track.id, dataSaver) }.getOrNull()
-                    } else null
-                }
-                val saavnBackup = async(Dispatchers.IO) {
-                    runCatching { saavnClient.resolveByQuery(track.title, track.artistText, track.durationMs, dataSaver) }.getOrNull()
-                }
-
-                if (!preferAlternateSource) {
-                    val fastYt = withTimeoutOrNull(1_400L) { ytDirect.await() }
-                    if (fastYt != null) {
-                        saavnBackup.cancel()
-                        return@coroutineScope fastYt
-                    }
-                    // If verified JioSaavn studio original is already ready while YouTube is slow on mobile 5G, play NOW!
-                    if (saavnBackup.isCompleted) {
-                        saavnBackup.await()?.let {
-                            ytDirect.cancel()
-                            return@coroutineScope it
-                        }
-                    }
-                    // Short 1.8s window for YouTube before taking whichever returns next
-                    val ytSecond = withTimeoutOrNull(1_800L) { ytDirect.await() }
-                    if (ytSecond != null) {
-                        saavnBackup.cancel()
-                        return@coroutineScope ytSecond
-                    }
-                    saavnBackup.await()?.let {
-                        ytDirect.cancel()
-                        return@coroutineScope it
-                    }
-                    ytDirect.await()?.let { return@coroutineScope it }
-                } else {
-                    saavnBackup.await()?.let { return@coroutineScope it }
-                }
-
-                withTimeoutOrNull(4_000L) {
-                    resolveViaYoutubeQuery(track.title, track.artistText, track.durationMs, dataSaver, excludeId = track.id)
-                }
+            if (ytDirect != null) {
+                return@coroutineScope ytDirect
             }
         }
+
+        val ytByQuery = withTimeoutOrNull(4_500L) {
+            runCatching {
+                resolveViaYoutubeQuery(
+                    title = track.title,
+                    artist = track.artistText,
+                    durationMs = track.durationMs,
+                    dataSaver = dataSaver,
+                    excludeId = if (track.source == SourceOrigin.YTMUSIC && !isExternal) track.id else null,
+                )
+            }.getOrNull()
+        }
+        if (ytByQuery != null) {
+            return@coroutineScope ytByQuery
+        }
+
+        // Last-resort JioSaavn retry if preferAlternateSource skipped it and YouTube also failed
+        if (preferAlternateSource) {
+            return@coroutineScope withTimeoutOrNull(3_500L) {
+                runCatching {
+                    if (track.source == SourceOrigin.SAAVN) {
+                        saavnClient.resolveStream(track.id, dataSaver)
+                    } else {
+                        saavnClient.resolveByQuery(track.title, track.artistText, track.durationMs, dataSaver)
+                    }
+                }.getOrNull()
+            }
+        }
+
+        null
     }
 
     private suspend fun resolveViaYoutubeQuery(

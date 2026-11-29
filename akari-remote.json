@@ -1,9 +1,9 @@
 {
   "githubOwner": "debnathrahul18182112-lab",
-  "latestVersion": "2.6.0",
-  "latestVersionCode": 2600000,
-  "releaseNotes": "AKARI v2.6.0: Ultra-fast playback engine with IPv4-first Jio 5G+ DNS, startup pre-warm, 128 MB local audio cache, 3-minute lookahead buffer & automatic network-reconnect resume; serial-wise curated Hindi & YT Music Radio Up Next on search taps; persistent Xiaomi HyperOS Hyper Island live capsule with album art in background.",
-  "downloadUrl": "https://github.com/debnathrahul18182112-lab/AKARI/releases/latest/download/AKARI-v2.6.0.apk",
+  "latestVersion": "2.7.0",
+  "latestVersionCode": 2700000,
+  "releaseNotes": "AKARI v2.7.0: JioSaavn-first instant audio resolution with 160-track LRU stream cache & next-track pre-resolve (YouTube fallback); new Neon Midnight glassmorphism default theme with glowing cyan-to-magenta borders, waveform mini-player & Listen wallpaper; instant pause on headset/Bluetooth disconnect + Xiaomi HyperOS Hyper Island artwork & metadata sync; R8 release optimization & secure session backup exclusion.",
+  "downloadUrl": "https://github.com/debnathrahul18182112-lab/AKARI/releases/latest/download/AKARI-v2.7.0.apk",
   "noticeTitle": "",
   "noticeMessage": "",
   "noticeUrl": "",

@@ -85,6 +85,7 @@ import com.example.model.LyricsStyle
 import com.example.ui.design.AurisColophon
 import com.example.ui.design.GlassPillButton
 import com.example.ui.design.GlassSegments
+import com.example.ui.design.NeonSlider
 import com.example.ui.design.PillToggle
 import com.example.ui.design.aurisGlass
 import com.example.ui.theme.AurisColors
@@ -179,21 +180,24 @@ fun SettingsScreen(
                             valueLabel = "+${"%.1f".format(settings.vocalClarityDb)} dB",
                             value = settings.vocalClarityDb,
                             range = 0f..6f,
+                            useSecondaryAccent = false,
                             onValueChange = { v -> onUpdateSettings { it.copy(vocalClarityDb = v) } },
-                        )
-                        StudioSliderRow(
-                            label = "Sub-Bass Depth",
-                            valueLabel = "+${"%.1f".format(settings.bassDepthDb)} dB",
-                            value = settings.bassDepthDb,
-                            range = 0f..6f,
-                            onValueChange = { v -> onUpdateSettings { it.copy(bassDepthDb = v) } },
                         )
                         StudioSliderRow(
                             label = "Stereo Soundstage",
                             valueLabel = "${(settings.stereoWidth * 100).toInt()}%",
                             value = settings.stereoWidth,
                             range = 0f..1f,
+                            useSecondaryAccent = false,
                             onValueChange = { v -> onUpdateSettings { it.copy(stereoWidth = v) } },
+                        )
+                        StudioSliderRow(
+                            label = "Bass Presence",
+                            valueLabel = "+${"%.1f".format(settings.bassDepthDb)} dB",
+                            value = settings.bassDepthDb,
+                            range = 0f..6f,
+                            useSecondaryAccent = true,
+                            onValueChange = { v -> onUpdateSettings { it.copy(bassDepthDb = v) } },
                         )
                     }
                 }
@@ -202,6 +206,7 @@ fun SettingsScreen(
                     title = "Data saver",
                     subtitle = "Prefer lighter audio bitrates on mobile data",
                     checked = settings.dataSaver,
+                    useSecondaryAccent = true,
                     onCheckedChange = { v -> onUpdateSettings { it.copy(dataSaver = v) } },
                 )
                 HorizontalDivider(color = AurisColors.Hairline)
@@ -213,19 +218,18 @@ fun SettingsScreen(
                         Text("Crossfade", style = AurisType.TrackTitle)
                         Text(
                             text = if (settings.crossfadeSeconds == 0) "Off" else "${settings.crossfadeSeconds}s",
-                            style = AurisType.MonoData,
+                            style = AurisType.MonoData.copy(
+                                color = if (AurisColors.IsGlowy) AurisColors.GlowSecondary else AurisColors.Accent,
+                            ),
                         )
                     }
-                    Slider(
+                    Spacer(Modifier.height(4.dp))
+                    NeonSlider(
                         value = settings.crossfadeSeconds.toFloat(),
                         onValueChange = { v -> onUpdateSettings { it.copy(crossfadeSeconds = v.toInt()) } },
                         valueRange = 0f..12f,
-                        steps = 11,
-                        colors = SliderDefaults.colors(
-                            thumbColor = AurisColors.Accent,
-                            activeTrackColor = AurisColors.Accent,
-                            inactiveTrackColor = AurisColors.InkDim,
-                        ),
+                        useSecondaryAccent = true,
+                        tickCount = 12,
                     )
                 }
                 HorizontalDivider(color = AurisColors.Hairline)
@@ -260,6 +264,7 @@ fun SettingsScreen(
                     title = "Romanise lyrics",
                     subtitle = "Show on-device Latin script beneath non-Latin verses",
                     checked = settings.romaniseLyrics,
+                    useSecondaryAccent = true,
                     onCheckedChange = { v -> onUpdateSettings { it.copy(romaniseLyrics = v) } },
                 )
                 HorizontalDivider(color = AurisColors.Hairline)
@@ -849,6 +854,7 @@ fun MusicFoldersScreen(
 @Composable
 private fun SettingsCardGroup(
     title: String,
+    pinkLead: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     Column(modifier = Modifier.padding(horizontal = 20.dp)) {
@@ -860,7 +866,11 @@ private fun SettingsCardGroup(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .aurisGlass(RoundedCornerShape(20.dp)),
+                .aurisGlass(
+                    shape = RoundedCornerShape(22.dp),
+                    neonBorder = AurisColors.IsGlowy,
+                    pinkLead = pinkLead,
+                ),
         ) {
             content()
         }
@@ -872,6 +882,7 @@ private fun SettingsToggleRow(
     title: String,
     subtitle: String,
     checked: Boolean,
+    useSecondaryAccent: Boolean = false,
     onCheckedChange: (Boolean) -> Unit,
 ) {
     Row(
@@ -886,7 +897,11 @@ private fun SettingsToggleRow(
             Spacer(Modifier.height(2.dp))
             Text(text = subtitle, style = AurisType.TrackSubtitle)
         }
-        PillToggle(checked = checked, onCheckedChange = onCheckedChange)
+        PillToggle(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            useSecondaryAccent = useSecondaryAccent,
+        )
     }
 }
 
@@ -1163,25 +1178,23 @@ private fun StudioSliderRow(
     valueLabel: String,
     value: Float,
     range: ClosedFloatingPointRange<Float>,
+    useSecondaryAccent: Boolean = false,
     onValueChange: (Float) -> Unit,
 ) {
+    val labelTint = if (useSecondaryAccent && AurisColors.IsGlowy) AurisColors.GlowSecondary else AurisColors.Accent
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(text = label, style = AurisType.TrackSubtitle.copy(color = AurisColors.Ink))
-            Text(text = valueLabel, style = AurisType.MonoData.copy(color = AurisColors.Accent))
+            Text(text = valueLabel, style = AurisType.MonoData.copy(color = labelTint))
         }
-        Slider(
+        NeonSlider(
             value = value,
             onValueChange = onValueChange,
             valueRange = range,
-            colors = SliderDefaults.colors(
-                thumbColor = AurisColors.Accent,
-                activeTrackColor = AurisColors.Accent,
-                inactiveTrackColor = AurisColors.InkDim,
-            ),
+            useSecondaryAccent = useSecondaryAccent,
         )
     }
 }
