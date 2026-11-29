@@ -626,7 +626,7 @@ fun AurisColophon(modifier: Modifier = Modifier) {
             style = AurisType.WordmarkScript.copy(fontSize = 30.sp, lineHeight = 34.sp),
         )
         Text(
-            text = "BY RAHUL DEBNATH · EDITION 2.1.0",
+            text = "BY RAHUL DEBNATH · EDITION ${com.example.BuildConfig.VERSION_NAME}",
             style = AurisType.MicroCaps.copy(color = AurisColors.InkTertiary),
             textAlign = TextAlign.Center,
         )

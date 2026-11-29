@@ -703,7 +703,7 @@ fun MemberCardOverlay(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(text = memberNumber, style = AurisType.MonoData.copy(color = subInk))
-                        Text(text = "EDITION 2.1.0", style = AurisType.MonoData.copy(color = subInk))
+                        Text(text = "EDITION ${com.example.BuildConfig.VERSION_NAME}", style = AurisType.MonoData.copy(color = subInk))
                     }
                 }
             }
@@ -807,7 +807,7 @@ private fun renderChargeCardBitmap(
     }
     canvas.drawText(subtitle.take(44), 76f, 492f, subPaint)
     canvas.drawText(serial, 76f, 670f, subPaint)
-    canvas.drawText("EDITION 2.1.0", w - 340f, 670f, subPaint)
+    canvas.drawText("EDITION ${com.example.BuildConfig.VERSION_NAME}", w - 340f, 670f, subPaint)
     return bmp
 }
 

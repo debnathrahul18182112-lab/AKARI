@@ -169,6 +169,7 @@ fun AurisShell(vm: AurisViewModel) {
     val remoteFeaturedShelf by vm.remoteFeaturedShelf.collectAsStateWithLifecycle()
 
     val ytAccountCookies by vm.ytAccountCookies.collectAsStateWithLifecycle()
+    val ytAccountEmail by vm.ytAccountEmail.collectAsStateWithLifecycle()
     val ytSyncing by vm.ytSyncing.collectAsStateWithLifecycle()
     val ytSyncStatus by vm.ytSyncStatus.collectAsStateWithLifecycle()
     val ytSyncToast by vm.ytSyncToast.collectAsStateWithLifecycle()
@@ -380,6 +381,7 @@ fun AurisShell(vm: AurisViewModel) {
                     checkingUpdate = checkingUpdate,
                     updateStatusText = updateStatusText,
                     ytSignedIn = ytSignedIn,
+                    ytAccountEmail = ytAccountEmail,
                     ytSyncing = ytSyncing,
                     ytSyncStatus = ytSyncStatus,
                     onSignInYouTubeMusic = launchYtSignIn,

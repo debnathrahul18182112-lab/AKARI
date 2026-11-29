@@ -103,6 +103,7 @@ fun SettingsScreen(
     checkingUpdate: Boolean = false,
     updateStatusText: String? = null,
     ytSignedIn: Boolean = false,
+    ytAccountEmail: String? = null,
     ytSyncing: Boolean = false,
     ytSyncStatus: String? = null,
     onSignInYouTubeMusic: () -> Unit = {},
@@ -142,6 +143,7 @@ fun SettingsScreen(
         item(key = "yt_account_group") {
             YouTubeMusicAccountCard(
                 signedIn = ytSignedIn,
+                accountEmail = ytAccountEmail,
                 syncing = ytSyncing,
                 syncStatus = ytSyncStatus,
                 onSignIn = onSignInYouTubeMusic,
@@ -1390,6 +1392,7 @@ private fun LiveUpdatesCard(
 @Composable
 private fun YouTubeMusicAccountCard(
     signedIn: Boolean,
+    accountEmail: String?,
     syncing: Boolean,
     syncStatus: String?,
     onSignIn: () -> Unit,
@@ -1410,14 +1413,18 @@ private fun YouTubeMusicAccountCard(
             ) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = if (signedIn) "YouTube Music Connected" else "Personalize AKARI with YouTube Music",
+                        text = when {
+                            signedIn && !accountEmail.isNullOrBlank() -> accountEmail
+                            signedIn -> "YouTube Music Connected"
+                            else -> "Personalize AKARI with YouTube Music"
+                        },
                         style = AurisType.TrackTitle,
                     )
                     Text(
                         text = if (signedIn) {
                             "Personalized Home feed, Listening History & Liked Songs sync active. Session encrypted on-device."
                         } else {
-                            "Sign in with Google to import your Listening History, Liked Songs, and personalized Home recommendations locally."
+                            "Choose your phone's Google account to import Listening History, Liked Songs & personalized Home recommendations."
                         },
                         style = AurisType.TrackSubtitle,
                     )

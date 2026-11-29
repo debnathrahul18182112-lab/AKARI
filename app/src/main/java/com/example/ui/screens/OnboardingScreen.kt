@@ -103,7 +103,7 @@ fun OnboardingScreen(
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = "EDITION 2.1.0 · SOUND FIRST",
+                text = "EDITION ${com.example.BuildConfig.VERSION_NAME} · SOUND FIRST",
                 style = AurisType.MicroCaps.copy(color = AurisColors.Accent),
             )
 

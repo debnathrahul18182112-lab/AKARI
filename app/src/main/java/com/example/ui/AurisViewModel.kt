@@ -169,6 +169,7 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
 
     // YouTube Music Account & Taste Sync
     val ytAccountCookies: StateFlow<String?> = app.ytAccountStore.cookies
+    val ytAccountEmail: StateFlow<String?> = app.ytAccountStore.accountEmail
     private val _ytSyncing = MutableStateFlow(false)
     val ytSyncing: StateFlow<Boolean> = _ytSyncing.asStateFlow()
     private val _ytSyncStatus = MutableStateFlow<String?>(null)

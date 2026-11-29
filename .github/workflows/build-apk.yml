@@ -18,7 +18,7 @@ permissions:
 
 jobs:
   build:
-    name: Build AKARI v2.1.0 APK
+    name: Build AKARI v2.3.0 APK
     runs-on: ubuntu-latest
 
     steps:
@@ -98,12 +98,12 @@ jobs:
         shell: bash
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-release.apk dist/AKARI-v2.1.0.apk
-          ls -lh dist/AKARI-v2.1.0.apk
+          cp app/build/outputs/apk/release/app-release.apk dist/AKARI-v2.3.0.apk
+          ls -lh dist/AKARI-v2.3.0.apk
 
       - name: Upload AKARI APK
         uses: actions/upload-artifact@v4
         with:
-          name: AKARI-v2.1.0-APK
-          path: dist/AKARI-v2.1.0.apk
+          name: AKARI-v2.3.0-APK
+          path: dist/AKARI-v2.3.0.apk
           retention-days: 30
