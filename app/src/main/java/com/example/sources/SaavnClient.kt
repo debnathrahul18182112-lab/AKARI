@@ -30,6 +30,12 @@ class SaavnClient(private val http: OkHttpClient) {
 
     private val encryptedUrlCache = ConcurrentHashMap<String, String>()
     private val has320Cache = ConcurrentHashMap<String, Boolean>()
+    private val probeClient: OkHttpClient = http.newBuilder()
+        .connectTimeout(2500, java.util.concurrent.TimeUnit.MILLISECONDS)
+        .readTimeout(2500, java.util.concurrent.TimeUnit.MILLISECONDS)
+        .callTimeout(3500, java.util.concurrent.TimeUnit.MILLISECONDS)
+        .followRedirects(true)
+        .build()
 
     suspend fun searchSongs(query: String, limit: Int = 20): List<Track> = withContext(Dispatchers.IO) {
         val trimmed = query.trim()
@@ -289,7 +295,7 @@ class SaavnClient(private val http: OkHttpClient) {
             .header("Range", "bytes=0-1023")
             .get()
             .build()
-        http.newCall(req).execute().use { resp -> resp.isSuccessful }
+        probeClient.newCall(req).execute().use { resp -> resp.isSuccessful }
     }.getOrDefault(false)
 
     private fun getJson(url: String): JSONObject? {

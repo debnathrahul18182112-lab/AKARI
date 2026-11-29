@@ -43,6 +43,8 @@ import com.example.ytmusic.YtStreamResolver
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -52,7 +54,9 @@ import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
+import java.util.concurrent.atomic.AtomicBoolean
 
 @OptIn(UnstableApi::class)
 class PlaybackController(
@@ -71,6 +75,7 @@ class PlaybackController(
     @Volatile
     private var exoPlayer: ExoPlayer? = null
     private var mediaController: MediaController? = null
+    private val connecting = AtomicBoolean(false)
     private var loadJob: Job? = null
     private var tickerJob: Job? = null
     private var radioJob: Job? = null
@@ -169,19 +174,20 @@ class PlaybackController(
     }
 
     fun ensureConnected(promoteForeground: Boolean = false) {
-        if (promoteForeground) {
-            runCatching {
-                val svcIntent = Intent(context, PlaybackService::class.java)
-                ContextCompat.startForegroundService(context, svcIntent)
-            }.onFailure {
-                runCatching { context.startService(Intent(context, PlaybackService::class.java)) }
-            }
-        }
-        if (exoPlayer != null || mediaController != null) return
+        if (exoPlayer != null) return
+        if (!connecting.compareAndSet(false, true)) return
         scope.launch(Dispatchers.Main) {
-            runCatching {
+            try {
+                // Connect via MediaController (official Media3 pattern): MediaSessionService binds
+                // cleanly and automatically promotes to foreground the moment player.play() starts,
+                // avoiding Android 14/15/16 ForegroundServiceDidNotStartInTimeException during network loading.
                 val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
                 mediaController = MediaController.Builder(context, token).buildAsync().await()
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to bind PlaybackService MediaController", e)
+                mediaController = null
+            } finally {
+                connecting.set(false)
             }
         }
     }
@@ -195,6 +201,7 @@ class PlaybackController(
     fun detachPlayer() {
         exoPlayer?.removeListener(playerListener)
         exoPlayer = null
+        mediaController = null
     }
 
     fun playTrack(track: Track, queue: List<Track> = listOf(track), autoRadio: Boolean = true) {
@@ -503,13 +510,14 @@ class PlaybackController(
             _state.update { it.copy(isBuffering = true, error = null) }
 
             var attempts = 0
-            while (exoPlayer == null && attempts < 60) {
+            while (exoPlayer == null && attempts < 40) {
+                if (attempts == 10 || attempts == 25) ensureConnected()
                 delay(80)
                 attempts++
             }
             val player = exoPlayer
             if (player == null) {
-                _state.update { it.copy(isBuffering = false, error = "Audio service starting…") }
+                _state.update { it.copy(isBuffering = false, error = "Audio service starting… tap play again") }
                 return@launch
             }
 
@@ -539,12 +547,9 @@ class PlaybackController(
             }
 
             val dataSaver = settingsStore.state.value.dataSaver
-            var stream = resolveStreamWithCrossFallback(track, dataSaver, preferAlternateSource)
-            if (stream == null) {
-                // Brief network-handoff backoff retry with alternate source before giving up
-                delay(1200L)
-                if (_state.value.currentTrack?.id != track.id) return@launch
-                stream = resolveStreamWithCrossFallback(track, dataSaver, !preferAlternateSource)
+            // Strictly bounded 12s resolution budget so NO song can ever hang loading forever
+            val stream = withTimeoutOrNull(12_000L) {
+                resolveStreamWithCrossFallback(track, dataSaver, preferAlternateSource)
             }
 
             if (stream == null) {
@@ -561,7 +566,7 @@ class PlaybackController(
                     it.copy(
                         isBuffering = false,
                         isPlaying = false,
-                        error = "Unable to stream \"${track.title}\" right now",
+                        error = "Unable to stream \"${track.title}\" right now. Tap play to retry.",
                     )
                 }
                 return@launch
@@ -617,34 +622,82 @@ class PlaybackController(
         track: Track,
         dataSaver: Boolean,
         preferAlternateSource: Boolean,
-    ): PlayableStream? {
+    ): PlayableStream? = coroutineScope {
         if (com.example.sources.MultiSourceClient.isExternalCatalogId(track.id)) {
-            // Official YouTube Music studio audio first (exact global catalogue match for Spotify/Deezer/Apple),
-            // with strict artist-verified JioSaavn 320 kbps fallback.
-            return if (!preferAlternateSource) {
-                resolveViaYoutubeQuery(track.title, track.artistText, track.durationMs, dataSaver)
-                    ?: saavnClient.resolveByQuery(track.title, track.artistText, track.durationMs, dataSaver)
-            } else {
-                saavnClient.resolveByQuery(track.title, track.artistText, track.durationMs, dataSaver)
-                    ?: resolveViaYoutubeQuery(track.title, track.artistText, track.durationMs, dataSaver)
+            // Race JioSaavn 320 kbps studio original AND YouTube Music in parallel!
+            val saavnDef = async(Dispatchers.IO) {
+                runCatching { saavnClient.resolveByQuery(track.title, track.artistText, track.durationMs, dataSaver) }.getOrNull()
             }
+            val ytDef = async(Dispatchers.IO) {
+                runCatching { resolveViaYoutubeQuery(track.title, track.artistText, track.durationMs, dataSaver) }.getOrNull()
+            }
+            val primary = if (preferAlternateSource) saavnDef else ytDef
+            val secondary = if (preferAlternateSource) ytDef else saavnDef
+            val firstFast = withTimeoutOrNull(2_800L) { primary.await() }
+            if (firstFast != null) {
+                secondary.cancel()
+                return@coroutineScope firstFast
+            }
+            secondary.await()?.let {
+                primary.cancel()
+                return@coroutineScope it
+            }
+            return@coroutineScope primary.await()
         }
-        return when (track.source) {
+
+        when (track.source) {
             SourceOrigin.SAAVN -> {
                 if (!preferAlternateSource) {
-                    saavnClient.resolveStream(track.id, dataSaver)?.let { return it }
+                    saavnClient.resolveStream(track.id, dataSaver)?.let { return@coroutineScope it }
                 }
                 resolveViaYoutubeQuery(track.title, track.artistText, track.durationMs, dataSaver)
                     ?: saavnClient.resolveStream(track.id, dataSaver)
             }
             else -> {
-                if (!preferAlternateSource) {
-                    ytStreamResolver.resolve(track.id, dataSaver)?.let { return it }
+                // Race direct YouTube stream AND verified original JioSaavn 320/160 kbps in parallel!
+                // Gives direct YouTube a 2.5s preference window; if YouTube is slow/blocked on mobile CGNAT
+                // and JioSaavn already returned the exact studio original, playback starts instantly (~2s)!
+                val ytDirect = async(Dispatchers.IO) {
+                    if (!preferAlternateSource) {
+                        runCatching { ytStreamResolver.resolve(track.id, dataSaver) }.getOrNull()
+                    } else null
                 }
-                // Cross-fallback: official alternate YouTube Music / YouTube upload OR verified JioSaavn stream
-                resolveViaYoutubeQuery(track.title, track.artistText, track.durationMs, dataSaver, excludeId = track.id)
-                    ?: saavnClient.resolveByQuery(track.title, track.artistText, track.durationMs, dataSaver)
-                    ?: ytStreamResolver.resolve(track.id, dataSaver)
+                val saavnBackup = async(Dispatchers.IO) {
+                    runCatching { saavnClient.resolveByQuery(track.title, track.artistText, track.durationMs, dataSaver) }.getOrNull()
+                }
+
+                if (!preferAlternateSource) {
+                    val fastYt = withTimeoutOrNull(2_500L) { ytDirect.await() }
+                    if (fastYt != null) {
+                        saavnBackup.cancel()
+                        return@coroutineScope fastYt
+                    }
+                    // If YouTube didn't answer in 2.5s, check if JioSaavn original is ready right now
+                    if (saavnBackup.isCompleted) {
+                        saavnBackup.await()?.let {
+                            ytDirect.cancel()
+                            return@coroutineScope it
+                        }
+                    }
+                    // Wait slightly longer for whichever finishes first
+                    val ytRemaining = withTimeoutOrNull(3_000L) { ytDirect.await() }
+                    if (ytRemaining != null) {
+                        saavnBackup.cancel()
+                        return@coroutineScope ytRemaining
+                    }
+                    saavnBackup.await()?.let {
+                        ytDirect.cancel()
+                        return@coroutineScope it
+                    }
+                    ytDirect.await()?.let { return@coroutineScope it }
+                } else {
+                    saavnBackup.await()?.let { return@coroutineScope it }
+                }
+
+                // Final bounded alternate YouTube upload search (max 4.5s)
+                withTimeoutOrNull(4_500L) {
+                    resolveViaYoutubeQuery(track.title, track.artistText, track.durationMs, dataSaver, excludeId = track.id)
+                }
             }
         }
     }
@@ -655,7 +708,7 @@ class PlaybackController(
         durationMs: Long,
         dataSaver: Boolean,
         excludeId: String? = null,
-    ): PlayableStream? {
+    ): PlayableStream? = coroutineScope {
         val cleanTitle = com.example.sources.OriginalTrackMatcher.normalizeTitle(title).ifBlank { title.trim() }
         val primaryArtist = artist.substringBefore(",").trim()
         val query = listOf(cleanTitle, primaryArtist)
@@ -663,70 +716,39 @@ class PlaybackController(
             .joinToString(" ")
             .trim()
             .ifBlank { title.trim() }
-        if (query.isBlank()) return null
+        if (query.isBlank()) return@coroutineScope null
 
         val triedIds = HashSet<String>().apply { if (excludeId != null) add(excludeId) }
 
-        val songCandidates = ytMusicClient.search(query, SearchFilter.SONGS)
-            .shelves.flatMap { it.items }
-            .filterIsInstance<ShelfItem.SongItem>()
-            .map { it.track }
-            .filterNot { it.id in triedIds }
+        val ytmDeferred = async(Dispatchers.IO) {
+            ytMusicClient.search(query, SearchFilter.SONGS)
+                .shelves.flatMap { it.items }
+                .filterIsInstance<ShelfItem.SongItem>()
+                .map { it.track }
+        }
+        val ytWebDeferred = async(Dispatchers.IO) {
+            ytMusicClient.youtubeSearch("$query audio", limit = 6)
+        }
 
-        val rankedSongs = com.example.sources.OriginalTrackMatcher.rankOriginals(
-            candidates = songCandidates,
+        val combined = (ytmDeferred.await() + ytWebDeferred.await())
+            .filter { triedIds.add(it.id) }
+
+        val ranked = com.example.sources.OriginalTrackMatcher.rankOriginals(
+            candidates = combined,
             targetTitle = title,
             targetArtist = artist,
             targetDurationMs = durationMs,
         )
-        for (cand in rankedSongs.take(3)) {
-            if (triedIds.add(cand.id)) {
-                ytStreamResolver.resolve(cand.id, dataSaver)?.let { return it }
-            }
-        }
+        val topCandidates = ranked.ifEmpty {
+            combined.filterNot { com.example.sources.OriginalTrackMatcher.isUnwantedVariant(it.title, it.artistText, title) }
+        }.take(2)
 
-        // Broaden to SearchFilter.ALL (official audio / topic uploads) if SONGS had no playable stream
-        val allCandidates = ytMusicClient.search("$query official audio", SearchFilter.ALL)
-            .shelves.flatMap { it.items }
-            .filterIsInstance<ShelfItem.SongItem>()
-            .map { it.track }
-            .filterNot { it.id in triedIds }
-
-        val rankedAll = com.example.sources.OriginalTrackMatcher.rankOriginals(
-            candidates = allCandidates,
-            targetTitle = title,
-            targetArtist = artist,
-            targetDurationMs = durationMs,
-        )
-        for (cand in rankedAll.take(3)) {
-            if (triedIds.add(cand.id)) {
-                ytStreamResolver.resolve(cand.id, dataSaver)?.let { return it }
-            }
+        for (cand in topCandidates) {
+            withTimeoutOrNull(3_500L) {
+                ytStreamResolver.resolve(cand.id, dataSaver)
+            }?.let { return@coroutineScope it }
         }
-
-        // Full YouTube search fallback for rare, regional, indie, or differently-scripted titles
-        val ytWebCandidates = ytMusicClient.youtubeSearch("$query audio", limit = 10)
-            .filterNot { it.id in triedIds }
-        val rankedYtWeb = com.example.sources.OriginalTrackMatcher.rankOriginals(
-            candidates = ytWebCandidates,
-            targetTitle = title,
-            targetArtist = artist,
-            targetDurationMs = durationMs,
-        )
-        for (cand in rankedYtWeb.take(3)) {
-            if (triedIds.add(cand.id)) {
-                ytStreamResolver.resolve(cand.id, dataSaver)?.let { return it }
-            }
-        }
-
-        // Final soft fallback: try the #1 non-spam candidate returned directly for this query
-        val softFallback = (songCandidates + ytWebCandidates)
-            .filterNot { it.id in triedIds }
-            .firstOrNull { !com.example.sources.OriginalTrackMatcher.isUnwantedVariant(it.title, it.artistText, title) }
-        if (softFallback != null) {
-            ytStreamResolver.resolve(softFallback.id, dataSaver)?.let { return it }
-        }
-        return null
+        null
     }
 
     private fun buildMediaSource(
@@ -735,12 +757,13 @@ class PlaybackController(
         metadata: MediaMetadata,
     ): androidx.media3.exoplayer.source.MediaSource {
         val userAgent = stream.headers["User-Agent"]
+        val extraProps = stream.headers.filterKeys { !it.equals("User-Agent", ignoreCase = true) }
         val okHttpFactory = OkHttpDataSource.Factory(httpClient).apply {
             if (!userAgent.isNullOrBlank()) {
                 setUserAgent(userAgent)
             }
-            if (stream.headers.isNotEmpty()) {
-                setDefaultRequestProperties(stream.headers)
+            if (extraProps.isNotEmpty()) {
+                setDefaultRequestProperties(extraProps)
             }
         }
         val dataSourceFactory = DefaultDataSource.Factory(context, okHttpFactory)

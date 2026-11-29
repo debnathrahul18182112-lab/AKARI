@@ -85,13 +85,14 @@ class PlaybackService : MediaSessionService() {
             }
         }
 
-        // Generous 2.5-minute ahead buffer prevents MIUI/HyperOS Doze ticks from stalling audio
+        // Generous 2.5-minute ahead buffer prevents MIUI/HyperOS Doze ticks from stalling audio,
+        // while 1.0s initial playback threshold starts songs almost immediately
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
                 35_000,   // minBufferMs
                 150_000,  // maxBufferMs
-                1_500,    // bufferForPlaybackMs
-                3_000,    // bufferForPlaybackAfterRebufferMs
+                1_000,    // bufferForPlaybackMs
+                2_500,    // bufferForPlaybackAfterRebufferMs
             )
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()

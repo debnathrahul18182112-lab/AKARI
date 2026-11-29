@@ -1,9 +1,9 @@
 {
   "githubOwner": "debnathrahul18182112-lab",
-  "latestVersion": "2.5.2",
-  "latestVersionCode": 2502000,
-  "releaseNotes": "AKARI v2.5.2: Major Search & Playback Engine Upgrade — Full YouTube + YouTube Music search (fixes missing Bengali/Hindi/DJ/rare songs), 6-client InnerTube stream resolver with fast IOS/VISIONOS HLS & auto guest cookie recovery, verified 320/160/96 kbps JioSaavn fallback, plus all Glowy Themes, Custom Wallpaper & Google Account Sync.",
-  "downloadUrl": "https://github.com/debnathrahul18182112-lab/AKARI/releases/latest/download/AKARI-v2.5.2.apk",
+  "latestVersion": "2.5.3",
+  "latestVersionCode": 2503000,
+  "releaseNotes": "AKARI v2.5.3: Fixed infinite loading spinner on playback — removed Android 14/15/16 ForegroundService stall, switched YouTube InnerTube + Piped + JioSaavn 320 kbps stream resolution to ultra-fast parallel racing (starts in 1–2s, never hangs forever), plus full YouTube Music & YouTube Search.",
+  "downloadUrl": "https://github.com/debnathrahul18182112-lab/AKARI/releases/latest/download/AKARI-v2.5.3.apk",
   "noticeTitle": "",
   "noticeMessage": "",
   "noticeUrl": "",
