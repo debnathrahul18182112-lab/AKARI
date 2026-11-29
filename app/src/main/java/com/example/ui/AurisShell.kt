@@ -593,6 +593,7 @@ fun AurisShell(vm: AurisViewModel) {
             val current = playback.currentTrack
             NowPlayingSheet(
                 playback = playback,
+                visualizerLevelsFlow = vm.visualizerLevels,
                 isLiked = current?.id in likedIds,
                 treatment = settings.artworkTreatment,
                 lyricsAvailable = lyricsDoc != null && !lyricsDoc!!.isEmpty,

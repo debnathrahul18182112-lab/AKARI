@@ -1,9 +1,9 @@
 {
   "githubOwner": "debnathrahul18182112-lab",
-  "latestVersion": "2.7.0",
-  "latestVersionCode": 2700000,
-  "releaseNotes": "AKARI v2.7.0: JioSaavn-first instant audio resolution with 160-track LRU stream cache & next-track pre-resolve (YouTube fallback); new Neon Midnight glassmorphism default theme with glowing cyan-to-magenta borders, waveform mini-player & Listen wallpaper; instant pause on headset/Bluetooth disconnect + Xiaomi HyperOS Hyper Island artwork & metadata sync; R8 release optimization & secure session backup exclusion.",
-  "downloadUrl": "https://github.com/debnathrahul18182112-lab/AKARI/releases/latest/download/AKARI-v2.7.0.apk",
+  "latestVersion": "2.8.0",
+  "latestVersionCode": 2800000,
+  "releaseNotes": "AKARI v2.8.0: Real-time music-reactive 40-bar mirrored neon waveform visualizer on Now Playing powered directly by live PCM audio (zero microphone permission, smoothly collapses into a glowing linear line when paused); cyan-to-magenta glowing album art frame, neon seek bar, and pink/cyan glowing transport controls; keeps all v2.7.0 JioSaavn-first playback, YouTube Music sync, HyperOS Hyper Island & R8 optimizations intact.",
+  "downloadUrl": "https://github.com/debnathrahul18182112-lab/AKARI/releases/latest/download/AKARI-v2.8.0.apk",
   "noticeTitle": "",
   "noticeMessage": "",
   "noticeUrl": "",

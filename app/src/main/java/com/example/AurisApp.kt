@@ -139,6 +139,7 @@ class AurisApp : Application() {
             saavnClient = saavnClient,
             libraryRepository = libraryRepository,
             settingsStore = settingsStore,
+            equaliserProcessor = equaliserProcessor,
         )
 
         // Pre-warm InnerTube visitor tokens on startup so the first song tap starts immediately

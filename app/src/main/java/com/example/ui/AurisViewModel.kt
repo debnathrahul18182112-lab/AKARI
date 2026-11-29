@@ -103,6 +103,7 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
 
     val settings: StateFlow<AurisSettings> = app.settingsStore.state
     val playback: StateFlow<PlaybackState> = app.playbackController.state
+    val visualizerLevels: StateFlow<FloatArray> = app.playbackController.visualizerLevels
 
     val likedTracks: StateFlow<List<Track>> = app.libraryRepository.likedTracks
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())

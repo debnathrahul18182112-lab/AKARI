@@ -74,9 +74,11 @@ class PlaybackController(
     private val saavnClient: SaavnClient,
     private val libraryRepository: LibraryRepository,
     private val settingsStore: SettingsStore,
+    private val equaliserProcessor: EqualiserProcessor,
 ) {
     private val _state = MutableStateFlow(PlaybackState())
     val state: StateFlow<PlaybackState> = _state.asStateFlow()
+    val visualizerLevels: StateFlow<FloatArray> = equaliserProcessor.visualizerLevels
 
     @Volatile
     private var exoPlayer: ExoPlayer? = null
@@ -104,6 +106,8 @@ class PlaybackController(
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (isPlaying) {
                 interruptedByNetwork = false
+            } else {
+                equaliserProcessor.resetVisualizer()
             }
             _state.update { it.copy(isPlaying = isPlaying) }
         }
@@ -272,6 +276,7 @@ class PlaybackController(
         exoPlayer?.removeListener(playerListener)
         exoPlayer = null
         mediaController = null
+        equaliserProcessor.resetVisualizer()
     }
 
     fun playTrack(track: Track, queue: List<Track> = listOf(track), autoRadio: Boolean = true) {
@@ -455,6 +460,7 @@ class PlaybackController(
         if (updated.isEmpty()) {
             exoPlayer?.stop()
             exoPlayer?.clearMediaItems()
+            equaliserProcessor.resetVisualizer()
             _state.update { PlaybackState() }
             persistQueue(emptyList(), -1)
             return
@@ -490,6 +496,7 @@ class PlaybackController(
         interruptedByNetwork = false
         exoPlayer?.stop()
         exoPlayer?.clearMediaItems()
+        equaliserProcessor.resetVisualizer()
         _state.update { PlaybackState() }
         persistQueue(emptyList(), -1)
     }
