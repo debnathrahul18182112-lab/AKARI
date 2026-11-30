@@ -3,6 +3,7 @@ package com.example.ytmusic
 import android.util.Log
 import com.example.data.YtAccountStore
 import com.example.model.PlayableStream
+import com.example.model.SourceOrigin
 import com.example.model.StreamManifest
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -66,9 +67,9 @@ class YtStreamResolver(
     )
 
     private val fastClient: OkHttpClient = http.newBuilder()
-        .connectTimeout(3500, TimeUnit.MILLISECONDS)
-        .readTimeout(4000, TimeUnit.MILLISECONDS)
-        .callTimeout(5000, TimeUnit.MILLISECONDS)
+        .connectTimeout(4_000, TimeUnit.MILLISECONDS)
+        .readTimeout(4_000, TimeUnit.MILLISECONDS)
+        .callTimeout(4_000, TimeUnit.MILLISECONDS)
         .followRedirects(true)
         .build()
 
@@ -101,12 +102,20 @@ class YtStreamResolver(
         }
     }
 
-    suspend fun resolve(videoId: String, dataSaver: Boolean = false): PlayableStream? =
+    suspend fun resolve(
+        videoId: String,
+        dataSaver: Boolean = false,
+        bypassCache: Boolean = false,
+    ): PlayableStream? =
         withContext(Dispatchers.IO) {
             val cacheKey = "$videoId|$dataSaver"
-            resolved[cacheKey]
-                ?.takeIf { it.expiresAtMs - now() > EXPIRY_MARGIN_MS }
-                ?.let { return@withContext it }
+            if (bypassCache) {
+                resolved.remove(cacheKey)
+            } else {
+                resolved[cacheKey]
+                    ?.takeIf { it.expiresAtMs - now() > EXPIRY_MARGIN_MS }
+                    ?.let { return@withContext it }
+            }
 
             val failedKeys = refused[videoId]
                 ?.takeIf { now() - it.second < REFUSED_MS }
@@ -115,10 +124,10 @@ class YtStreamResolver(
             val session = YtWebSession.parse(accountStore?.cookies?.value)
             val fallbacks = java.util.Collections.synchronizedList(mutableListOf<FallbackCandidate>())
 
-            // Wave 1: Race the fastest InnerTube clients in parallel, prioritizing the last working client (max 4s)
+            // Wave 1: Race fast cipher-free InnerTube clients (ANDROID_VR, IOS) first with tight 4s bound
             val orderedWave1 = buildList {
                 val sticky = lastWorkingClient
-                val stickyApp = (WAVE1_APPS + WAVE2_APPS).firstOrNull { it.name == sticky }
+                val stickyApp = WAVE1_APPS.firstOrNull { it.name == sticky }
                 if (stickyApp != null) add(stickyApp)
                 WAVE1_APPS.forEach { if (it.name != sticky) add(it) }
             }
@@ -142,12 +151,12 @@ class YtStreamResolver(
                 return@withContext it
             }
 
-            // Wave 2: Race remaining InnerTube clients (+ signed-in WEB_REMIX if available) in parallel (max 4.5s)
+            // Wave 2: Race secondary InnerTube clients (+ signed-in WEB_REMIX if available) in parallel (max 4s)
             val wave2Apps = buildList {
                 addAll(WAVE2_APPS)
                 if (session != null) addAll(AUTH_APPS)
             }
-            val wave2 = withTimeoutOrNull(4_500L) {
+            val wave2 = withTimeoutOrNull(4_000L) {
                 raceFirstNonNull(wave2Apps) { app ->
                     tryClient(
                         app = app,
@@ -231,6 +240,7 @@ class YtStreamResolver(
                     isLocal = false,
                     manifest = StreamManifest.HLS,
                     cacheKey = "ytm:$videoId:hls",
+                    resolvedSource = SourceOrigin.YTMUSIC,
                 )
                 if (verifiedOnly) resolved[cacheKey] = stream
                 servedVia[cacheKey] = tag
@@ -343,6 +353,7 @@ class YtStreamResolver(
                     isLocal = false,
                     manifest = StreamManifest.NONE,
                     cacheKey = "ytm:$videoId:piped",
+                    resolvedSource = SourceOrigin.YTMUSIC,
                 )
                 resolved[cacheKey] = stream
                 servedVia[cacheKey] = tag
@@ -361,6 +372,7 @@ class YtStreamResolver(
                 isLocal = false,
                 manifest = StreamManifest.HLS,
                 cacheKey = "ytm:$videoId:piped_hls",
+                resolvedSource = SourceOrigin.YTMUSIC,
             )
             resolved[cacheKey] = stream
             servedVia[cacheKey] = tag
@@ -412,6 +424,7 @@ class YtStreamResolver(
                     isLocal = false,
                     manifest = StreamManifest.HLS,
                     cacheKey = "ytm:$videoId:hls",
+                    resolvedSource = SourceOrigin.YTMUSIC,
                 )
                 lastWorkingClient = app.name
                 resolved[cacheKey] = stream
@@ -558,6 +571,7 @@ class YtStreamResolver(
             isLocal = false,
             manifest = StreamManifest.NONE,
             cacheKey = "ytm:$videoId:$itag",
+            resolvedSource = SourceOrigin.YTMUSIC,
         )
     }
 
@@ -746,6 +760,9 @@ class YtStreamResolver(
                 ),
                 preferHlsFirst = true,
             ),
+        )
+
+        val WAVE2_APPS = listOf(
             AppClient(
                 name = "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
                 id = 85,
@@ -756,9 +773,6 @@ class YtStreamResolver(
                 isHtml5 = true,
                 allowAuthCookies = true,
             ),
-        )
-
-        val WAVE2_APPS = listOf(
             AppClient(
                 name = "ANDROID_MUSIC",
                 id = 21,

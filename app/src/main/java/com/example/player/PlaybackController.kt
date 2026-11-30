@@ -61,6 +61,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 @OptIn(UnstableApi::class)
@@ -80,6 +81,14 @@ class PlaybackController(
     val state: StateFlow<PlaybackState> = _state.asStateFlow()
     val visualizerLevels: StateFlow<FloatArray> = equaliserProcessor.visualizerLevels
 
+    private data class CachedResolution(
+        val stream: PlayableStream,
+        val resolvedAtMs: Long,
+        val dataSaver: Boolean,
+    )
+
+    private val resolvedStreamCache = ConcurrentHashMap<String, CachedResolution>()
+
     @Volatile
     private var exoPlayer: ExoPlayer? = null
     private var mediaController: MediaController? = null
@@ -88,10 +97,24 @@ class PlaybackController(
     private var tickerJob: Job? = null
     private var radioJob: Job? = null
     private var prefetchJob: Job? = null
+    private var stageNextJob: Job? = null
     private var prefetchedForTrackId: String? = null
     private var consecutiveFailures: Int = 0
     private var lastRecordedTrackId: String? = null
     private var playedAccumulatedMs: Long = 0L
+    private var bufferingStallMs: Long = 0L
+    private var stallRecoveryTrackId: String? = null
+
+    /** Direct ExoPlayer zero-gap lookahead staging state for the immediate next track. */
+    @Volatile
+    private var stagedNextTrackId: String? = null
+    @Volatile
+    private var stagedNextQueueIndex: Int = -1
+    @Volatile
+    private var stagedNextStream: PlayableStream? = null
+    @Volatile
+    private var stagingNextTrackId: String? = null
+    private var plannedShuffleNextIndex: Int = -1
 
     /** Remembers when playback stopped due to mobile network drop so ConnectivityManager auto-resumes it. */
     @Volatile
@@ -106,6 +129,7 @@ class PlaybackController(
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (isPlaying) {
                 interruptedByNetwork = false
+                bufferingStallMs = 0L
             } else {
                 equaliserProcessor.resetVisualizer()
             }
@@ -114,6 +138,9 @@ class PlaybackController(
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             val buffering = playbackState == Player.STATE_BUFFERING
+            if (!buffering) {
+                bufferingStallMs = 0L
+            }
             _state.update {
                 if (playbackState == Player.STATE_READY) {
                     consecutiveFailures = 0
@@ -124,10 +151,24 @@ class PlaybackController(
                 }
             }
             if (playbackState == Player.STATE_READY) {
-                // Immediately warm the next 2 tracks once current track starts playing -> 0.1s Next/Auto-Advance!
+                // Immediately pre-resolve the next 2 tracks once current track is ready -> zero-gap transitions!
                 prefetchUpcomingTracks()
             } else if (playbackState == Player.STATE_ENDED) {
                 onTrackEnded()
+            }
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (mediaItem == null) return
+            if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO &&
+                reason != Player.MEDIA_ITEM_TRANSITION_REASON_SEEK
+            ) {
+                return
+            }
+            val transitionedId = mediaItem.mediaId
+            val expectedId = stagedNextTrackId
+            if (expectedId != null && transitionedId == expectedId) {
+                handleZeroGapTransition(transitionedId)
             }
         }
 
@@ -138,41 +179,102 @@ class PlaybackController(
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            val track = _state.value.currentTrack
             val player = exoPlayer
+            val failingMediaId = player?.currentMediaItem?.mediaId
+            val stagedId = stagedNextTrackId
+            val stagedIdx = stagedNextQueueIndex
+
+            // Case 1: Error occurred while advancing to the staged next track in ExoPlayer
+            if (failingMediaId != null && stagedId != null && failingMediaId == stagedId) {
+                val st = _state.value
+                val nextIdx = if (stagedIdx in st.queue.indices && st.queue[stagedIdx].id == stagedId) {
+                    stagedIdx
+                } else {
+                    st.queue.indexOfFirst { it.id == stagedId }
+                }
+                if (nextIdx in st.queue.indices) {
+                    val nextTrack = st.queue[nextIdx]
+                    clearStagedNextState()
+                    plannedShuffleNextIndex = -1
+                    evictStreamCache(nextTrack)
+                    _state.update {
+                        it.copy(
+                            currentIndex = nextIdx,
+                            positionMs = 0L,
+                            durationMs = nextTrack.durationMs,
+                            heardFormat = HeardFormat(),
+                            activeSource = if (nextTrack.source == SourceOrigin.LOCAL) SourceOrigin.LOCAL else null,
+                            isBuffering = true,
+                            error = null,
+                        )
+                    }
+                    persistQueue(st.queue, nextIdx)
+                    if (nextTrack.source != SourceOrigin.LOCAL) {
+                        val now = SystemClock.elapsedRealtime()
+                        recoveryState = Triple(nextTrack.id, 1, now)
+                        Log.w(TAG, "Transition error (${error.errorCodeName}) advancing to ${nextTrack.id}; force-refreshing stream", error)
+                        scope.launch {
+                            delay(80L)
+                            if (_state.value.currentTrack?.id == nextTrack.id) {
+                                loadCurrentTrack(
+                                    autoPlay = true,
+                                    startPositionMs = 0L,
+                                    isRecovery = true,
+                                    preferAlternateSource = false,
+                                    bypassCache = true,
+                                )
+                            }
+                        }
+                        return
+                    }
+                }
+            }
+
+            // Case 2: Mid-song error (403/410 expired URL, stall, or PlaybackException)
+            val track = _state.value.currentTrack
             if (track != null && track.source != SourceOrigin.LOCAL) {
                 val now = SystemClock.elapsedRealtime()
                 val last = recoveryState?.takeIf { it.first == track.id && now - it.third < RECOVERY_WINDOW_MS }
                 val attempts = last?.second ?: 0
                 val resumeMs = player?.currentPosition?.coerceAtLeast(0L) ?: _state.value.positionMs
                 val resumePlay = player?.playWhenReady ?: true
+                val expiredHttp = isExpiredOrForbiddenHttpError(error)
+
+                // Drop any pre-staged next item that could have triggered a pre-buffer exception
+                if (stagedId != null) {
+                    _state.value.queue.firstOrNull { it.id == stagedId }?.let { evictStreamCache(it) }
+                    clearStagedNextState()
+                }
 
                 if (attempts < MAX_RECOVERIES) {
                     recoveryState = Triple(track.id, attempts + 1, now)
                     interruptedByNetwork = true
                     networkResumePositionMs = resumeMs
-                    Log.w(TAG, "Playback error (${error.errorCodeName}) for ${track.id}; retrying #${attempts + 1}", error)
-                    // Evict stale cached URLs so fallback switches sources cleanly
-                    saavnClient.invalidateCachedStream(track.id, track.title, track.artistText)
-                    if (track.source == SourceOrigin.YTMUSIC) {
-                        ytStreamResolver.forget(track.id)
-                    }
+                    bufferingStallMs = 0L
+                    Log.w(TAG, "Playback error (${error.errorCodeName}) for ${track.id}; auto-recovering #${attempts + 1} at ${resumeMs}ms", error)
+                    evictStreamCache(track)
                     scope.launch {
-                        // Progressive backoff absorbs 5G/4G tower handoffs smoothly
-                        val backoffMs = when (attempts) {
-                            0 -> 350L
-                            1 -> 1000L
-                            2 -> 2200L
-                            else -> 3800L
+                        // Near-instant force-refresh for 403/410 expired URLs; progressive backoff for network drops
+                        val backoffMs = when {
+                            attempts == 0 && expiredHttp -> 60L
+                            attempts == 0 -> 220L
+                            attempts == 1 -> 900L
+                            attempts == 2 -> 2000L
+                            else -> 3500L
                         }
                         delay(backoffMs)
                         if (_state.value.currentTrack?.id == track.id) {
+                            val tryAlternate = when {
+                                attempts == 0 && expiredHttp -> false // First force-refresh same fast source with brand-new URL
+                                attempts == 0 -> false
+                                else -> attempts % 2 == 1
+                            }
                             loadCurrentTrack(
                                 autoPlay = resumePlay,
                                 startPositionMs = resumeMs,
                                 isRecovery = true,
-                                // On first retry after a JioSaavn playback failure, switch straight to YouTube Music fallback
-                                preferAlternateSource = attempts % 2 == 0,
+                                preferAlternateSource = tryAlternate,
+                                bypassCache = true,
                             )
                         }
                     }
@@ -241,6 +343,7 @@ class PlaybackController(
                                     startPositionMs = resumeAt,
                                     isRecovery = true,
                                     preferAlternateSource = false,
+                                    bypassCache = true,
                                 )
                             }
                         }
@@ -284,6 +387,8 @@ class PlaybackController(
         val idx = list.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
         recoveryState = null
         interruptedByNetwork = false
+        plannedShuffleNextIndex = -1
+        clearStagedNextState()
         _state.update {
             it.copy(
                 queue = list,
@@ -291,11 +396,13 @@ class PlaybackController(
                 positionMs = 0L,
                 durationMs = track.durationMs,
                 heardFormat = HeardFormat(),
+                activeSource = if (track.source == SourceOrigin.LOCAL) SourceOrigin.LOCAL else null,
                 error = null,
             )
         }
         persistQueue(list, idx)
         loadCurrentTrack(autoPlay = true)
+        prefetchUpcomingTracks(force = true)
 
         if (autoRadio && list.size == 1 && track.source != SourceOrigin.LOCAL) {
             fetchAndAppendRadio(track, jumpToFirstNew = false)
@@ -308,6 +415,8 @@ class PlaybackController(
         val idx = startIndex.coerceIn(0, ordered.lastIndex)
         recoveryState = null
         interruptedByNetwork = false
+        plannedShuffleNextIndex = -1
+        clearStagedNextState()
         _state.update {
             it.copy(
                 queue = ordered,
@@ -316,11 +425,13 @@ class PlaybackController(
                 positionMs = 0L,
                 durationMs = ordered[idx].durationMs,
                 heardFormat = HeardFormat(),
+                activeSource = if (ordered[idx].source == SourceOrigin.LOCAL) SourceOrigin.LOCAL else null,
                 error = null,
             )
         }
         persistQueue(ordered, idx)
         loadCurrentTrack(autoPlay = true)
+        prefetchUpcomingTracks(force = true)
     }
 
     fun togglePlayPause() {
@@ -333,12 +444,13 @@ class PlaybackController(
         }
         val current = st.currentTrack
         if (current != null && (st.error != null || player.mediaItemCount == 0 || player.playbackState == Player.STATE_IDLE)) {
-            if (st.error != null && current.source == SourceOrigin.YTMUSIC) {
-                ytStreamResolver.forget(current.id)
+            val hadError = st.error != null
+            if (hadError && current.source != SourceOrigin.LOCAL) {
+                evictStreamCache(current)
             }
             recoveryState = null
             interruptedByNetwork = false
-            loadCurrentTrack(autoPlay = true, startPositionMs = st.positionMs)
+            loadCurrentTrack(autoPlay = true, startPositionMs = st.positionMs, bypassCache = hadError)
             return
         }
         if (player.isPlaying) {
@@ -358,15 +470,25 @@ class PlaybackController(
     fun skipNext(allowRadioFallback: Boolean = true) {
         val st = _state.value
         if (st.queue.isEmpty()) return
-        val nextIdx = when {
-            st.shuffle && st.queue.size > 1 -> {
-                (st.queue.indices - st.currentIndex).random()
+        val target = resolveNextTarget(st, allowNewShufflePick = true)
+        if (target != null) {
+            val (nextIdx, nextTrack) = target
+            val player = exoPlayer
+            val stagedStream = stagedNextStream
+            val streamStillFresh = nextTrack.source == SourceOrigin.LOCAL ||
+                (stagedStream != null && isStreamFresh(stagedStream, System.currentTimeMillis()))
+            // If the exact next track is ALREADY staged in ExoPlayer, seek directly for instant 0ms skip!
+            if (player != null &&
+                streamStillFresh &&
+                stagedNextTrackId == nextTrack.id &&
+                stagedNextQueueIndex == nextIdx &&
+                player.currentMediaItemIndex + 1 < player.mediaItemCount &&
+                player.getMediaItemAt(player.currentMediaItemIndex + 1).mediaId == nextTrack.id
+            ) {
+                player.seekToNextMediaItem()
+                player.play()
+                return
             }
-            st.currentIndex + 1 < st.queue.size -> st.currentIndex + 1
-            st.repeatMode == RepeatMode.ALL -> 0
-            else -> -1
-        }
-        if (nextIdx >= 0) {
             selectQueueIndex(nextIdx)
             return
         }
@@ -398,21 +520,28 @@ class PlaybackController(
         if (index !in st.queue.indices) return
         recoveryState = null
         interruptedByNetwork = false
+        plannedShuffleNextIndex = -1
+        clearStagedNextState()
+        val target = st.queue[index]
         _state.update {
             it.copy(
                 currentIndex = index,
                 positionMs = 0L,
-                durationMs = st.queue[index].durationMs,
+                durationMs = target.durationMs,
                 heardFormat = HeardFormat(),
+                activeSource = if (target.source == SourceOrigin.LOCAL) SourceOrigin.LOCAL else null,
                 error = null,
             )
         }
         persistQueue(st.queue, index)
         loadCurrentTrack(autoPlay = true)
+        prefetchUpcomingTracks(force = true)
     }
 
     fun toggleShuffle() {
+        plannedShuffleNextIndex = -1
         _state.update { it.copy(shuffle = !it.shuffle) }
+        onQueueTopologyChanged()
     }
 
     fun cycleRepeat() {
@@ -424,6 +553,7 @@ class PlaybackController(
             }
             it.copy(repeatMode = next)
         }
+        onQueueTopologyChanged()
     }
 
     fun playNext(track: Track) {
@@ -434,9 +564,10 @@ class PlaybackController(
         }
         val insertAt = (st.currentIndex + 1).coerceIn(0, st.queue.size)
         val updated = st.queue.toMutableList().apply { add(insertAt, track) }
+        plannedShuffleNextIndex = -1
         _state.update { it.copy(queue = updated) }
         persistQueue(updated, st.currentIndex)
-        prefetchUpcomingTracks(force = true)
+        onQueueTopologyChanged()
     }
 
     fun addToQueue(track: Track) {
@@ -448,9 +579,7 @@ class PlaybackController(
         val updated = st.queue + track
         _state.update { it.copy(queue = updated) }
         persistQueue(updated, st.currentIndex)
-        if (st.currentIndex == st.queue.lastIndex) {
-            prefetchUpcomingTracks(force = true)
-        }
+        onQueueTopologyChanged()
     }
 
     fun removeFromQueue(index: Int) {
@@ -458,6 +587,8 @@ class PlaybackController(
         if (index !in st.queue.indices) return
         val updated = st.queue.toMutableList().apply { removeAt(index) }
         if (updated.isEmpty()) {
+            clearStagedNextState()
+            plannedShuffleNextIndex = -1
             exoPlayer?.stop()
             exoPlayer?.clearMediaItems()
             equaliserProcessor.resetVisualizer()
@@ -471,9 +602,16 @@ class PlaybackController(
             else -> st.currentIndex
         }
         val wasCurrent = index == st.currentIndex
+        plannedShuffleNextIndex = -1
         _state.update { it.copy(queue = updated, currentIndex = newIndex) }
         persistQueue(updated, newIndex)
-        if (wasCurrent) loadCurrentTrack(autoPlay = st.isPlaying)
+        if (wasCurrent) {
+            clearStagedNextState()
+            loadCurrentTrack(autoPlay = st.isPlaying)
+            prefetchUpcomingTracks(force = true)
+        } else {
+            onQueueTopologyChanged()
+        }
     }
 
     fun moveQueueItem(from: Int, to: Int) {
@@ -488,12 +626,16 @@ class PlaybackController(
             from > st.currentIndex && to <= st.currentIndex -> st.currentIndex + 1
             else -> st.currentIndex
         }
+        plannedShuffleNextIndex = -1
         _state.update { it.copy(queue = updated, currentIndex = newCurrent) }
         persistQueue(updated, newCurrent)
+        onQueueTopologyChanged()
     }
 
     fun clearQueue() {
         interruptedByNetwork = false
+        plannedShuffleNextIndex = -1
+        clearStagedNextState()
         exoPlayer?.stop()
         exoPlayer?.clearMediaItems()
         equaliserProcessor.resetVisualizer()
@@ -586,8 +728,8 @@ class PlaybackController(
                 if (jumpToFirstNew && targetIdx >= 0) {
                     selectQueueIndex(targetIdx)
                 } else {
-                    // Warm the very next track in the newly appended radio right away!
-                    prefetchUpcomingTracks(force = true)
+                    // Warm the next 2 tracks in the newly appended radio right away!
+                    onQueueTopologyChanged()
                 }
             } else if (jumpToFirstNew) {
                 _state.update { it.copy(isBuffering = false) }
@@ -610,14 +752,19 @@ class PlaybackController(
         startPositionMs: Long = 0L,
         isRecovery: Boolean = false,
         preferAlternateSource: Boolean = false,
+        bypassCache: Boolean = false,
     ) {
         val track = _state.value.currentTrack ?: return
         loadJob?.cancel()
+        stageNextJob?.cancel()
+        clearStagedNextState()
         ensureConnected(promoteForeground = autoPlay)
         if (!isRecovery) {
             playedAccumulatedMs = 0L
             lastRecordedTrackId = null
             prefetchedForTrackId = null
+            bufferingStallMs = 0L
+            stallRecoveryTrackId = null
         }
 
         loadJob = scope.launch {
@@ -635,14 +782,7 @@ class PlaybackController(
                 return@launch
             }
 
-            val metadata = MediaMetadata.Builder()
-                .setTitle(track.title)
-                .setArtist(track.artistText)
-                .setAlbumTitle(track.albumTitle)
-                .apply {
-                    track.artworkUrl?.let { setArtworkUri(Uri.parse(it)) }
-                }
-                .build()
+            val metadata = buildMediaMetadata(track)
 
             if (track.source == SourceOrigin.LOCAL && !track.localUri.isNullOrBlank()) {
                 val item = MediaItem.Builder()
@@ -650,6 +790,7 @@ class PlaybackController(
                     .setUri(Uri.parse(track.localUri))
                     .setMediaMetadata(metadata)
                     .build()
+                _state.update { it.copy(activeSource = SourceOrigin.LOCAL) }
                 withContext(Dispatchers.Main) {
                     if (_state.value.currentTrack?.id != track.id) return@withContext
                     player.volume = 1f
@@ -657,13 +798,19 @@ class PlaybackController(
                     player.prepare()
                     if (autoPlay) player.play()
                 }
+                prefetchUpcomingTracks()
                 return@launch
             }
 
             val dataSaver = settingsStore.state.value.dataSaver
             // Strictly bounded 10s resolution budget so NO song ever stalls loading
             val stream = withTimeoutOrNull(10_000L) {
-                resolveStreamWithCrossFallback(track, dataSaver, preferAlternateSource)
+                resolveStreamWithCrossFallback(
+                    track = track,
+                    dataSaver = dataSaver,
+                    preferAlternateSource = preferAlternateSource,
+                    bypassCache = bypassCache,
+                )
             }
 
             if (stream == null) {
@@ -688,6 +835,7 @@ class PlaybackController(
                 return@launch
             }
 
+            val resolvedSource = stream.resolvedSource ?: track.source
             val mediaSource = buildMediaSource(track.id, stream, metadata)
 
             withContext(Dispatchers.Main) {
@@ -702,73 +850,147 @@ class PlaybackController(
                 if (autoPlay) player.play()
             }
 
-            if (stream.bitrateBps > 0 || stream.sampleRateHz > 0) {
-                val codecHint = (stream.codec ?: stream.mimeType).orEmpty()
-                val codec = when {
-                    codecHint.contains("opus", true) -> "OPUS"
-                    codecHint.contains("mp4a", true) || codecHint.contains("aac", true) || codecHint.contains("mp4", true) -> "AAC"
-                    codecHint.contains("flac", true) -> "FLAC"
-                    stream.manifest == StreamManifest.HLS -> "HLS"
-                    else -> "AUDIO"
-                }
-                _state.update { st ->
-                    if (!st.heardFormat.isKnown) {
-                        st.copy(
-                            heardFormat = HeardFormat(
-                                codec = codec,
-                                sampleRateHz = stream.sampleRateHz,
-                                bitrateBps = stream.bitrateBps,
-                                isLossless = codec == "FLAC",
-                            ),
-                        )
-                    } else {
-                        st
-                    }
+            val inferredFormat = heardFormatFromStream(stream)
+            _state.update { st ->
+                if (st.currentTrack?.id != track.id) {
+                    st
+                } else {
+                    st.copy(
+                        activeSource = resolvedSource,
+                        heardFormat = if (!st.heardFormat.isKnown && inferredFormat.isKnown) inferredFormat else st.heardFormat,
+                    )
                 }
             }
+            // Start lookahead pre-resolve of next 2 tracks immediately
+            prefetchUpcomingTracks()
         }
     }
 
+    private fun buildMediaMetadata(track: Track): MediaMetadata = MediaMetadata.Builder()
+        .setTitle(track.title)
+        .setArtist(track.artistText)
+        .setAlbumTitle(track.albumTitle)
+        .apply {
+            track.artworkUrl?.let { setArtworkUri(Uri.parse(it)) }
+        }
+        .build()
+
+    private fun heardFormatFromStream(stream: PlayableStream): HeardFormat {
+        if (stream.bitrateBps <= 0 && stream.sampleRateHz <= 0) return HeardFormat()
+        val codecHint = (stream.codec ?: stream.mimeType).orEmpty()
+        val codec = when {
+            codecHint.contains("opus", true) -> "OPUS"
+            codecHint.contains("mp4a", true) || codecHint.contains("aac", true) || codecHint.contains("mp4", true) -> "AAC"
+            codecHint.contains("flac", true) -> "FLAC"
+            stream.manifest == StreamManifest.HLS -> "HLS"
+            else -> "AUDIO"
+        }
+        return HeardFormat(
+            codec = codec,
+            sampleRateHz = stream.sampleRateHz,
+            bitrateBps = stream.bitrateBps,
+            isLossless = codec == "FLAC",
+        )
+    }
+
+    private fun isStreamFresh(stream: PlayableStream, nowMs: Long, resolvedAtMs: Long = nowMs): Boolean {
+        val maxAge = if (stream.resolvedSource == SourceOrigin.SAAVN) MAX_SAAVN_CACHE_AGE_MS else MAX_YT_CACHE_AGE_MS
+        val ageOk = nowMs - resolvedAtMs < maxAge
+        val expiryOk = nowMs < stream.expiresAtMs - STREAM_EXPIRY_SAFETY_MS
+        return ageOk && expiryOk
+    }
+
+    private fun getFreshCachedStream(trackId: String, dataSaver: Boolean): PlayableStream? {
+        val cached = resolvedStreamCache[trackId] ?: return null
+        if (cached.dataSaver != dataSaver) return null
+        val nowMs = System.currentTimeMillis()
+        return if (isStreamFresh(cached.stream, nowMs, cached.resolvedAtMs)) {
+            cached.stream
+        } else {
+            resolvedStreamCache.remove(trackId)
+            null
+        }
+    }
+
+    private fun cacheResolvedStream(trackId: String, stream: PlayableStream, dataSaver: Boolean) {
+        resolvedStreamCache[trackId] = CachedResolution(
+            stream = stream,
+            resolvedAtMs = System.currentTimeMillis(),
+            dataSaver = dataSaver,
+        )
+    }
+
+    private fun evictStreamCache(track: Track) {
+        resolvedStreamCache.remove(track.id)
+        saavnClient.invalidateCachedStream(track.id, track.title, track.artistText)
+        if (track.source == SourceOrigin.YTMUSIC) {
+            ytStreamResolver.forget(track.id)
+        }
+    }
+
+    private fun isExpiredOrForbiddenHttpError(error: PlaybackException): Boolean {
+        var cur: Throwable? = error
+        while (cur != null) {
+            if (cur is HttpDataSource.InvalidResponseCodeException &&
+                (cur.responseCode == 403 || cur.responseCode == 410)
+            ) {
+                return true
+            }
+            cur = cur.cause
+        }
+        return false
+    }
+
     /**
-     * AKARI v2.7.0 JioSaavn-First Ultra-Fast Stream Resolver:
-     * 1. Always resolves audio playback streams from JioSaavn CDN FIRST (320/160 kbps)
-     *    using [SaavnClient] + [com.example.sources.OriginalTrackMatcher] and its 160-track
-     *    in-memory LRU cache so songs across Home, Discover, Library, Playlists, Radio,
-     *    and Spotify Bridge start in under 1 second.
-     * 2. Uses [YtStreamResolver] (YouTube Music) STRICTLY as a fallback ONLY when JioSaavn
-     *    returns no verified original match or fails during playback recovery.
+     * AKARI v2.8.1 JioSaavn-First Ultra-Fast Stream Resolver with timestamped cache:
+     * 1. Returns fresh pre-resolved stream from timestamped cache instantly (unless [bypassCache]).
+     * 2. Always resolves audio playback streams from JioSaavn CDN FIRST (320/160 kbps)
+     *    using [SaavnClient] + [com.example.sources.OriginalTrackMatcher].
+     * 3. Uses [YtStreamResolver] (YouTube Music, cipher-free ANDROID_VR & IOS first, 4s timeout)
+     *    STRICTLY as a fallback when JioSaavn returns no verified original match or fails recovery.
      */
     private suspend fun resolveStreamWithCrossFallback(
         track: Track,
         dataSaver: Boolean,
         preferAlternateSource: Boolean,
+        bypassCache: Boolean = false,
     ): PlayableStream? = coroutineScope {
+        if (!bypassCache && !preferAlternateSource) {
+            getFreshCachedStream(track.id, dataSaver)?.let { return@coroutineScope it }
+        } else if (bypassCache) {
+            resolvedStreamCache.remove(track.id)
+        }
+
         val isExternal = com.example.sources.MultiSourceClient.isExternalCatalogId(track.id)
 
-        // Step 1: JioSaavn-First (unless explicitly recovering from a JioSaavn playback failure)
+        // Step 1: JioSaavn-First (unless explicitly recovering to alternate source)
         if (!preferAlternateSource) {
             val saavnStream = withTimeoutOrNull(3_800L) {
                 runCatching {
                     if (track.source == SourceOrigin.SAAVN) {
-                        saavnClient.resolveStream(track.id, dataSaver)
-                            ?: saavnClient.resolveByQuery(track.title, track.artistText, track.durationMs, dataSaver)
+                        saavnClient.resolveStream(track.id, dataSaver, bypassCache = bypassCache)
+                            ?: saavnClient.resolveByQuery(track.title, track.artistText, track.durationMs, dataSaver, bypassCache = bypassCache)
                     } else {
-                        saavnClient.resolveByQuery(track.title, track.artistText, track.durationMs, dataSaver)
+                        saavnClient.resolveByQuery(track.title, track.artistText, track.durationMs, dataSaver, bypassCache = bypassCache)
                     }
                 }.getOrNull()
             }
             if (saavnStream != null) {
-                return@coroutineScope saavnStream
+                val tagged = if (saavnStream.resolvedSource == null) saavnStream.copy(resolvedSource = SourceOrigin.SAAVN) else saavnStream
+                cacheResolvedStream(track.id, tagged, dataSaver)
+                return@coroutineScope tagged
             }
         }
 
-        // Step 2: Strict YouTube Music Fallback (ONLY when JioSaavn has no verified original or failed)
+        // Step 2: Fast Cipher-Free YouTube Music Fallback (ANDROID_VR / IOS prioritized, 4s timeout)
         if (track.source == SourceOrigin.YTMUSIC && !isExternal) {
-            val ytDirect = withTimeoutOrNull(4_500L) {
-                runCatching { ytStreamResolver.resolve(track.id, dataSaver) }.getOrNull()
+            val ytDirect = withTimeoutOrNull(4_200L) {
+                runCatching { ytStreamResolver.resolve(track.id, dataSaver, bypassCache = bypassCache) }.getOrNull()
             }
             if (ytDirect != null) {
-                return@coroutineScope ytDirect
+                val tagged = if (ytDirect.resolvedSource == null) ytDirect.copy(resolvedSource = SourceOrigin.YTMUSIC) else ytDirect
+                cacheResolvedStream(track.id, tagged, dataSaver)
+                return@coroutineScope tagged
             }
         }
 
@@ -780,23 +1002,31 @@ class PlaybackController(
                     durationMs = track.durationMs,
                     dataSaver = dataSaver,
                     excludeId = if (track.source == SourceOrigin.YTMUSIC && !isExternal) track.id else null,
+                    bypassCache = bypassCache,
                 )
             }.getOrNull()
         }
         if (ytByQuery != null) {
-            return@coroutineScope ytByQuery
+            val tagged = if (ytByQuery.resolvedSource == null) ytByQuery.copy(resolvedSource = SourceOrigin.YTMUSIC) else ytByQuery
+            cacheResolvedStream(track.id, tagged, dataSaver)
+            return@coroutineScope tagged
         }
 
         // Last-resort JioSaavn retry if preferAlternateSource skipped it and YouTube also failed
         if (preferAlternateSource) {
-            return@coroutineScope withTimeoutOrNull(3_500L) {
+            val saavnRetry = withTimeoutOrNull(3_500L) {
                 runCatching {
                     if (track.source == SourceOrigin.SAAVN) {
-                        saavnClient.resolveStream(track.id, dataSaver)
+                        saavnClient.resolveStream(track.id, dataSaver, bypassCache = bypassCache)
                     } else {
-                        saavnClient.resolveByQuery(track.title, track.artistText, track.durationMs, dataSaver)
+                        saavnClient.resolveByQuery(track.title, track.artistText, track.durationMs, dataSaver, bypassCache = bypassCache)
                     }
                 }.getOrNull()
+            }
+            if (saavnRetry != null) {
+                val tagged = if (saavnRetry.resolvedSource == null) saavnRetry.copy(resolvedSource = SourceOrigin.SAAVN) else saavnRetry
+                cacheResolvedStream(track.id, tagged, dataSaver)
+                return@coroutineScope tagged
             }
         }
 
@@ -809,9 +1039,10 @@ class PlaybackController(
         durationMs: Long,
         dataSaver: Boolean,
         excludeId: String? = null,
+        bypassCache: Boolean = false,
     ): PlayableStream? = coroutineScope {
         val cleanTitle = com.example.sources.OriginalTrackMatcher.normalizeTitle(title).ifBlank { title.trim() }
-        val primaryArtist = artist.substringBefore(",").trim()
+        val primaryArtist = com.example.sources.OriginalTrackMatcher.extractPrimaryArtist(artist)
         val query = listOf(cleanTitle, primaryArtist)
             .filter { it.isNotBlank() && !it.equals("Unknown Artist", ignoreCase = true) && !it.equals("YouTube", ignoreCase = true) }
             .joinToString(" ")
@@ -845,8 +1076,8 @@ class PlaybackController(
         }.take(2)
 
         for (cand in topCandidates) {
-            withTimeoutOrNull(3_000L) {
-                ytStreamResolver.resolve(cand.id, dataSaver)
+            withTimeoutOrNull(4_000L) {
+                ytStreamResolver.resolve(cand.id, dataSaver, bypassCache = bypassCache)
             }?.let { return@coroutineScope it }
         }
         null
@@ -993,9 +1224,35 @@ class PlaybackController(
                         player.volume = 1f
                     }
 
+                    val current = _state.value.currentTrack
+                    // Mid-song network stall watchdog: auto force-refresh & resume at exact position if buffering stalls
+                    if (player.playbackState == Player.STATE_BUFFERING &&
+                        player.playWhenReady &&
+                        current != null &&
+                        current.source != SourceOrigin.LOCAL &&
+                        loadJob?.isActive != true
+                    ) {
+                        bufferingStallMs += 250L
+                        if (bufferingStallMs >= STALL_RECOVERY_TIMEOUT_MS && stallRecoveryTrackId != current.id) {
+                            bufferingStallMs = 0L
+                            stallRecoveryTrackId = current.id
+                            val resumeAt = pos.coerceAtLeast(0L)
+                            Log.w(TAG, "Mid-song network stall detected for ${current.id} at ${resumeAt}ms; force-refreshing stream")
+                            evictStreamCache(current)
+                            loadCurrentTrack(
+                                autoPlay = true,
+                                startPositionMs = resumeAt,
+                                isRecovery = true,
+                                preferAlternateSource = false,
+                                bypassCache = true,
+                            )
+                        }
+                    } else {
+                        bufferingStallMs = 0L
+                    }
+
                     if (player.isPlaying) {
                         playedAccumulatedMs += 250L
-                        val current = _state.value.currentTrack
                         if (current != null &&
                             playedAccumulatedMs >= 10_000L &&
                             lastRecordedTrackId != current.id
@@ -1010,6 +1267,11 @@ class PlaybackController(
                         if (dur > 30_000L && dur - pos in 1_000L..45_000L) {
                             prefetchUpcomingTracks()
                         }
+
+                        // Zero-gap ExoPlayer lookahead staging: at least 35s before end OR once 50% played
+                        if (dur > 0L) {
+                            maybeStageNextInExoPlayer(posMs = pos, durMs = dur)
+                        }
                     }
                 }
                 delay(250L)
@@ -1017,23 +1279,225 @@ class PlaybackController(
         }
     }
 
+    private fun clearStagedNextState() {
+        stageNextJob?.cancel()
+        stageNextJob = null
+        stagedNextTrackId = null
+        stagedNextQueueIndex = -1
+        stagedNextStream = null
+        stagingNextTrackId = null
+    }
+
+    private fun removeStagedNextFromPlayer() {
+        clearStagedNextState()
+        scope.launch(Dispatchers.Main) {
+            val player = exoPlayer ?: return@launch
+            val curIdx = player.currentMediaItemIndex
+            while (player.mediaItemCount > curIdx + 1) {
+                player.removeMediaItem(player.mediaItemCount - 1)
+            }
+        }
+    }
+
+    private fun onQueueTopologyChanged() {
+        val st = _state.value
+        val expectedNext = resolveNextTarget(st, allowNewShufflePick = false)
+        if (expectedNext == null || expectedNext.second.id != stagedNextTrackId || expectedNext.first != stagedNextQueueIndex) {
+            removeStagedNextFromPlayer()
+        }
+        prefetchUpcomingTracks(force = true)
+    }
+
+    private fun resolveNextTarget(
+        st: PlaybackState,
+        allowNewShufflePick: Boolean,
+    ): Pair<Int, Track>? {
+        if (st.repeatMode == RepeatMode.ONE || st.queue.isEmpty()) return null
+        if (st.shuffle && st.queue.size > 1) {
+            val validPlanned = plannedShuffleNextIndex.takeIf { it in st.queue.indices && it != st.currentIndex }
+            val chosen = validPlanned ?: if (allowNewShufflePick) {
+                (st.queue.indices - st.currentIndex).random().also { plannedShuffleNextIndex = it }
+            } else {
+                return null
+            }
+            return chosen to st.queue[chosen]
+        }
+        val nextIdx = when {
+            st.currentIndex + 1 < st.queue.size -> st.currentIndex + 1
+            st.repeatMode == RepeatMode.ALL && st.queue.size > 1 -> 0
+            else -> -1
+        }
+        return if (nextIdx in st.queue.indices) nextIdx to st.queue[nextIdx] else null
+    }
+
+    private fun upcomingTwoTracks(st: PlaybackState): List<Pair<Int, Track>> {
+        if (st.repeatMode == RepeatMode.ONE || st.queue.isEmpty()) return emptyList()
+        if (st.shuffle && st.queue.size > 1) {
+            val first = resolveNextTarget(st, allowNewShufflePick = true) ?: return emptyList()
+            val secondIdx = (st.queue.indices - st.currentIndex - first.first).firstOrNull()
+            return buildList {
+                add(first)
+                if (secondIdx != null) add(secondIdx to st.queue[secondIdx])
+            }
+        }
+        return buildList {
+            for (offset in 1..2) {
+                val idx = st.currentIndex + offset
+                if (idx in st.queue.indices) {
+                    add(idx to st.queue[idx])
+                } else if (st.repeatMode == RepeatMode.ALL && st.queue.size > 1) {
+                    val wrapped = idx % st.queue.size
+                    if (wrapped != st.currentIndex) add(wrapped to st.queue[wrapped])
+                }
+            }
+        }.distinctBy { it.second.id }
+    }
+
+    /**
+     * Prepares/updates the next track's resolved MediaSource directly in ExoPlayer
+     * at least 35 seconds before the current track ends (or once 50% played)
+     * so track-to-track transitions happen with ZERO silence or delay — even when screen is off.
+     */
+    private fun maybeStageNextInExoPlayer(posMs: Long, durMs: Long) {
+        val st = _state.value
+        val current = st.currentTrack ?: return
+        if (st.repeatMode == RepeatMode.ONE || st.queue.isEmpty()) {
+            if (stagedNextTrackId != null) removeStagedNextFromPlayer()
+            return
+        }
+        val shouldStage = durMs <= 40_000L || (durMs - posMs) <= ZERO_GAP_LEAD_MS || (posMs * 2L >= durMs)
+        if (!shouldStage) return
+
+        val target = resolveNextTarget(st, allowNewShufflePick = true) ?: return
+        val (nextIdx, nextTrack) = target
+        val nowMs = System.currentTimeMillis()
+        val alreadyStaged = stagedNextTrackId == nextTrack.id && stagedNextQueueIndex == nextIdx
+        if (alreadyStaged) {
+            val stagedStream = stagedNextStream
+            if (nextTrack.source == SourceOrigin.LOCAL || (stagedStream != null && isStreamFresh(stagedStream, nowMs))) {
+                return
+            }
+        }
+        if (stagingNextTrackId == nextTrack.id && stageNextJob?.isActive == true) return
+
+        stagingNextTrackId = nextTrack.id
+        stageNextJob?.cancel()
+        stageNextJob = scope.launch(Dispatchers.IO) {
+            try {
+                val dataSaver = settingsStore.state.value.dataSaver
+                val resolvedStream = if (nextTrack.source == SourceOrigin.LOCAL) {
+                    null
+                } else {
+                    getFreshCachedStream(nextTrack.id, dataSaver)
+                        ?: withTimeoutOrNull(8_000L) {
+                            resolveStreamWithCrossFallback(
+                                track = nextTrack,
+                                dataSaver = dataSaver,
+                                preferAlternateSource = false,
+                                bypassCache = false,
+                            )
+                        }
+                }
+                if (nextTrack.source != SourceOrigin.LOCAL && resolvedStream == null) return@launch
+
+                val nextMeta = buildMediaMetadata(nextTrack)
+                val nextMediaSource = resolvedStream?.let { buildMediaSource(nextTrack.id, it, nextMeta) }
+                val nextLocalItem = if (nextTrack.source == SourceOrigin.LOCAL && !nextTrack.localUri.isNullOrBlank()) {
+                    MediaItem.Builder()
+                        .setMediaId(nextTrack.id)
+                        .setUri(Uri.parse(nextTrack.localUri))
+                        .setMediaMetadata(nextMeta)
+                        .build()
+                } else {
+                    null
+                }
+
+                withContext(Dispatchers.Main) {
+                    val player = exoPlayer ?: return@withContext
+                    val latest = _state.value
+                    if (latest.currentTrack?.id != current.id || latest.repeatMode == RepeatMode.ONE) return@withContext
+                    if (nextIdx !in latest.queue.indices || latest.queue[nextIdx].id != nextTrack.id) return@withContext
+                    if (player.mediaItemCount == 0) return@withContext
+
+                    val curPlayerIdx = player.currentMediaItemIndex
+                    while (player.mediaItemCount > curPlayerIdx + 1) {
+                        player.removeMediaItem(player.mediaItemCount - 1)
+                    }
+                    when {
+                        nextLocalItem != null -> player.addMediaItem(curPlayerIdx + 1, nextLocalItem)
+                        nextMediaSource != null -> player.addMediaSource(curPlayerIdx + 1, nextMediaSource)
+                        else -> return@withContext
+                    }
+                    stagedNextTrackId = nextTrack.id
+                    stagedNextQueueIndex = nextIdx
+                    stagedNextStream = resolvedStream
+                }
+            } finally {
+                if (stagingNextTrackId == nextTrack.id) {
+                    stagingNextTrackId = null
+                }
+            }
+        }
+    }
+
+    private fun handleZeroGapTransition(transitionedId: String) {
+        val st = _state.value
+        val nextIdx = if (stagedNextQueueIndex in st.queue.indices && st.queue[stagedNextQueueIndex].id == transitionedId) {
+            stagedNextQueueIndex
+        } else {
+            st.queue.indexOfFirst { it.id == transitionedId }
+        }
+        if (nextIdx !in st.queue.indices) return
+        val nextTrack = st.queue[nextIdx]
+        val usedStream = stagedNextStream
+        val resolvedSource = usedStream?.resolvedSource
+            ?: if (nextTrack.source == SourceOrigin.LOCAL) SourceOrigin.LOCAL else nextTrack.source
+        val inferredFormat = usedStream?.let(::heardFormatFromStream) ?: HeardFormat()
+
+        clearStagedNextState()
+        plannedShuffleNextIndex = -1
+        playedAccumulatedMs = 0L
+        lastRecordedTrackId = null
+        prefetchedForTrackId = null
+        recoveryState = null
+        consecutiveFailures = 0
+        bufferingStallMs = 0L
+        stallRecoveryTrackId = null
+
+        _state.update {
+            it.copy(
+                currentIndex = nextIdx,
+                positionMs = 0L,
+                durationMs = nextTrack.durationMs,
+                heardFormat = inferredFormat,
+                activeSource = resolvedSource,
+                isBuffering = false,
+                error = null,
+            )
+        }
+        persistQueue(st.queue, nextIdx)
+
+        // Trim finished item(s) before currentMediaItemIndex without interrupting playback
+        exoPlayer?.let { player ->
+            val curPlayerIdx = player.currentMediaItemIndex
+            if (curPlayerIdx > 0) {
+                player.removeMediaItems(0, curPlayerIdx)
+            }
+        }
+
+        // Immediately look ahead and pre-resolve the NEW next 2 tracks!
+        prefetchUpcomingTracks(force = true)
+    }
+
     private fun prefetchUpcomingTracks(force: Boolean = false) {
         val st = _state.value
         val current = st.currentTrack ?: return
         if (st.repeatMode == RepeatMode.ONE || st.queue.isEmpty()) return
 
-        val upcoming = buildList {
-            for (offset in 1..2) {
-                val idx = st.currentIndex + offset
-                if (idx in st.queue.indices) {
-                    add(st.queue[idx])
-                } else if (st.repeatMode == RepeatMode.ALL && st.queue.size > 1) {
-                    add(st.queue[idx % st.queue.size])
-                }
-            }
-        }.filter { it.source != SourceOrigin.LOCAL }
+        val upcomingPairs = upcomingTwoTracks(st)
+        val upcomingRemote = upcomingPairs.map { it.second }.filter { it.source != SourceOrigin.LOCAL }
 
-        if (upcoming.isEmpty()) {
+        if (upcomingPairs.isEmpty()) {
             if (current.source != SourceOrigin.LOCAL &&
                 prefetchedForTrackId != "radio:${current.id}" &&
                 radioJob?.isActive != true
@@ -1044,21 +1508,29 @@ class PlaybackController(
             return
         }
 
-        val key = "${current.id}->${upcoming.joinToString(",") { it.id }}"
+        val key = "${current.id}->${upcomingPairs.joinToString(",") { it.second.id }}"
         if (!force && prefetchedForTrackId == key) return
         prefetchedForTrackId = key
 
         prefetchJob?.cancel()
         prefetchJob = scope.launch(Dispatchers.IO) {
             val dataSaver = settingsStore.state.value.dataSaver
-            for (nextTrack in upcoming) {
+            upcomingRemote.forEachIndexed { idx, nextTrack ->
                 runCatching {
-                    withTimeoutOrNull(6_000L) {
+                    withTimeoutOrNull(7_000L) {
                         resolveStreamWithCrossFallback(
                             track = nextTrack,
                             dataSaver = dataSaver,
                             preferAlternateSource = false,
+                            bypassCache = false,
                         )
+                    }
+                }
+                // As soon as the immediate next track is resolved, stage it in ExoPlayer if we're in the lead window!
+                if (idx == 0) {
+                    val curState = _state.value
+                    if (curState.currentTrack?.id == current.id && curState.durationMs > 0L) {
+                        maybeStageNextInExoPlayer(posMs = curState.positionMs, durMs = curState.durationMs)
                     }
                 }
             }
@@ -1077,5 +1549,10 @@ class PlaybackController(
         const val MAX_RECOVERIES = 6
         const val MAX_CONSECUTIVE_SKIPS = 3
         const val RECOVERY_WINDOW_MS = 180_000L
+        const val ZERO_GAP_LEAD_MS = 35_000L
+        const val STALL_RECOVERY_TIMEOUT_MS = 12_000L
+        const val STREAM_EXPIRY_SAFETY_MS = 90_000L
+        const val MAX_SAAVN_CACHE_AGE_MS = 45 * 60_000L
+        const val MAX_YT_CACHE_AGE_MS = 20 * 60_000L
     }
 }

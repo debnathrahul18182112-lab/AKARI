@@ -1,9 +1,9 @@
 {
   "githubOwner": "debnathrahul18182112-lab",
-  "latestVersion": "2.8.0",
-  "latestVersionCode": 2800000,
-  "releaseNotes": "AKARI v2.8.0: Real-time music-reactive 40-bar mirrored neon waveform visualizer on Now Playing powered directly by live PCM audio (zero microphone permission, smoothly collapses into a glowing linear line when paused); cyan-to-magenta glowing album art frame, neon seek bar, and pink/cyan glowing transport controls; keeps all v2.7.0 JioSaavn-first playback, YouTube Music sync, HyperOS Hyper Island & R8 optimizations intact.",
-  "downloadUrl": "https://github.com/debnathrahul18182112-lab/AKARI/releases/latest/download/AKARI-v2.8.0.apk",
+  "latestVersion": "2.8.1",
+  "latestVersionCode": 2810000,
+  "releaseNotes": "AKARI v2.8.1: Zero-gap lookahead pre-resolve for the next 2 tracks with direct ExoPlayer staging (zero silence on track transitions even with screen off); smarter JioSaavn matching (±25s duration tolerance, clean title + primary artist matching, 320/160kbps CDN first while rejecting covers/karaoke/8D/slowed+reverb/lofi); faster cipher-free YouTube Music fallback (ANDROID_VR & IOS, 4s timeout) with instant 403/410 & stall auto-recover; subtle JioSaavn / YT Music / Local source badge on Now Playing.",
+  "downloadUrl": "https://github.com/debnathrahul18182112-lab/AKARI/releases/latest/download/AKARI-v2.8.1.apk",
   "noticeTitle": "",
   "noticeMessage": "",
   "noticeUrl": "",

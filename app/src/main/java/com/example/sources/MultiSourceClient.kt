@@ -14,32 +14,52 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.net.URLEncoder
+import java.text.Normalizer
 import kotlin.math.abs
 
 /**
- * Strict original-recording matcher used across YouTube Music, JioSaavn, Deezer,
+ * Original-recording matcher used across YouTube Music, JioSaavn, Deezer,
  * Apple Music, and Spotify link imports.
  *
- * Ensures that when you play or cross-resolve a track, Auris ONLY accepts the
+ * Ensures that when you play or cross-resolve a track, AKARI accepts the
  * genuine original artist's studio recording — rejecting cover singers, karaoke,
- * tribute bands, slowed+reverb, lofi edits, 8D audio, and mismatched artists.
+ * tribute bands, slowed+reverb, lofi edits, 8D audio, and mismatched artists —
+ * while tolerating soundtrack subtitles, feat./ft. variations, punctuation
+ * differences, and up to ±25 seconds duration drift.
  */
 object OriginalTrackMatcher {
-    private val NOISE_PARENS = Regex("""\s*[(\[](?:official\s*(?:music\s*)?(?:video|audio)|lyric(?:s)?(?:\s*video)?|hd|4k|hq|audio|video|full\s*song|from\s*"[^"]*"|from\s*[^)\]]+|feat\.?[^)\]]+|ft\.?[^)\]]+|with\s+[^)\]]+)[\)\]]""", RegexOption.IGNORE_CASE)
+    private val NOISE_PARENS = Regex(
+        """\s*[(\[](?:official\s*(?:music\s*)?(?:video|audio|lyric(?:s)?(?:\s*video)?)|lyric(?:s)?(?:\s*video)?|hd|4k|hq|audio|video|full\s*(?:song|audio|video)|from\s*"[^"]*"|from\s*'[^']*'|from\s+[^)\]]+|original\s+motion\s+picture\s+soundtrack|motion\s+picture\s+soundtrack|soundtrack(?:\s+version)?|ost|feat\.?\s*[^)\]]+|ft\.?\s*[^)\]]+|featuring\s+[^)\]]+|with\s+[^)\]]+|remaster(?:ed)?(?:\s*\d{4})?|radio\s*edit|single(?:\s*version)?|album\s*version|film\s*version|deluxe(?:\s*edition)?|bonus\s*track|explicit|clean|hindi|tamil|telugu|punjabi|bengali|malayalam|kannada|marathi|original(?:\s*version)?)(?:\s*[^)\]]*)?[\)\]]""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val TRAILING_FEAT = Regex(
+        """\s+\b(?:feat\.?|ft\.?|featuring)\s+[^(\[\-|]+""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val TRAILING_PIPE = Regex("""\s*\|.*$""")
+    private val TRAILING_DASH_NOISE = Regex(
+        """\s*[-–—]\s*(?:from\s+.*|official.*|lyric.*|audio.*|video.*|full\s*song.*|radio\s*edit.*|single(?:\s*version)?.*|album\s*version.*|film\s*version.*|soundtrack.*|motion\s+picture.*|ost\b.*|remaster(?:ed)?.*|deluxe.*|explicit.*|clean.*|topic|hindi|tamil|telugu|punjabi|bengali|malayalam|kannada|marathi)$""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val COMBINING_MARKS = Regex("""\p{InCombiningDiacriticalMarks}+""")
+    private val APOSTROPHES = Regex("""['’`´]""")
     private val NON_ALNUM = Regex("""[^\p{L}\p{N}\s]+""")
     private val WHITESPACE = Regex("""\s+""")
+    private val ARTIST_SPLIT = Regex("""(?:\s*(?:,|&|·|•|\||/|\+|;)\s*|\s+(?:feat\.?|ft\.?|featuring|x|with)\s+)""", RegexOption.IGNORE_CASE)
 
     private val UNWANTED_VARIANT_REGEXES = listOf(
         Regex("""\bkaraoke\b""", RegexOption.IGNORE_CASE),
         Regex("""\btribute\b""", RegexOption.IGNORE_CASE),
         Regex("""\bnightcore\b""", RegexOption.IGNORE_CASE),
-        Regex("""\b8d\s+audio\b""", RegexOption.IGNORE_CASE),
+        Regex("""\b8d(?:\s+audio)?\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bslowed(?:\s*(?:\+|&|and)?\s*reverb)?\b""", RegexOption.IGNORE_CASE),
+        Regex("""\breverb\b""", RegexOption.IGNORE_CASE),
+        Regex("""\blo[\s-]?fi\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bsped\s+up\b""", RegexOption.IGNORE_CASE),
         Regex("""\bringtone\b""", RegexOption.IGNORE_CASE),
-        Regex("""\bpiano\s+cover\b""", RegexOption.IGNORE_CASE),
-        Regex("""\bguitar\s+cover\b""", RegexOption.IGNORE_CASE),
-        Regex("""\bviolin\s+cover\b""", RegexOption.IGNORE_CASE),
-        Regex("""\bflute\s+cover\b""", RegexOption.IGNORE_CASE),
-        Regex("""\bcover\s+by\b""", RegexOption.IGNORE_CASE),
+        Regex("""\b(?:piano|guitar|violin|flute|acoustic|unplugged|female|male|instrumental)\s+cover\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bcover\s+(?:by|version|song)\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bcover\b""", RegexOption.IGNORE_CASE),
         Regex("""\bparody\b""", RegexOption.IGNORE_CASE),
         Regex("""\bchipmunk\b""", RegexOption.IGNORE_CASE),
         Regex("""\bbass\s+boosted\b""", RegexOption.IGNORE_CASE),
@@ -50,19 +70,26 @@ object OriginalTrackMatcher {
         "unknown artist",
         "various artists",
         "jiosaavn",
+        "youtube",
         "youtube music",
         "spotify",
         "akari",
         "auris",
         "t-series",
         "t series",
+        "tseries",
         "sony music india",
+        "sonymusicindia",
         "sony music",
+        "sonymusic",
         "zee music company",
+        "zeemusiccompany",
         "zee music",
         "saregama",
         "saregama music",
+        "saregamamusic",
         "tips official",
+        "tips music",
         "tips",
         "yrf",
         "yash raj films",
@@ -75,39 +102,92 @@ object OriginalTrackMatcher {
         "aditya music",
         "lahari music",
         "think music",
+        "junglee music",
+        "times music",
+        "universal music india",
+        "warner music india",
+        "panoramic music",
     )
 
+    private val STOP_ARTIST_TOKENS = setOf(
+        "the", "and", "with", "by", "music", "records", "official", "topic", "vevo", "india", "company", "films", "entertainment",
+    )
+
+    private fun foldDiacritics(input: String): String =
+        Normalizer.normalize(input, Normalizer.Form.NFD).replace(COMBINING_MARKS, "")
+
     fun normalizeTitle(raw: String): String {
-        val cleaned = raw
+        val cleaned = foldDiacritics(raw)
+            .replace(TRAILING_PIPE, " ")
             .replace(NOISE_PARENS, " ")
+            .replace(TRAILING_FEAT, " ")
+            .replace(TRAILING_DASH_NOISE, " ")
             .substringBefore(" - Topic")
             .lowercase()
+            .replace(APOSTROPHES, "")
             .replace(NON_ALNUM, " ")
             .replace(WHITESPACE, " ")
             .trim()
         return cleaned
     }
 
+    /**
+     * Returns the clean primary artist name (strips VEVO/Topic/Official, splits multi-artist/featuring lists,
+     * and returns empty string if the credit is a generic record label like T-Series or Sony Music India).
+     */
+    fun extractPrimaryArtist(rawArtist: String): String {
+        val folded = foldDiacritics(rawArtist)
+            .replace(" - Topic", "", ignoreCase = true)
+            .replace(Regex("""\bvevo\b""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""vevo$""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\bofficial\b""", RegexOption.IGNORE_CASE), "")
+            .trim()
+        if (folded.isBlank()) return ""
+        val parts = folded.split(ARTIST_SPLIT).map { it.trim() }.filter { it.isNotBlank() }
+        val firstReal = parts.firstOrNull { part ->
+            val key = part.lowercase().replace(NON_ALNUM, " ").replace(WHITESPACE, " ").trim()
+            val compact = key.replace(" ", "")
+            key !in GENERIC_ARTIST_NAMES && compact !in GENERIC_ARTIST_NAMES
+        } ?: return ""
+        return firstReal
+    }
+
+    fun primaryArtistTokens(rawArtist: String): Set<String> {
+        val primary = extractPrimaryArtist(rawArtist)
+        if (primary.isBlank()) return emptySet()
+        return tokenizeArtistString(primary)
+    }
+
     fun extractArtistTokens(rawArtist: String): Set<String> {
-        val lower = rawArtist
+        val folded = foldDiacritics(rawArtist)
             .lowercase()
             .replace(" - topic", "")
-            .replace("vevo", "")
+            .replace(Regex("""vevo\b"""), "")
             .replace("official", "")
-            .replace("&", " ")
-            .replace("feat.", " ")
-            .replace("feat", " ")
-            .replace("ft.", " ")
-            .replace(" x ", " ")
-            .replace(",", " ")
-        if (lower.trim() in GENERIC_ARTIST_NAMES) return emptySet()
-        return lower
-            .replace(NON_ALNUM, " ")
-            .split(WHITESPACE)
+            .trim()
+        val normalizedFull = folded.replace(NON_ALNUM, " ").replace(WHITESPACE, " ").trim()
+        val compactFull = normalizedFull.replace(" ", "")
+        if (normalizedFull in GENERIC_ARTIST_NAMES || compactFull in GENERIC_ARTIST_NAMES) return emptySet()
+
+        val parts = folded.split(ARTIST_SPLIT)
             .map { it.trim() }
-            .filter { it.length >= 2 && it !in setOf("the", "and", "with", "by", "music", "records", "official") }
-            .toSet()
+            .filter { part ->
+                val norm = part.replace(NON_ALNUM, " ").replace(WHITESPACE, " ").trim()
+                val compact = norm.replace(" ", "")
+                norm.isNotBlank() && norm !in GENERIC_ARTIST_NAMES && compact !in GENERIC_ARTIST_NAMES
+            }
+        if (parts.isEmpty()) return emptySet()
+        return parts.flatMap { tokenizeArtistString(it) }.toSet()
     }
+
+    private fun tokenizeArtistString(text: String): Set<String> = text
+        .lowercase()
+        .replace(APOSTROPHES, "")
+        .replace(NON_ALNUM, " ")
+        .split(WHITESPACE)
+        .map { it.trim() }
+        .filter { it.length >= 2 && it !in STOP_ARTIST_TOKENS }
+        .toSet()
 
     fun isUnwantedVariant(candidateTitle: String, candidateArtist: String, targetTitle: String): Boolean {
         val candCombined = "${candidateTitle.lowercase()} ${candidateArtist.lowercase()}"
@@ -118,8 +198,8 @@ object OriginalTrackMatcher {
     }
 
     /**
-     * Returns a positive match score (>= 40 means verified original artist & song),
-     * or Int.MIN_VALUE when the candidate is a cover, remix, or different artist.
+     * Returns a positive match score (>= 45 means verified original artist & song),
+     * or Int.MIN_VALUE when the candidate is a cover, karaoke, 8D, slowed+reverb, lofi, or different artist.
      */
     fun scoreCandidate(
         candidate: Track,
@@ -140,30 +220,42 @@ object OriginalTrackMatcher {
         val candTitleWords = normCandTitle.split(' ').filter { it.length >= 2 }.toSet()
 
         val titleScore = when {
-            normCandTitle == normTargetTitle -> 70
-            normCandTitle.startsWith(normTargetTitle) || normTargetTitle.startsWith(normCandTitle) -> 55
-            normCandTitle.contains(normTargetTitle) || normTargetTitle.contains(normCandTitle) -> 45
-            targetTitleWords.isNotEmpty() -> {
-                val overlap = targetTitleWords.intersect(candTitleWords).size.toFloat() / targetTitleWords.size
-                if (overlap >= 0.7f) 38 else if (overlap >= 0.5f) 24 else return Int.MIN_VALUE
+            normCandTitle == normTargetTitle -> 72
+            normCandTitle.startsWith(normTargetTitle) || normTargetTitle.startsWith(normCandTitle) -> 60
+            normCandTitle.contains(normTargetTitle) || normTargetTitle.contains(normCandTitle) -> 50
+            targetTitleWords.isNotEmpty() && candTitleWords.isNotEmpty() -> {
+                val matched = targetTitleWords.intersect(candTitleWords).size
+                val overlapTarget = matched.toFloat() / targetTitleWords.size
+                val overlapCand = matched.toFloat() / candTitleWords.size
+                val bestOverlap = maxOf(overlapTarget, overlapCand)
+                when {
+                    overlapTarget >= 0.75f -> 46
+                    overlapTarget >= 0.55f || bestOverlap >= 0.75f -> 34
+                    overlapTarget >= 0.45f && matched >= 2 -> 24
+                    else -> return Int.MIN_VALUE
+                }
             }
             else -> return Int.MIN_VALUE
         }
 
+        val primaryTargetTokens = primaryArtistTokens(targetArtist)
         val targetArtistTokens = extractArtistTokens(targetArtist)
         val candArtistTokens = extractArtistTokens(candidate.artistText)
         val candTitleAndArtistTokens = candArtistTokens + extractArtistTokens(candidate.title)
 
         val artistScore = if (targetArtistTokens.isEmpty() || candArtistTokens.isEmpty()) {
-            24
+            28
         } else {
+            val primaryOverlap = primaryTargetTokens.intersect(candArtistTokens).size
             val exactArtistOverlap = targetArtistTokens.intersect(candArtistTokens).size
             val looseOverlap = targetArtistTokens.intersect(candTitleAndArtistTokens).size
             when {
+                primaryTargetTokens.isNotEmpty() && primaryOverlap == primaryTargetTokens.size -> 60
                 exactArtistOverlap == targetArtistTokens.size -> 60
-                exactArtistOverlap > 0 -> 45
-                looseOverlap > 0 -> 28
-                allowRelaxedArtist && titleScore >= 45 -> 12
+                primaryOverlap > 0 -> 50
+                exactArtistOverlap > 0 -> 44
+                looseOverlap > 0 -> 30
+                allowRelaxedArtist && titleScore >= 46 -> 16
                 else -> return Int.MIN_VALUE
             }
         }
@@ -172,11 +264,11 @@ object OriginalTrackMatcher {
         if (targetDurationMs > 20_000L && candidate.durationMs > 20_000L) {
             val diffSec = abs(targetDurationMs - candidate.durationMs) / 1000L
             durationScore = when {
-                diffSec <= 6L -> 25
-                diffSec <= 15L -> 15
-                diffSec <= 35L -> 5
-                diffSec <= 65L -> -15
-                else -> -55
+                diffSec <= 8L -> 25
+                diffSec <= 25L -> 18
+                diffSec <= 45L -> 5
+                diffSec <= 75L -> -10
+                else -> -45
             }
         } else if (candidate.durationMs in 1L..55_999L && targetDurationMs >= 90_000L) {
             // Reject short previews/ringtones for full songs
@@ -184,15 +276,15 @@ object OriginalTrackMatcher {
         }
 
         val total = titleScore + artistScore + durationScore
-        val threshold = if (allowRelaxedArtist) 50 else 60
+        val threshold = if (allowRelaxedArtist) 48 else 56
         return if (total >= threshold) total else Int.MIN_VALUE
     }
 
     /**
      * Ranks verified candidates from best to worst:
-     * 1) Strict artist + title studio originals first (zero covers/remixes).
+     * 1) Clean title + primary artist studio originals first (zero covers/karaoke/8D/slowed+reverb/lofi).
      * 2) If none matched (e.g., film label vs singer credit mismatch), relaxes only the artist
-     *    credit check while STILL strictly blocking covers, karaoke, slowed, and remixes.
+     *    credit check while STILL strictly blocking covers, karaoke, 8D, slowed+reverb, and lofi.
      */
     fun rankOriginals(
         candidates: List<Track>,

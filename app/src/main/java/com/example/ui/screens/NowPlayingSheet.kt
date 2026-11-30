@@ -96,6 +96,7 @@ import com.example.model.ArtworkTreatment
 import com.example.model.PlaybackState
 import com.example.model.PlaylistSummary
 import com.example.model.RepeatMode
+import com.example.model.SourceOrigin
 import com.example.model.Track
 import com.example.player.EqualiserProcessor
 import com.example.ui.design.AurisArtwork
@@ -228,7 +229,10 @@ fun NowPlayingSheet(
                     )
                 }
 
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
                     Text(
                         text = "Now Playing",
                         style = AurisType.TrackTitle.copy(
@@ -237,15 +241,57 @@ fun NowPlayingSheet(
                             color = AurisColors.Ink,
                         ),
                     )
-                    if (playback.heardFormat.isKnown) {
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = playback.heardFormat.badgeText,
-                            style = AurisType.MonoData.copy(
-                                fontSize = 10.sp,
-                                color = NeonCyan.copy(alpha = 0.85f),
-                            ),
-                        )
+                    val activeOrigin = playback.activeSource ?: if (track.source == SourceOrigin.LOCAL) SourceOrigin.LOCAL else null
+                    val sourceLabel = when (activeOrigin) {
+                        SourceOrigin.SAAVN -> "JioSaavn"
+                        SourceOrigin.YTMUSIC -> "YT Music"
+                        SourceOrigin.LOCAL -> "Local"
+                        else -> null
+                    }
+                    val sourceTint = when (activeOrigin) {
+                        SourceOrigin.SAAVN -> NeonCyan
+                        SourceOrigin.YTMUSIC -> NeonMagenta
+                        SourceOrigin.LOCAL -> NeonViolet
+                        else -> NeonCyan
+                    }
+                    if (sourceLabel != null || playback.heardFormat.isKnown) {
+                        Spacer(Modifier.height(3.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            if (sourceLabel != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(sourceTint.copy(alpha = 0.14f), CircleShape)
+                                        .border(0.65.dp, sourceTint.copy(alpha = 0.42f), CircleShape)
+                                        .padding(horizontal = 7.dp, vertical = 1.5.dp)
+                                        .testTag("np_source_pill"),
+                                ) {
+                                    Text(
+                                        text = sourceLabel,
+                                        style = AurisType.MonoData.copy(
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = sourceTint.copy(alpha = 0.92f),
+                                        ),
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                            if (playback.heardFormat.isKnown) {
+                                Text(
+                                    text = playback.heardFormat.badgeText,
+                                    style = AurisType.MonoData.copy(
+                                        fontSize = 10.sp,
+                                        color = NeonCyan.copy(alpha = 0.85f),
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                     }
                 }
 

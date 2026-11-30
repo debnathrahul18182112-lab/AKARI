@@ -43,6 +43,7 @@ class SaavnClient(private val http: OkHttpClient) {
 
     fun invalidateCachedStream(trackId: String, title: String? = null, artist: String? = null) {
         val rawId = trackId.removePrefix(ID_PREFIX)
+        encryptedUrlCache.remove(rawId)
         synchronized(streamLruCache) {
             streamLruCache.remove("id:$rawId:false")
             streamLruCache.remove("id:$rawId:true")
@@ -59,7 +60,7 @@ class SaavnClient(private val http: OkHttpClient) {
 
     private fun queryCacheKey(title: String, artist: String, dataSaver: Boolean): String {
         val cleanTitle = OriginalTrackMatcher.normalizeTitle(title).ifBlank { title.trim().lowercase() }
-        val primaryArtist = artist.substringBefore(",").trim().lowercase()
+        val primaryArtist = OriginalTrackMatcher.extractPrimaryArtist(artist).lowercase()
         return "q:$cleanTitle|$primaryArtist|$dataSaver"
     }
 
@@ -140,7 +141,7 @@ class SaavnClient(private val http: OkHttpClient) {
 
     suspend fun recommendationsByQuery(title: String, artist: String): List<Track> = withContext(Dispatchers.IO) {
         val cleanTitle = OriginalTrackMatcher.normalizeTitle(title).ifBlank { title.trim() }
-        val primaryArtist = artist.substringBefore(",").trim()
+        val primaryArtist = OriginalTrackMatcher.extractPrimaryArtist(artist)
         val query = listOf(cleanTitle, primaryArtist)
             .filter { it.isNotBlank() && !it.equals("Unknown Artist", ignoreCase = true) }
             .joinToString(" ")
@@ -151,15 +152,26 @@ class SaavnClient(private val http: OkHttpClient) {
         recommendations(best.id)
     }
 
-    suspend fun resolveStream(trackId: String, dataSaver: Boolean = false): PlayableStream? =
+    suspend fun resolveStream(
+        trackId: String,
+        dataSaver: Boolean = false,
+        bypassCache: Boolean = false,
+    ): PlayableStream? =
         withContext(Dispatchers.IO) {
             val rawId = trackId.removePrefix(ID_PREFIX)
             val cacheKey = "id:$rawId:$dataSaver"
-            synchronized(streamLruCache) { streamLruCache.get(cacheKey) }
-                ?.takeIf(::isFresh)
-                ?.let { return@withContext it }
+            if (bypassCache) {
+                encryptedUrlCache.remove(rawId)
+                synchronized(streamLruCache) { streamLruCache.remove(cacheKey) }
+            } else {
+                synchronized(streamLruCache) { streamLruCache.get(cacheKey) }
+                    ?.takeIf(::isFresh)
+                    ?.let { return@withContext it }
+            }
 
-            val encrypted = encryptedUrlCache[rawId] ?: fetchEncryptedMediaUrl(rawId) ?: return@withContext null
+            val encrypted = (if (bypassCache) null else encryptedUrlCache[rawId])
+                ?: fetchEncryptedMediaUrl(rawId)
+                ?: return@withContext null
             val has320 = has320Cache[rawId] ?: true
             val resolved = decryptAndVerifyMediaUrl(encrypted, dataSaver, has320) ?: return@withContext null
             val (streamUrl, kbps) = resolved
@@ -173,46 +185,65 @@ class SaavnClient(private val http: OkHttpClient) {
                 expiresAtMs = System.currentTimeMillis() + 3_600_000L,
                 isLocal = false,
                 cacheKey = "saavn:$rawId:$kbps",
+                resolvedSource = SourceOrigin.SAAVN,
             ).also { stream ->
                 synchronized(streamLruCache) { streamLruCache.put(cacheKey, stream) }
             }
         }
 
     /**
-     * Strict cross-platform lookup: ONLY resolves from JioSaavn when the candidate matches
-     * the exact original artist and title (never substitutes a cover or wrong singer).
-     * Results are stored in a 160-track LRU cache for instant replays and queue pre-resolution.
+     * Smart cross-platform lookup: resolves 320kbps/160kbps direct CDN streams from JioSaavn
+     * using clean title + primary artist token matching (and a title-only retry when combined
+     * query yields no ranked original match), while still rejecting covers, karaoke, 8D,
+     * slowed+reverb, and lofi edits.
      */
     suspend fun resolveByQuery(
         title: String,
         artist: String,
         durationMs: Long = 0L,
         dataSaver: Boolean = false,
+        bypassCache: Boolean = false,
     ): PlayableStream? = withContext(Dispatchers.IO) {
         val qKey = queryCacheKey(title, artist, dataSaver)
-        synchronized(queryStreamLruCache) { queryStreamLruCache.get(qKey) }
-            ?.takeIf(::isFresh)
-            ?.let { return@withContext it }
+        if (bypassCache) {
+            synchronized(queryStreamLruCache) { queryStreamLruCache.remove(qKey) }
+        } else {
+            synchronized(queryStreamLruCache) { queryStreamLruCache.get(qKey) }
+                ?.takeIf(::isFresh)
+                ?.let { return@withContext it }
+        }
 
         val cleanTitle = OriginalTrackMatcher.normalizeTitle(title).ifBlank { title.trim() }
-        val primaryArtist = artist.substringBefore(",").trim()
+        val primaryArtist = OriginalTrackMatcher.extractPrimaryArtist(artist)
         val queryWithArtist = listOf(cleanTitle, primaryArtist)
             .filter { it.isNotBlank() && !it.equals("Unknown Artist", ignoreCase = true) && !it.equals("YouTube", ignoreCase = true) }
             .joinToString(" ")
             .trim()
         if (queryWithArtist.isBlank()) return@withContext null
 
-        val hits = searchSongs(queryWithArtist, limit = 12).ifEmpty {
-            if (cleanTitle != queryWithArtist) searchSongs(cleanTitle, limit = 12) else emptyList()
-        }
-        val ranked = OriginalTrackMatcher.rankOriginals(
-            candidates = hits,
+        val primaryHits = fetchSaavnSearch(queryWithArtist, limit = 15)
+        var ranked = OriginalTrackMatcher.rankOriginals(
+            candidates = primaryHits,
             targetTitle = title,
             targetArtist = artist,
             targetDurationMs = durationMs,
         )
+
+        // If title + primaryArtist returned no verified original match (e.g., film credit or romanization mismatch),
+        // retry with clean title alone so songs available on JioSaavn still hit fast CDN!
+        if (ranked.isEmpty() && cleanTitle.isNotBlank() && !cleanTitle.equals(queryWithArtist, ignoreCase = true)) {
+            val titleHits = fetchSaavnSearch(cleanTitle, limit = 15)
+            val combined = (primaryHits + titleHits).distinctBy { it.id }
+            ranked = OriginalTrackMatcher.rankOriginals(
+                candidates = combined,
+                targetTitle = title,
+                targetArtist = artist,
+                targetDurationMs = durationMs,
+            )
+        }
+
         for (candidate in ranked.take(3)) {
-            resolveStream(candidate.id, dataSaver)?.let { stream ->
+            resolveStream(candidate.id, dataSaver = dataSaver, bypassCache = bypassCache)?.let { stream ->
                 synchronized(queryStreamLruCache) { queryStreamLruCache.put(qKey, stream) }
                 return@withContext stream
             }
