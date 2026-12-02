@@ -18,7 +18,7 @@ android {
     targetSdk = 36
     versionCode = 2_810_000
     versionName = "2.8.1"
-    val ghRepo = (System.getenv("GITHUB_REPOSITORY") ?: "debnathrahul18182112-lab/AKARI").replace("\"", "")
+    val ghRepo = (System.getenv("PUBLIC_RELEASE_REPO")?.takeIf { it.isNotBlank() } ?: "debnathrahul18182112-lab/AKARI-RELEASE").replace("\"", "")
     buildConfigField("String", "GITHUB_REPO", "\"$ghRepo\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

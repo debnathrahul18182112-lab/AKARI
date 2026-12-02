@@ -19,8 +19,8 @@ permissions:
   contents: write
 
 env:
-  APP_VERSION: "2.8.1"
-  APK_NAME: "AKARI-v2.8.1.apk"
+  PUBLIC_RELEASE_REPO: "debnathrahul18182112-lab/AKARI-RELEASE"
+  LATEST_APK_NAME: "AKARI-latest.apk"
 
 jobs:
   keep-keystore-alive:
@@ -36,13 +36,26 @@ jobs:
           fail-on-cache-miss: false
 
   build:
-    name: Build AKARI v2.8.1 Direct APK
+    name: Build AKARI Direct APK
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Resolve APP_VERSION from app/build.gradle.kts
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP_VERSION=$(sed -n 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n 1)
+          if [ -z "$APP_VERSION" ]; then
+            echo "Failed to read versionName from app/build.gradle.kts" >&2
+            exit 1
+          fi
+          echo "APP_VERSION=${APP_VERSION}" >> "$GITHUB_ENV"
+          echo "APK_NAME=AKARI-v${APP_VERSION}.apk" >> "$GITHUB_ENV"
+          echo "Resolved AKARI version: v${APP_VERSION}"
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -131,17 +144,19 @@ jobs:
 
           test -s my-upload-key.jks
 
-      - name: Build single AKARI APK
+      - name: Build signed R8 release APK
         run: gradle :app:assembleRelease --no-daemon --stacktrace
 
-      - name: Package direct APK (no ZIP)
+      - name: Package versioned and permanent latest APKs (no ZIP)
         shell: bash
         run: |
+          set -euo pipefail
           mkdir -p dist
           cp app/build/outputs/apk/release/app-release.apk "dist/${APK_NAME}"
-          ls -lh "dist/${APK_NAME}"
+          cp app/build/outputs/apk/release/app-release.apk "dist/${LATEST_APK_NAME}"
+          ls -lh "dist/${APK_NAME}" "dist/${LATEST_APK_NAME}"
 
-      - name: Publish direct APK to GitHub Releases (no ZIP extraction needed)
+      - name: Publish direct APKs to source repository GitHub Releases
         if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -149,26 +164,109 @@ jobs:
         run: |
           set -euo pipefail
           TAG="v${APP_VERSION}"
+          RELEASE_NOTES="Direct APK download (no ZIP). Includes both versioned (${APK_NAME}) and permanent (${LATEST_APK_NAME}) APKs signed with AKARI's permanent keystore for seamless in-place updates."
+
+          ASSETS=("dist/${APK_NAME}" "dist/${LATEST_APK_NAME}")
+          if [ -f akari-remote.json ]; then
+            ASSETS+=("akari-remote.json")
+          fi
+
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "dist/${APK_NAME}" --clobber
+            gh release upload "$TAG" "${ASSETS[@]}" --clobber
             gh release edit "$TAG" \
               --title "AKARI v${APP_VERSION}" \
-              --notes "Direct APK download (no ZIP). Signed with AKARI's permanent keystore for seamless in-place updates." \
+              --notes "$RELEASE_NOTES" \
               --latest
           else
-            gh release create "$TAG" "dist/${APK_NAME}" \
+            gh release create "$TAG" "${ASSETS[@]}" \
               --target "${GITHUB_SHA}" \
               --title "AKARI v${APP_VERSION}" \
-              --notes "Direct APK download (no ZIP). Signed with AKARI's permanent keystore for seamless in-place updates." \
+              --notes "$RELEASE_NOTES" \
               --latest
           fi
 
-          DIRECT_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${APK_NAME}"
+          SOURCE_VERSIONED_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${APK_NAME}"
+          PUBLIC_PERMANENT_URL="https://github.com/${PUBLIC_RELEASE_REPO}/releases/latest/download/${LATEST_APK_NAME}"
           {
             echo "## AKARI v${APP_VERSION} Direct APK Ready"
             echo ""
-            echo "Download normal \`.apk\` directly (NO \`.zip\`):"
-            echo "**[${APK_NAME}](${DIRECT_URL})**"
+            echo "- **Source Repo Versioned APK:** [${APK_NAME}](${SOURCE_VERSIONED_URL})"
+            echo "- **Permanent RahulHub Direct APK Link:** [${LATEST_APK_NAME}](${PUBLIC_PERMANENT_URL})"
             echo ""
-            echo "Signed with AKARI's permanent cached keystore so future updates install directly without uninstalling."
+            echo "Signed with AKARI's permanent cached keystore so future updates install directly in-place without uninstalling."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Mirror public release and remote config to AKARI-RELEASE
+        if: github.event_name != 'pull_request'
+        env:
+          PUBLIC_RELEASE_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="v${APP_VERSION}"
+          PUBLIC_VERSIONED_URL="https://github.com/${PUBLIC_RELEASE_REPO}/releases/download/${TAG}/${APK_NAME}"
+          PUBLIC_PERMANENT_URL="https://github.com/${PUBLIC_RELEASE_REPO}/releases/latest/download/${LATEST_APK_NAME}"
+
+          if [ -z "${PUBLIC_RELEASE_TOKEN:-}" ]; then
+            echo "PUBLIC_RELEASE_TOKEN is not configured; skipping public mirror without failing the build."
+            {
+              echo ""
+              echo "### Public Release Mirror Skipped (Optional Secret Not Set)"
+              echo "Add a repository secret named \`PUBLIC_RELEASE_TOKEN\` (PAT with \`Contents: Read and write\` on \`${PUBLIC_RELEASE_REPO}\`) once to enable automatic public mirroring while keeping your source repository private."
+              echo ""
+              echo "- **Future Permanent RahulHub Direct APK Link:** \`${PUBLIC_PERMANENT_URL}\`"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          export GH_TOKEN="$PUBLIC_RELEASE_TOKEN"
+          RELEASE_NOTES="AKARI v${APP_VERSION} public direct APK release. Signed with AKARI's permanent keystore for seamless in-place updates."
+
+          ASSETS=("dist/${APK_NAME}" "dist/${LATEST_APK_NAME}")
+          if [ -f akari-remote.json ]; then
+            ASSETS+=("akari-remote.json")
+          fi
+          if [ -f auris-remote.json ]; then
+            ASSETS+=("auris-remote.json")
+          fi
+
+          # Push akari-remote.json / auris-remote.json into the public release repo first
+          # (also initializes the default branch if AKARI-RELEASE was created empty)
+          for REMOTE_FILE in akari-remote.json auris-remote.json; do
+            if [ -f "$REMOTE_FILE" ]; then
+              CONTENT_B64=$(base64 -w 0 "$REMOTE_FILE")
+              EXISTING_SHA=$(gh api "repos/${PUBLIC_RELEASE_REPO}/contents/${REMOTE_FILE}" --jq '.sha' 2>/dev/null || true)
+              if [ -n "$EXISTING_SHA" ]; then
+                gh api --method PUT "repos/${PUBLIC_RELEASE_REPO}/contents/${REMOTE_FILE}" \
+                  -f message="Update ${REMOTE_FILE} for AKARI v${APP_VERSION}" \
+                  -f content="$CONTENT_B64" \
+                  -f sha="$EXISTING_SHA" >/dev/null 2>&1 || echo "Note: Could not update ${REMOTE_FILE} on ${PUBLIC_RELEASE_REPO} default branch (will still attach as release asset)."
+              else
+                gh api --method PUT "repos/${PUBLIC_RELEASE_REPO}/contents/${REMOTE_FILE}" \
+                  -f message="Add ${REMOTE_FILE} for AKARI v${APP_VERSION}" \
+                  -f content="$CONTENT_B64" >/dev/null 2>&1 || echo "Note: Could not create ${REMOTE_FILE} on ${PUBLIC_RELEASE_REPO} default branch (will still attach as release asset)."
+              fi
+            fi
+          done
+
+          if gh release view "$TAG" --repo "$PUBLIC_RELEASE_REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${ASSETS[@]}" --repo "$PUBLIC_RELEASE_REPO" --clobber
+            gh release edit "$TAG" \
+              --repo "$PUBLIC_RELEASE_REPO" \
+              --title "AKARI v${APP_VERSION}" \
+              --notes "$RELEASE_NOTES" \
+              --latest
+          else
+            gh release create "$TAG" "${ASSETS[@]}" \
+              --repo "$PUBLIC_RELEASE_REPO" \
+              --title "AKARI v${APP_VERSION}" \
+              --notes "$RELEASE_NOTES" \
+              --latest
+          fi
+
+          {
+            echo ""
+            echo "### Public Release Mirror Published (${PUBLIC_RELEASE_REPO})"
+            echo "- **Public Versioned APK:** [${APK_NAME}](${PUBLIC_VERSIONED_URL})"
+            echo "- **Permanent RahulHub Direct APK Link:** [${LATEST_APK_NAME}](${PUBLIC_PERMANENT_URL})"
           } >> "$GITHUB_STEP_SUMMARY"

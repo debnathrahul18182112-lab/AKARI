@@ -1,9 +1,10 @@
 {
   "githubOwner": "debnathrahul18182112-lab",
+  "githubRepo": "debnathrahul18182112-lab/AKARI-RELEASE",
   "latestVersion": "2.8.1",
   "latestVersionCode": 2810000,
   "releaseNotes": "AKARI v2.8.1: Zero-gap lookahead pre-resolve for the next 2 tracks with direct ExoPlayer staging (zero silence on track transitions even with screen off); smarter JioSaavn matching (±25s duration tolerance, clean title + primary artist matching, 320/160kbps CDN first while rejecting covers/karaoke/8D/slowed+reverb/lofi); faster cipher-free YouTube Music fallback (ANDROID_VR & IOS, 4s timeout) with instant 403/410 & stall auto-recover; subtle JioSaavn / YT Music / Local source badge on Now Playing.",
-  "downloadUrl": "https://github.com/debnathrahul18182112-lab/AKARI/releases/latest/download/AKARI-v2.8.1.apk",
+  "downloadUrl": "https://github.com/debnathrahul18182112-lab/AKARI-RELEASE/releases/latest/download/AKARI-latest.apk",
   "noticeTitle": "",
   "noticeMessage": "",
   "noticeUrl": "",

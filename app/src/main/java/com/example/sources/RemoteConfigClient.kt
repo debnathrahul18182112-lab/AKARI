@@ -31,9 +31,10 @@ data class RemoteConfigPayload(
 }
 
 /**
- * Fetches Live Remote Config (`auris-remote.json`) and GitHub Release metadata
- * without reinstalling the APK. Never downloads or executes code; updates simply
- * direct the user to their GitHub download page.
+ * Fetches Live Remote Config (`akari-remote.json` / `auris-remote.json`) and GitHub Release metadata
+ * from the public release repository (`debnathrahul18182112-lab/AKARI-RELEASE`) without reinstalling
+ * the APK. Never downloads or executes code; updates simply direct the user to the permanent Direct
+ * APK download link.
  */
 class RemoteConfigClient(private val http: OkHttpClient) {
 
@@ -41,10 +42,16 @@ class RemoteConfigClient(private val http: OkHttpClient) {
         githubRepoInput: String,
         customConfigUrl: String = "",
     ): RemoteConfigPayload? = withContext(Dispatchers.IO) {
-        val normalizedRepo = normalizeRepo(githubRepoInput.ifBlank { BuildConfig.GITHUB_REPO })
+        val normalizedRepo = resolvePublicReleaseRepo(githubRepoInput)
+        val permanentApkUrl = if (normalizedRepo.isNotBlank()) {
+            "https://github.com/$normalizedRepo/releases/latest/download/$PERMANENT_APK_NAME"
+        } else {
+            DEFAULT_PERMANENT_DOWNLOAD_URL
+        }
         val candidateUrls = buildList {
             if (customConfigUrl.isNotBlank()) add(customConfigUrl.trim())
             if (normalizedRepo.isNotBlank()) {
+                add("https://github.com/$normalizedRepo/releases/latest/download/akari-remote.json")
                 add("https://raw.githubusercontent.com/$normalizedRepo/main/akari-remote.json")
                 add("https://raw.githubusercontent.com/$normalizedRepo/master/akari-remote.json")
                 add("https://raw.githubusercontent.com/$normalizedRepo/main/auris-remote.json")
@@ -56,15 +63,12 @@ class RemoteConfigClient(private val http: OkHttpClient) {
         for (url in candidateUrls) {
             val json = getJson(url)
             if (json != null) {
-                val repoActionsUrl = if (normalizedRepo.isNotBlank()) {
-                    "https://github.com/$normalizedRepo/releases/latest"
-                } else ""
                 val rawDownload = json.optString("downloadUrl").trim()
                 configPayload = RemoteConfigPayload(
                     latestVersion = json.optString("latestVersion", BuildConfig.VERSION_NAME).trim().ifBlank { BuildConfig.VERSION_NAME },
                     latestVersionCode = json.optInt("latestVersionCode", BuildConfig.VERSION_CODE),
                     releaseNotes = json.optString("releaseNotes", "").trim(),
-                    downloadUrl = rawDownload.ifBlank { repoActionsUrl },
+                    downloadUrl = rawDownload.ifBlank { permanentApkUrl },
                     noticeTitle = json.optString("noticeTitle", "").trim(),
                     noticeMessage = json.optString("noticeMessage", "").trim(),
                     noticeUrl = json.optString("noticeUrl", "").trim(),
@@ -84,19 +88,25 @@ class RemoteConfigClient(private val http: OkHttpClient) {
                 val tag = releaseJson.optString("tag_name", "").trim().removePrefix("v").removePrefix("V")
                 val htmlUrl = releaseJson.optString("html_url", "").trim()
                 val body = releaseJson.optString("body", "").trim()
-                var apkAssetUrl = ""
+                var latestAssetUrl = ""
+                var fallbackApkAssetUrl = ""
                 val assets = releaseJson.optJSONArray("assets")
                 if (assets != null) {
                     for (i in 0 until assets.length()) {
                         val asset = assets.optJSONObject(i) ?: continue
                         val name = asset.optString("name", "")
-                        if (name.endsWith(".apk", ignoreCase = true)) {
-                            apkAssetUrl = asset.optString("browser_download_url", "").trim()
+                        val url = asset.optString("browser_download_url", "").trim()
+                        if (name.equals(PERMANENT_APK_NAME, ignoreCase = true) && url.isNotBlank()) {
+                            latestAssetUrl = permanentApkUrl
                             break
+                        }
+                        if (fallbackApkAssetUrl.isBlank() && name.endsWith(".apk", ignoreCase = true) && url.isNotBlank()) {
+                            fallbackApkAssetUrl = url
                         }
                     }
                 }
-                val bestUrl = apkAssetUrl.ifBlank { htmlUrl }.ifBlank { "https://github.com/$normalizedRepo/releases/latest" }
+                val apkAssetUrl = latestAssetUrl.ifBlank { fallbackApkAssetUrl }
+                val bestUrl = apkAssetUrl.ifBlank { htmlUrl }.ifBlank { permanentApkUrl }
                 if (tag.isNotBlank()) {
                     val base = configPayload ?: RemoteConfigPayload(sourceLabel = "GitHub · $normalizedRepo")
                     val releaseIsNewer = compareSemver(tag, base.latestVersion) > 0
@@ -114,7 +124,7 @@ class RemoteConfigClient(private val http: OkHttpClient) {
                 return@withContext RemoteConfigPayload(
                     latestVersion = BuildConfig.VERSION_NAME,
                     latestVersionCode = BuildConfig.VERSION_CODE,
-                    downloadUrl = "https://github.com/$normalizedRepo/releases/latest",
+                    downloadUrl = permanentApkUrl,
                     sourceLabel = "GitHub · $normalizedRepo",
                 )
             }
@@ -138,6 +148,25 @@ class RemoteConfigClient(private val http: OkHttpClient) {
     }.getOrNull()
 
     companion object {
+        const val PUBLIC_RELEASE_REPO = "debnathrahul18182112-lab/AKARI-RELEASE"
+        const val PERMANENT_APK_NAME = "AKARI-latest.apk"
+        const val DEFAULT_PERMANENT_DOWNLOAD_URL =
+            "https://github.com/$PUBLIC_RELEASE_REPO/releases/latest/download/$PERMANENT_APK_NAME"
+
+        private val LEGACY_PRIVATE_REPOS = setOf(
+            "debnathrahul18182112-lab/akari",
+            "debnathrahul18182112-lab/auris",
+        )
+
+        fun resolvePublicReleaseRepo(raw: String): String {
+            val candidate = normalizeRepo(raw.ifBlank { BuildConfig.GITHUB_REPO })
+            return if (candidate.isBlank() || candidate.lowercase() in LEGACY_PRIVATE_REPOS) {
+                normalizeRepo(BuildConfig.GITHUB_REPO).ifBlank { PUBLIC_RELEASE_REPO }
+            } else {
+                candidate
+            }
+        }
+
         fun normalizeRepo(raw: String): String {
             val clean = raw.trim()
                 .removePrefix("https://github.com/")
