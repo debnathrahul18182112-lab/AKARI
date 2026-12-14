@@ -16,8 +16,8 @@ android {
     applicationId = "com.rahul.auris"
     minSdk = 24
     targetSdk = 36
-    versionCode = 2_810_001
-    versionName = "2.8.2"
+    versionCode = 3_810_001
+    versionName = "2.8.3"
     val ghRepo = (System.getenv("PUBLIC_RELEASE_REPO")?.takeIf { it.isNotBlank() } ?: "debnathrahul18182112-lab/AKARI-RELEASE").replace("\"", "")
     buildConfigField("String", "GITHUB_REPO", "\"$ghRepo\"")
 
