@@ -60,7 +60,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -77,6 +79,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.model.PlaybackState
+import com.example.remote.DynamicLabsScreen
 import com.example.ui.account.YtSignInActivity
 import com.example.ui.design.AurisArtwork
 import com.example.ui.design.GlassCircleButton
@@ -126,6 +129,7 @@ fun AurisShell(vm: AurisViewModel) {
     val memberCardOpen by vm.memberCardOpen.collectAsStateWithLifecycle()
     val shareTrackCard by vm.shareTrackCard.collectAsStateWithLifecycle()
     val spotifyBridgeState by vm.spotifyBridgeState.collectAsStateWithLifecycle()
+    var showLabs by remember { mutableStateOf(false) }
 
     val hasAudioPermission by vm.hasAudioPermission.collectAsStateWithLifecycle()
     val localTracks by vm.localTracks.collectAsStateWithLifecycle()
@@ -397,6 +401,7 @@ fun AurisShell(vm: AurisViewModel) {
                     onOpenEqualiser = { vm.openDetail(DetailRoute.Equaliser) },
                     onOpenMusicFolders = { vm.openDetail(DetailRoute.MusicFolders) },
                     onOpenSpotifyBridge = vm::openSpotifyBridge,
+                    onOpenLabs = { showLabs = true },
                     onPickWallpaper = pickWallpaper,
                     onClearWallpaper = vm::clearCustomWallpaper,
                     onToggleAutoMatchWallpaperTheme = vm::setAutoMatchWallpaperTheme,
@@ -716,6 +721,11 @@ fun AurisShell(vm: AurisViewModel) {
                 payload = updatePayload,
                 onDismiss = vm::dismissUpdateDialog,
             )
+        }
+
+        // Eclipse Core Dynamic Labs Full-Screen Module Host
+        if (showLabs) {
+            DynamicLabsScreen(onBack = { showLabs = false })
         }
     }
 }

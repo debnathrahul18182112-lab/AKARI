@@ -47,6 +47,7 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.UploadFile
@@ -58,6 +59,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -82,6 +84,7 @@ import com.example.model.ArtworkTreatment
 import com.example.model.EqProfile
 import com.example.model.FolderSummary
 import com.example.model.LyricsStyle
+import com.example.remote.EclipseRemoteManager
 import com.example.ui.design.AurisColophon
 import com.example.ui.design.GlassPillButton
 import com.example.ui.design.GlassSegments
@@ -114,6 +117,7 @@ fun SettingsScreen(
     onOpenEqualiser: () -> Unit,
     onOpenMusicFolders: () -> Unit,
     onOpenSpotifyBridge: () -> Unit,
+    onOpenLabs: () -> Unit = {},
     onPickWallpaper: () -> Unit,
     onClearWallpaper: () -> Unit,
     onToggleAutoMatchWallpaperTheme: (Boolean) -> Unit,
@@ -124,6 +128,7 @@ fun SettingsScreen(
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
+    val eclipseRemoteConfig by EclipseRemoteManager.config.collectAsState()
 
     LazyColumn(
         modifier = Modifier
@@ -399,6 +404,21 @@ fun SettingsScreen(
                     }
                 },
             )
+        }
+
+        // Dynamic Labs Section (visible only when at least one remote module is enabled)
+        if (eclipseRemoteConfig.enabledModules.isNotEmpty()) {
+            item(key = "eclipse_labs_group") {
+                SettingsCardGroup(title = "LABS") {
+                    SettingsNavRow(
+                        title = "Labs",
+                        subtitle = "Explore experimental modules",
+                        icon = Icons.Rounded.Science,
+                        onClick = onOpenLabs,
+                        testTag = "settings_labs_row",
+                    )
+                }
+            }
         }
 
         // About Section

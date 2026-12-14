@@ -30,6 +30,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -54,6 +55,8 @@ import com.example.model.MoodChip
 import com.example.model.MoodGenreTile
 import com.example.model.PlaylistSummary
 import com.example.model.Track
+import com.example.remote.EclipseRemoteManager
+import com.example.remote.RemoteBannerCard
 import com.example.ui.DetailLoadState
 import com.example.ui.design.AurisColophon
 import com.example.ui.design.FolderCard
@@ -87,6 +90,9 @@ fun HomeScreen(
 ) {
     val context = LocalContext.current
     val listState = rememberLazyListState()
+    val eclipseConfig by EclipseRemoteManager.config.collectAsState()
+    val dismissedBannerId by EclipseRemoteManager.dismissedBannerId.collectAsState()
+    val showEclipseBanner = eclipseConfig.banner?.let { it.enabled && it.id != dismissedBannerId } == true
 
     val shouldLoadMore by remember {
         derivedStateOf {
@@ -160,6 +166,14 @@ fun HomeScreen(
                             style = AurisType.EditorialSub,
                         )
                     }
+                }
+            }
+
+            if (showEclipseBanner) {
+                item(key = "eclipse_remote_banner") {
+                    RemoteBannerCard(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
                 }
             }
 

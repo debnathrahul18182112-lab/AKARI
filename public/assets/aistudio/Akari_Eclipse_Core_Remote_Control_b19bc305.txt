@@ -1,0 +1,849 @@
+================================================================================
+AKARI — ECLIPSE CORE REMOTE CONTROL & DYNAMIC LABS MODULE
+Ready-to-Paste Google AI Studio Implementation Prompt & Source Code
+App ID: "akari" | Package: com.example.remote | Android API 26–35+
+================================================================================
+
+Paste this entire file into Google AI Studio for the AKARI project.
+
+--------------------------------------------------------------------------------
+STRICT GUARDRAILS (MUST FOLLOW)
+--------------------------------------------------------------------------------
+1. Do NOT run Gradle in preview.
+2. Do NOT modify any template-protected items in `app/build.gradle.kts`
+   (`signingConfigs`, `release`/`debug` `signingConfig`, existing `namespace` /
+   `applicationId`, `MainActivity` class/package declaration, `.env.example`,
+   `metadata.json`, or template plugins).
+3. In `app/build.gradle.kts`, increment the current `versionCode` by exactly 1
+   (leaving all signing and plugin blocks untouched).
+4. Do NOT add `BIND_ACCESSIBILITY_SERVICE` or any new Gradle dependencies.
+   Use only built-in Android/Kotlin APIs: `HttpURLConnection`, `org.json`,
+   `SharedPreferences`, `WebView`, Jetpack Compose Material 3, and Kotlin Coroutines.
+5. Keep all UI text 100% clean English. Support Android API 26–35+.
+6. Keep all existing AKARI features, playback engine, themes, and UI untouched.
+
+================================================================================
+STEP 1: CREATE `app/src/main/java/com/example/remote/EclipseRemoteConfig.kt`
+================================================================================
+
+```kotlin
+package com.example.remote
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class RemoteBanner(
+    val id: String = "",
+    val enabled: Boolean = false,
+    val title: String = "",
+    val message: String = "",
+    val ctaText: String = "",
+    val ctaUrl: String = "",
+    val severity: String = "info" // "info", "warning", "success", "error"
+)
+
+data class DynamicLabModule(
+    val id: String,
+    val title: String,
+    val description: String = "",
+    val enabled: Boolean = true,
+    val type: String = "url", // "url" or "inline_html"
+    val url: String = "",
+    val inlineHtml: String = ""
+)
+
+data class EclipseRemoteConfig(
+    val maintenanceMode: Boolean = false,
+    val maintenanceMessage: String = "AKARI is currently undergoing scheduled maintenance. Please check back shortly.",
+    val banner: RemoteBanner? = null,
+    val featureFlags: Map<String, Boolean> = emptyMap(),
+    val remoteVars: Map<String, String> = emptyMap(),
+    val dynamicModules: List<DynamicLabModule> = emptyList(),
+    val lastUpdatedMs: Long = 0L
+) {
+    val enabledModules: List<DynamicLabModule>
+        get() = dynamicModules.filter { it.enabled }
+
+    fun isFeatureEnabled(key: String, default: Boolean = false): Boolean =
+        featureFlags[key] ?: default
+
+    fun getRemoteVar(key: String, default: String = ""): String =
+        remoteVars[key] ?: default
+
+    companion object {
+        private const val DEFAULT_MAINTENANCE_MSG =
+            "AKARI is currently undergoing scheduled maintenance. Please check back shortly."
+
+        fun parseAppConfig(rawJson: String, appId: String, timestampMs: Long = System.currentTimeMillis()): EclipseRemoteConfig? {
+            if (rawJson.isBlank()) return null
+            return try {
+                val root = JSONObject(rawJson)
+                val appsObj = root.optJSONObject("apps") ?: return null
+                val appObj = appsObj.optJSONObject(appId) ?: return null
+
+                val maintenanceMode = appObj.optBoolean("maintenanceMode", false)
+                val maintenanceMessage = appObj.optString("maintenanceMessage", "")
+                    .trim()
+                    .ifEmpty { DEFAULT_MAINTENANCE_MSG }
+
+                val banner = parseBanner(appObj.optJSONObject("banner"))
+                val featureFlags = parseBooleanMap(appObj.optJSONObject("featureFlags"))
+                val remoteVars = parseStringMap(appObj.optJSONObject("remoteVars"))
+                val dynamicModules = parseDynamicModules(appObj.optJSONArray("dynamicModules"))
+
+                EclipseRemoteConfig(
+                    maintenanceMode = maintenanceMode,
+                    maintenanceMessage = maintenanceMessage,
+                    banner = banner,
+                    featureFlags = featureFlags,
+                    remoteVars = remoteVars,
+                    dynamicModules = dynamicModules,
+                    lastUpdatedMs = timestampMs
+                )
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        private fun parseBanner(obj: JSONObject?): RemoteBanner? {
+            if (obj == null) return null
+            val enabled = obj.optBoolean("enabled", false)
+            val title = obj.optString("title", "").trim()
+            val message = obj.optString("message", "").trim()
+            if (!enabled || (title.isEmpty() && message.isEmpty())) return null
+
+            val ctaText = obj.optString("ctaText", "")
+                .ifBlank { obj.optString("actionText", "") }
+                .trim()
+            val ctaUrl = obj.optString("ctaUrl", "")
+                .ifBlank { obj.optString("actionUrl", "") }
+                .trim()
+            val severity = obj.optString("severity", "")
+                .ifBlank { obj.optString("type", "info") }
+                .trim()
+                .lowercase()
+            val id = obj.optString("id", "").trim()
+                .ifEmpty { "${title.hashCode()}_${message.hashCode()}" }
+
+            return RemoteBanner(
+                id = id,
+                enabled = true,
+                title = title,
+                message = message,
+                ctaText = ctaText,
+                ctaUrl = ctaUrl,
+                severity = severity
+            )
+        }
+
+        private fun parseBooleanMap(obj: JSONObject?): Map<String, Boolean> {
+            if (obj == null) return emptyMap()
+            val result = LinkedHashMap<String, Boolean>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val value = obj.opt(key)
+                when (value) {
+                    is Boolean -> result[key] = value
+                    is String -> result[key] = value.equals("true", ignoreCase = true)
+                    is Number -> result[key] = value.toInt() != 0
+                }
+            }
+            return result
+        }
+
+        private fun parseStringMap(obj: JSONObject?): Map<String, String> {
+            if (obj == null) return emptyMap()
+            val result = LinkedHashMap<String, String>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                if (!obj.isNull(key)) {
+                    result[key] = obj.optString(key, "")
+                }
+            }
+            return result
+        }
+
+        private fun parseDynamicModules(arr: JSONArray?): List<DynamicLabModule> {
+            if (arr == null) return emptyList()
+            val list = ArrayList<DynamicLabModule>(arr.length())
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                val enabled = item.optBoolean("enabled", true)
+                val title = item.optString("title", "").trim()
+                val type = item.optString("type", "url").trim().lowercase()
+                val url = item.optString("url", "").trim()
+                val inlineHtml = item.optString("inline_html", "")
+                    .ifBlank { item.optString("inlineHtml", "") }
+                    .ifBlank { item.optString("html", "") }
+
+                if (title.isEmpty()) continue
+                if (type == "url" && url.isEmpty()) continue
+                if (type == "inline_html" && inlineHtml.isBlank()) continue
+
+                val id = item.optString("id", "").trim().ifEmpty { "lab_$i" }
+                val description = item.optString("description", "").trim()
+
+                list.add(
+                    DynamicLabModule(
+                        id = id,
+                        title = title,
+                        description = description,
+                        enabled = enabled,
+                        type = if (type == "inline_html") "inline_html" else "url",
+                        url = url,
+                        inlineHtml = inlineHtml
+                    )
+                )
+            }
+            return list
+        }
+    }
+}
+```
+
+================================================================================
+STEP 2: CREATE `app/src/main/java/com/example/remote/EclipseRemoteManager.kt`
+================================================================================
+
+```kotlin
+package com.example.remote
+
+import android.content.Context
+import android.content.SharedPreferences
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+
+object EclipseRemoteManager {
+    private const val APP_ID = "akari"
+
+    private const val PRIMARY_API_URL =
+        "https://api.github.com/repos/debnathrahul18182112-lab/Hikari-Deck/contents/remote-control/apps-config.json"
+    private const val FALLBACK_RAW_BASE_URL =
+        "https://raw.githubusercontent.com/debnathrahul18182112-lab/Hikari-Deck/main/remote-control/apps-config.json"
+
+    private const val TIMEOUT_MS = 6000
+    private const val MIN_REFRESH_INTERVAL_MS = 15_000L
+
+    private const val PREFS_NAME = "eclipse_remote_cache"
+    private const val KEY_CACHED_JSON = "cached_apps_config_json"
+    private const val KEY_CACHED_TS = "cached_apps_config_ts"
+    private const val KEY_DISMISSED_BANNER_ID = "dismissed_banner_id"
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val isInitialized = AtomicBoolean(false)
+    private val isRefreshing = AtomicBoolean(false)
+    private val lastRefreshAttemptMs = AtomicLong(0L)
+
+    @Volatile
+    private var prefs: SharedPreferences? = null
+
+    private val _config = MutableStateFlow(EclipseRemoteConfig())
+    val config: StateFlow<EclipseRemoteConfig> = _config.asStateFlow()
+
+    private val _dismissedBannerId = MutableStateFlow("")
+    val dismissedBannerId: StateFlow<String> = _dismissedBannerId.asStateFlow()
+
+    fun init(context: Context) {
+        if (!isInitialized.compareAndSet(false, true)) return
+        val appPrefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs = appPrefs
+
+        _dismissedBannerId.value = appPrefs.getString(KEY_DISMISSED_BANNER_ID, "").orEmpty()
+
+        val cachedJson = appPrefs.getString(KEY_CACHED_JSON, null)
+        val cachedTs = appPrefs.getLong(KEY_CACHED_TS, 0L)
+        if (!cachedJson.isNullOrBlank()) {
+            EclipseRemoteConfig.parseAppConfig(cachedJson, APP_ID, cachedTs)?.let { parsed ->
+                _config.value = parsed
+            }
+        }
+    }
+
+    fun refresh(force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force && (now - lastRefreshAttemptMs.get() < MIN_REFRESH_INTERVAL_MS)) {
+            return
+        }
+        if (!isRefreshing.compareAndSet(false, true)) return
+        lastRefreshAttemptMs.set(now)
+
+        scope.launch {
+            try {
+                val rawJson = fetchLiveConfigJson()
+                if (!rawJson.isNullOrBlank()) {
+                    val fetchedAt = System.currentTimeMillis()
+                    val parsed = EclipseRemoteConfig.parseAppConfig(rawJson, APP_ID, fetchedAt)
+                    if (parsed != null) {
+                        _config.value = parsed
+                        prefs?.edit()
+                            ?.putString(KEY_CACHED_JSON, rawJson)
+                            ?.putLong(KEY_CACHED_TS, fetchedAt)
+                            ?.apply()
+                    }
+                }
+            } finally {
+                isRefreshing.set(false)
+            }
+        }
+    }
+
+    fun dismissBanner(bannerId: String) {
+        _dismissedBannerId.value = bannerId
+        prefs?.edit()?.putString(KEY_DISMISSED_BANNER_ID, bannerId)?.apply()
+    }
+
+    fun isFeatureEnabled(key: String, default: Boolean = false): Boolean =
+        _config.value.isFeatureEnabled(key, default)
+
+    fun getRemoteVar(key: String, default: String = ""): String =
+        _config.value.getRemoteVar(key, default)
+
+    private suspend fun fetchLiveConfigJson(): String? = withContext(Dispatchers.IO) {
+        val primary = httpGet(
+            urlString = PRIMARY_API_URL,
+            headers = mapOf(
+                "Accept" to "application/vnd.github.raw+json",
+                "Cache-Control" to "no-cache",
+                "User-Agent" to "EclipseCore-Android"
+            )
+        )
+        if (primary != null) return@withContext primary
+
+        val fallbackUrl = "$FALLBACK_RAW_BASE_URL?t=${System.currentTimeMillis()}"
+        httpGet(
+            urlString = fallbackUrl,
+            headers = mapOf(
+                "Cache-Control" to "no-cache",
+                "User-Agent" to "EclipseCore-Android"
+            )
+        )
+    }
+
+    private fun httpGet(urlString: String, headers: Map<String, String>): String? {
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = (URL(urlString).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = TIMEOUT_MS
+                readTimeout = TIMEOUT_MS
+                useCaches = false
+                instanceFollowRedirects = true
+                headers.forEach { (k, v) -> setRequestProperty(k, v) }
+            }
+            val code = connection.responseCode
+            if (code == HttpURLConnection.HTTP_OK) {
+                BufferedReader(InputStreamReader(connection.inputStream, Charsets.UTF_8)).use { reader ->
+                    reader.readText()
+                }
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
+        } finally {
+            connection?.disconnect()
+        }
+    }
+}
+```
+
+================================================================================
+STEP 3: CREATE `app/src/main/java/com/example/remote/EclipseRemoteUi.kt`
+================================================================================
+
+```kotlin
+package com.example.remote
+
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.net.Uri
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Science
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+
+@Composable
+fun MaintenanceGate(
+    content: @Composable () -> Unit
+) {
+    val remoteConfig by EclipseRemoteManager.config.collectAsState()
+
+    if (remoteConfig.maintenanceMode) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 32.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.size(64.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Build,
+                            contentDescription = "Maintenance",
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(32.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(20.dp))
+                Text(
+                    text = "Maintenance in Progress",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = remoteConfig.maintenanceMessage,
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(24.dp))
+                Button(
+                    onClick = { EclipseRemoteManager.refresh(force = true) },
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Check Again")
+                }
+            }
+        }
+    } else {
+        content()
+    }
+}
+
+@Composable
+fun RemoteBannerCard(
+    modifier: Modifier = Modifier
+) {
+    val remoteConfig by EclipseRemoteManager.config.collectAsState()
+    val dismissedBannerId by EclipseRemoteManager.dismissedBannerId.collectAsState()
+    val banner = remoteConfig.banner ?: return
+    if (!banner.enabled || banner.id == dismissedBannerId) return
+
+    val context = LocalContext.current
+    val containerColor = when (banner.severity) {
+        "warning" -> MaterialTheme.colorScheme.tertiaryContainer
+        "error" -> MaterialTheme.colorScheme.errorContainer
+        "success" -> MaterialTheme.colorScheme.secondaryContainer
+        else -> MaterialTheme.colorScheme.primaryContainer
+    }
+    val contentColor = when (banner.severity) {
+        "warning" -> MaterialTheme.colorScheme.onTertiaryContainer
+        "error" -> MaterialTheme.colorScheme.onErrorContainer
+        "success" -> MaterialTheme.colorScheme.onSecondaryContainer
+        else -> MaterialTheme.colorScheme.onPrimaryContainer
+    }
+
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = containerColor,
+            contentColor = contentColor
+        )
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    if (banner.title.isNotEmpty()) {
+                        Text(
+                            text = banner.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = contentColor
+                        )
+                    }
+                    if (banner.message.isNotEmpty()) {
+                        if (banner.title.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                        }
+                        Text(
+                            text = banner.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = contentColor.copy(alpha = 0.9f)
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = { EclipseRemoteManager.dismissBanner(banner.id) },
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Dismiss banner",
+                        tint = contentColor,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            if (banner.ctaText.isNotEmpty() && banner.ctaUrl.startsWith("https://", ignoreCase = true)) {
+                Spacer(modifier = Modifier.height(8.dp))
+                TextButton(
+                    onClick = {
+                        runCatching {
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(banner.ctaUrl))
+                            context.startActivity(intent)
+                        }
+                    },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = banner.ctaText,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = contentColor
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DynamicLabsScreen(
+    onBack: () -> Unit
+) {
+    val remoteConfig by EclipseRemoteManager.config.collectAsState()
+    val modules = remoteConfig.enabledModules
+    var activeModule by remember { mutableStateOf<DynamicLabModule?>(null) }
+
+    BackHandler {
+        if (activeModule != null) {
+            activeModule = null
+        } else {
+            onBack()
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = activeModule?.title ?: "Labs",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                navigationIcon = {
+                    IconButton(
+                        onClick = {
+                            if (activeModule != null) {
+                                activeModule = null
+                            } else {
+                                onBack()
+                            }
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back"
+                        )
+                    }
+                }
+            )
+        }
+    ) { innerPadding ->
+        val selected = activeModule
+        if (selected != null) {
+            SandboxedLabWebView(
+                module = selected,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            )
+        } else if (modules.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "No Labs modules are currently enabled.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                items(modules, key = { it.id }) { module ->
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { activeModule = module },
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Science,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(24.dp)
+                            )
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = module.title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                if (module.description.isNotEmpty()) {
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = module.description,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronRight,
+                                contentDescription = "Open module",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun SandboxedLabWebView(
+    module: DynamicLabModule,
+    modifier: Modifier = Modifier
+) {
+    AndroidView(
+        modifier = modifier,
+        factory = { context ->
+            WebView(context).apply {
+                settings.apply {
+                    javaScriptEnabled = true
+                    domStorageEnabled = true
+                    allowFileAccess = false
+                    allowContentAccess = false
+                    setGeolocationEnabled(false)
+                    mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                    builtInZoomControls = false
+                    displayZoomControls = false
+                }
+                webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(
+                        view: WebView?,
+                        request: WebResourceRequest?
+                    ): Boolean {
+                        val scheme = request?.url?.scheme?.lowercase().orEmpty()
+                        // Block non-HTTPS navigation inside sandboxed Labs WebView
+                        return scheme != "https"
+                    }
+                }
+                loadModuleContent(this, module)
+            }
+        },
+        update = { webView ->
+            val currentTag = webView.tag as? String
+            val newTag = "${module.id}|${module.type}|${module.url}|${module.inlineHtml.hashCode()}"
+            if (currentTag != newTag) {
+                webView.tag = newTag
+                loadModuleContent(webView, module)
+            }
+        },
+        onRelease = { webView ->
+            webView.stopLoading()
+            webView.loadUrl("about:blank")
+            webView.destroy()
+        }
+    )
+}
+
+private fun loadModuleContent(webView: WebView, module: DynamicLabModule) {
+    if (module.type == "inline_html") {
+        webView.loadDataWithBaseURL(
+            "https://eclipse.labs.local/",
+            module.inlineHtml,
+            "text/html",
+            "UTF-8",
+            null
+        )
+    } else if (module.url.startsWith("https://", ignoreCase = true)) {
+        webView.loadUrl(module.url)
+    } else {
+        webView.loadDataWithBaseURL(
+            "https://eclipse.labs.local/",
+            "<html><body style='font-family:sans-serif;padding:24px;'>Only HTTPS Labs URLs are supported.</body></html>",
+            "text/html",
+            "UTF-8",
+            null
+        )
+    }
+}
+```
+
+================================================================================
+STEP 4: WIRE INTO EXISTING AKARI FILES
+================================================================================
+
+1. `app/src/main/java/com/example/MainActivity.kt`
+   - Import `com.example.remote.EclipseRemoteManager` and `com.example.remote.MaintenanceGate`.
+   - In `onCreate(savedInstanceState: Bundle?)`, right after `super.onCreate(savedInstanceState)`:
+     ```kotlin
+     EclipseRemoteManager.init(applicationContext)
+     EclipseRemoteManager.refresh(force = true)
+     ```
+   - Override `onResume()` in `MainActivity`:
+     ```kotlin
+     override fun onResume() {
+         super.onResume()
+         EclipseRemoteManager.refresh() // automatically throttled to every 15 seconds
+     }
+     ```
+   - Inside `setContent { ... AurisTheme(...) { ... } }`, wrap `AurisShell(vm = vm)` with `MaintenanceGate`:
+     ```kotlin
+     MaintenanceGate {
+         AurisShell(vm = vm)
+     }
+     ```
+
+2. `app/src/main/java/com/example/ui/screens/HomeScreen.kt`
+   - Import `com.example.remote.RemoteBannerCard`.
+   - Inside the Home screen's main `LazyColumn`, add the banner right at the top (above the first content section):
+     ```kotlin
+     item(key = "eclipse_remote_banner") {
+         RemoteBannerCard(
+             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+         )
+     }
+     ```
+
+3. `app/src/main/java/com/example/ui/screens/SettingsScreen.kt` & `AurisShell.kt`
+   - Import `com.example.remote.EclipseRemoteManager` and `com.example.remote.DynamicLabsScreen`.
+   - Pass an `onOpenLabs: () -> Unit` callback into `SettingsScreen` from `AurisShell` (or hold `var showLabs by remember { mutableStateOf(false) }` inside `SettingsScreen` / `AurisShell`).
+   - Inside `SettingsScreen`, observe `val remoteConfig by EclipseRemoteManager.config.collectAsState()`.
+   - Only when `remoteConfig.enabledModules.isNotEmpty()`, display a `"Labs"` row/button in Settings (using `Icons.Rounded.Science`, title `"Labs"`, subtitle `"Explore experimental modules"`) that opens `DynamicLabsScreen(onBack = { showLabs = false })`.
+
+4. `app/build.gradle.kts`
+   - ONLY increment the existing `versionCode` integer by `+1`.
+   - Do NOT modify `signingConfigs`, `buildTypes`, `namespace`, `applicationId`, plugins, or dependencies.
+
+================================================================================
+VERIFICATION CHECKLIST BEFORE FINISHING
+================================================================================
+- `APP_ID` is `"akari"`.
+- Primary fetch uses GitHub Contents API with `Accept: application/vnd.github.raw+json`, `Cache-Control: no-cache`, `User-Agent: EclipseCore-Android` (6000ms timeout).
+- Automatic fallback to `raw.githubusercontent.com` with `?t=${System.currentTimeMillis()}` on non-200 or network error.
+- Offline cache stored in `SharedPreferences` (`eclipse_remote_cache`) and loaded immediately on startup.
+- `onResume()` refresh throttled to 15 seconds.
+- `MaintenanceGate` wraps root `AurisShell`, `RemoteBannerCard` appears on `HomeScreen`, and `"Labs"` appears in `SettingsScreen` only when at least one dynamic module is enabled.
+- Zero new Gradle dependencies, zero `BIND_ACCESSIBILITY_SERVICE`, `versionCode` incremented by 1, template-protected config untouched.
+================================================================================

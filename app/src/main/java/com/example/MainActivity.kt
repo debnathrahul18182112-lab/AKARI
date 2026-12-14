@@ -15,6 +15,8 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.remote.EclipseRemoteManager
+import com.example.remote.MaintenanceGate
 import com.example.ui.AurisShell
 import com.example.ui.AurisViewModel
 import com.example.ui.theme.AurisTheme
@@ -28,6 +30,8 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        EclipseRemoteManager.init(applicationContext)
+        EclipseRemoteManager.refresh(force = true)
         captureIncomingIntent(intent)
 
         setContent {
@@ -60,9 +64,16 @@ class MainActivity : ComponentActivity() {
                 reduceMotion = settings.reduceMotion,
                 hapticsEnabled = settings.hapticsEnabled,
             ) {
-                AurisShell(vm = vm)
+                MaintenanceGate {
+                    AurisShell(vm = vm)
+                }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        EclipseRemoteManager.refresh()
     }
 
     override fun onNewIntent(intent: Intent) {
