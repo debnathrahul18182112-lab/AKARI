@@ -1,11 +1,7 @@
 {
-  "latestVersion": "2.9.0",
-  "latestVersionCode": 3810004,
-  "releaseNotes": [
-    "New Obsidian Blue & AMOLED Ghost 2-Theme Switcher in Settings",
-    "Instant silent in-app APK downloader with MB progress & signature verification",
-    "Migrated all endpoints and credits to @eclipse-lab-dev"
-  ],
-  "apkUrl": "https://github.com/eclipse-lab-dev/AKARI-RELEASE/releases/latest/download/AKARI-latest.apk",
-  "downloadUrl": "https://github.com/eclipse-lab-dev/AKARI-RELEASE/releases/latest/download/AKARI-latest.apk"
+  "latestVersion": "2.9.1",
+  "latestVersionCode": 3810005,
+  "releaseNotes": "[\"New Obsidian Blue & AMOLED Ghost 2-Theme Switcher in Settings\",\"Instant silent in-app APK downloader with MB progress & signature verification\",\"Migrated all endpoints and credits to @eclipse-lab-dev\"]",
+  "apkUrl": "https:\/\/github.com\/eclipse-lab-dev\/AKARI-RELEASE\/releases\/latest\/download\/AKARI-latest.apk",
+  "downloadUrl": "https:\/\/github.com\/eclipse-lab-dev\/AKARI-RELEASE\/releases\/latest\/download\/AKARI-latest.apk"
 }
