@@ -1,10 +1,10 @@
 {
-  "latestVersion": "3.1.1",
-  "latestVersionCode": 3810010,
+  "latestVersion": "3.1.2",
+  "latestVersionCode": 3810011,
   "releaseNotes": [
-    "New 6-theme vertical gradient system with Crimson default, Blue, Purple, Green, Orange, and AMOLED Black",
-    "Added dedicated Theme Screen with color swatches, built-in gradient wallpaper presets, and custom photo picker",
-    "Unified Plus Jakarta Sans typography, 12sp minimum readability, and 48dp minimum touch targets"
+    "Redesigned Mini Player with 16dp translucent/AMOLED cards, circular artwork, and swipe-up expansion",
+    "New Now Playing screen with circular album art progress ring, capsule action pill, 1-tap Lyrics button, and interactive waveform seek bar",
+    "Solid opaque Queue bottom sheet and updated Lyrics overlay matching the 6-theme Plus Jakarta Sans system"
   ],
   "apkUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk",
   "downloadUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk"

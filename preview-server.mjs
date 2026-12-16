@@ -15,8 +15,8 @@ function readRemoteMetadata() {
           .map((s) => s.trim())
           .filter(Boolean);
     return {
-      version: String(parsed.latestVersion || "3.1.1"),
-      versionCode: Number(parsed.latestVersionCode || 3810010),
+      version: String(parsed.latestVersion || "3.1.2"),
+      versionCode: Number(parsed.latestVersionCode || 3810011),
       notes,
       apkUrl: String(
         parsed.apkUrl ||
@@ -26,8 +26,8 @@ function readRemoteMetadata() {
     };
   } catch {
     return {
-      version: "3.1.1",
-      versionCode: 3810010,
+      version: "3.1.2",
+      versionCode: 3810011,
       notes: [],
       apkUrl: "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk",
     };

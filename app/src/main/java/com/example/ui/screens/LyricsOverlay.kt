@@ -10,6 +10,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,6 +36,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -51,6 +54,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -63,7 +67,6 @@ import com.example.model.LyricsStyle
 import com.example.model.PlaybackState
 import com.example.ui.design.GlassCircleButton
 import com.example.ui.design.GlassSegments
-import com.example.ui.design.aurisGlass
 import com.example.ui.theme.AurisColors
 import com.example.ui.theme.AurisMotion
 import com.example.ui.theme.AurisType
@@ -106,7 +109,7 @@ fun LyricsOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(AurisColors.Void)
+            .background(AurisColors.SurfaceElevated)
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
@@ -122,7 +125,11 @@ fun LyricsOverlay(
                 Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                     Text(
                         text = track.title,
-                        style = AurisType.TrackTitle,
+                        style = AurisType.TrackTitle.copy(
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = AurisColors.Ink,
+                        ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -131,7 +138,10 @@ fun LyricsOverlay(
                             append(track.artistText)
                             if (lyricsDoc != null) append(" · ${lyricsDoc.sourceName}")
                         },
-                        style = AurisType.TrackSubtitle,
+                        style = AurisType.TrackSubtitle.copy(
+                            fontSize = 12.sp,
+                            color = AurisColors.InkSecondary,
+                        ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -144,21 +154,36 @@ fun LyricsOverlay(
                     if (hasNonLatin) {
                         Box(
                             modifier = Modifier
+                                .defaultMinSize(minWidth = 64.dp, minHeight = 48.dp)
                                 .clip(CircleShape)
-                                .then(
-                                    if (romanise) Modifier.background(AurisColors.Ink, CircleShape)
-                                    else Modifier.aurisGlass(CircleShape),
-                                )
                                 .clickable(onClick = onToggleRomanise)
-                                .testTag("lyrics_romanise_pill")
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                .testTag("lyrics_romanise_pill"),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Text(
-                                text = "LATIN",
-                                style = AurisType.MicroCaps.copy(
-                                    color = if (romanise) AurisColors.Void else AurisColors.Ink,
-                                ),
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(
+                                        color = if (romanise) AurisColors.Accent else AurisColors.Surface,
+                                        shape = CircleShape,
+                                    )
+                                    .border(
+                                        width = 1.dp,
+                                        color = if (romanise) AurisColors.Accent else AurisColors.Hairline,
+                                        shape = CircleShape,
+                                    )
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "LATIN",
+                                    style = AurisType.CapsuleCaps.copy(
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (romanise) Color.White else AurisColors.Ink,
+                                    ),
+                                )
+                            }
                         }
                     }
 
@@ -179,15 +204,17 @@ fun LyricsOverlay(
                 }
             }
 
+            HorizontalDivider(color = AurisColors.Hairline)
+
             // Stage Body
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 when {
                     isLoading -> {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(
-                                color = AurisColors.Ink,
-                                strokeWidth = 1.5.dp,
-                                modifier = Modifier.size(30.dp),
+                                color = AurisColors.Accent,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(32.dp),
                             )
                         }
                     }
@@ -201,13 +228,21 @@ fun LyricsOverlay(
                         ) {
                             Text(
                                 text = "Silence on the page",
-                                style = AurisType.RoomScript.copy(fontSize = 42.sp, lineHeight = 46.sp),
+                                style = AurisType.RoomScript.copy(
+                                    fontSize = 30.sp,
+                                    lineHeight = 36.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = AurisColors.Ink,
+                                ),
                                 textAlign = TextAlign.Center,
                             )
                             Spacer(Modifier.height(10.dp))
                             Text(
                                 text = "No lyrics were found across the enabled libraries for this recording.",
-                                style = AurisType.EditorialBody,
+                                style = AurisType.EditorialBody.copy(
+                                    fontSize = 14.sp,
+                                    color = AurisColors.InkSecondary,
+                                ),
                                 textAlign = TextAlign.Center,
                             )
                         }
@@ -290,12 +325,14 @@ private fun VerseStage(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
                     .graphicsLayer {
                         this.alpha = alpha
                         scaleX = scale
                         scaleY = scale
                     }
-                    .clickable(enabled = doc.isSynced) { onSeek(line.startMs) },
+                    .clickable(enabled = doc.isSynced) { onSeek(line.startMs) }
+                    .padding(vertical = 4.dp),
                 horizontalAlignment = if (line.isRightAligned) Alignment.End else Alignment.Start,
             ) {
                 if (doc.isSynced && distance == 0 && line.words.isNotEmpty() && !romanise) {
@@ -313,15 +350,20 @@ private fun VerseStage(
                     }
                     Text(
                         text = annotated,
-                        style = AurisType.SectionEditorial.copy(fontSize = 28.sp, lineHeight = 36.sp),
+                        style = AurisType.SectionEditorial.copy(
+                            fontSize = 26.sp,
+                            lineHeight = 34.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
                         textAlign = align,
                     )
                 } else {
                     Text(
                         text = line.text,
                         style = AurisType.SectionEditorial.copy(
-                            fontSize = if (distance == 0) 28.sp else 23.sp,
-                            lineHeight = if (distance == 0) 36.sp else 30.sp,
+                            fontSize = if (distance == 0) 26.sp else 21.sp,
+                            lineHeight = if (distance == 0) 34.sp else 28.sp,
+                            fontWeight = if (distance == 0) FontWeight.Bold else FontWeight.SemiBold,
                             color = AurisColors.Ink,
                         ),
                         textAlign = align,
@@ -332,7 +374,7 @@ private fun VerseStage(
                     Text(
                         text = Romaniser.romanise(line.text),
                         style = AurisType.TrackSubtitle.copy(
-                            fontSize = 13.sp,
+                            fontSize = 14.sp,
                             color = AurisColors.InkSecondary,
                         ),
                         textAlign = align,
@@ -421,18 +463,25 @@ private fun ConstellationsStage(
             if (prevLine != null) {
                 Text(
                     text = prevLine.text,
-                    style = AurisType.EditorialBody.copy(color = AurisColors.InkTertiary),
+                    style = AurisType.EditorialBody.copy(
+                        fontSize = 14.sp,
+                        color = AurisColors.InkSecondary.copy(alpha = 0.65f),
+                    ),
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.clickable { onSeek(prevLine.startMs) },
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clickable { onSeek(prevLine.startMs) }
+                        .padding(vertical = 8.dp),
                 )
-                Spacer(Modifier.height(26.dp))
+                Spacer(Modifier.height(22.dp))
             }
             if (activeLine != null) {
                 Text(
                     text = activeLine.text,
                     style = AurisType.SectionEditorial.copy(
-                        fontSize = 30.sp,
-                        lineHeight = 38.sp,
+                        fontSize = 28.sp,
+                        lineHeight = 36.sp,
+                        fontWeight = FontWeight.Bold,
                         color = AurisColors.Ink,
                     ),
                     textAlign = TextAlign.Center,
@@ -441,18 +490,27 @@ private fun ConstellationsStage(
                     Spacer(Modifier.height(8.dp))
                     Text(
                         text = Romaniser.romanise(activeLine.text),
-                        style = AurisType.TrackSubtitle,
+                        style = AurisType.TrackSubtitle.copy(
+                            fontSize = 14.sp,
+                            color = AurisColors.InkSecondary,
+                        ),
                         textAlign = TextAlign.Center,
                     )
                 }
             }
             if (nextLine != null) {
-                Spacer(Modifier.height(26.dp))
+                Spacer(Modifier.height(22.dp))
                 Text(
                     text = nextLine.text,
-                    style = AurisType.EditorialBody.copy(color = AurisColors.InkSecondary.copy(alpha = 0.65f)),
+                    style = AurisType.EditorialBody.copy(
+                        fontSize = 14.sp,
+                        color = AurisColors.InkSecondary.copy(alpha = 0.65f),
+                    ),
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.clickable { onSeek(nextLine.startMs) },
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clickable { onSeek(nextLine.startMs) }
+                        .padding(vertical = 8.dp),
                 )
             }
         }
@@ -493,8 +551,8 @@ private fun ContinuousLineStage(
             }
             drawPath(
                 path = path,
-                color = AurisColors.Ink.copy(alpha = 0.24f),
-                style = Stroke(width = 2.2f, cap = StrokeCap.Round),
+                color = AurisColors.Accent.copy(alpha = 0.34f),
+                style = Stroke(width = 2.4f, cap = StrokeCap.Round),
             )
             // Illuminated nib position along the line
             val nibX = lineProgress * size.width
@@ -502,8 +560,8 @@ private fun ContinuousLineStage(
                 sin(lineProgress * 2.0 * PI * 1.6 + phase).toFloat() * amp * 0.65f +
                 cos(lineProgress * 2.0 * PI * 0.7 - phase * 0.6).toFloat() * amp * 0.35f
             drawCircle(
-                color = AurisColors.Ink,
-                radius = 5.dp.toPx(),
+                color = AurisColors.Accent,
+                radius = 5.5.dp.toPx(),
                 center = Offset(nibX, nibY),
             )
         }
@@ -520,19 +578,31 @@ private fun ContinuousLineStage(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     text = "LINE ${"%02d".format((activeIndex + 1).coerceAtLeast(1))} / ${"%02d".format(doc.lines.size)}",
-                    style = AurisType.MonoData,
+                    style = AurisType.MonoData.copy(
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = AurisColors.Accent,
+                    ),
                 )
                 Spacer(Modifier.height(14.dp))
                 Text(
                     text = activeLine?.text.orEmpty(),
-                    style = AurisType.RoomScript.copy(fontSize = 40.sp, lineHeight = 48.sp),
+                    style = AurisType.RoomScript.copy(
+                        fontSize = 32.sp,
+                        lineHeight = 40.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = AurisColors.Ink,
+                    ),
                     textAlign = TextAlign.Center,
                 )
                 if (activeLine != null && romanise && Romaniser.needsRomanisation(activeLine.text)) {
                     Spacer(Modifier.height(8.dp))
                     Text(
                         text = Romaniser.romanise(activeLine.text),
-                        style = AurisType.EditorialSub,
+                        style = AurisType.EditorialSub.copy(
+                            fontSize = 14.sp,
+                            color = AurisColors.InkSecondary,
+                        ),
                         textAlign = TextAlign.Center,
                     )
                 }
@@ -543,12 +613,16 @@ private fun ContinuousLineStage(
             if (next != null) {
                 Text(
                     text = next.text,
-                    style = AurisType.TrackSubtitle,
+                    style = AurisType.TrackSubtitle.copy(
+                        fontSize = 13.sp,
+                        color = AurisColors.InkSecondary,
+                    ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
-                        .padding(bottom = 18.dp)
-                        .clickable { onSeek(next.startMs) },
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clickable { onSeek(next.startMs) }
+                        .padding(vertical = 12.dp),
                 )
             } else {
                 Spacer(Modifier.height(18.dp))

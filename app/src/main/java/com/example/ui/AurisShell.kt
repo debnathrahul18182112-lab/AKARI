@@ -23,6 +23,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,6 +31,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -45,6 +47,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.LibraryMusic
@@ -53,30 +56,29 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -113,6 +115,7 @@ import com.example.ui.screens.UpdateAvailableOverlay
 import com.example.ui.screens.WallpaperBackdropLayer
 import com.example.ui.theme.AurisColors
 import com.example.ui.theme.AurisMotion
+import com.example.ui.theme.AurisPaletteTheme
 import com.example.ui.theme.AurisType
 import com.example.ui.theme.AurisWallpaperPreset
 import com.example.ui.theme.LocalHapticsEnabled
@@ -566,7 +569,7 @@ fun AurisShell(vm: AurisViewModel) {
                         playback = playback,
                         onClick = { vm.setNowPlayingOpen(true) },
                         onTogglePlayPause = vm::togglePlayPause,
-                        onSkipNext = vm::skipNext,
+                        onOpenQueue = { vm.setQueueOpen(true) },
                     )
                 }
 
@@ -591,6 +594,9 @@ fun AurisShell(vm: AurisViewModel) {
                 treatment = settings.artworkTreatment,
                 lyricsAvailable = lyricsDoc != null && !lyricsDoc!!.isEmpty,
                 lyricsDoc = lyricsDoc,
+                wallpaperPresetId = settings.wallpaperPresetId,
+                wallpaperPath = settings.wallpaperPath,
+                wallpaperDim = settings.wallpaperDim,
                 onClose = { vm.setNowPlayingOpen(false) },
                 onCycleTreatment = vm::cycleArtworkTreatment,
                 onTogglePlayPause = vm::togglePlayPause,
@@ -600,6 +606,7 @@ fun AurisShell(vm: AurisViewModel) {
                 onToggleShuffle = vm::toggleShuffle,
                 onCycleRepeat = vm::cycleRepeat,
                 onToggleLike = { current?.let(vm::toggleLike) },
+                onAddToPlaylist = { current?.let(vm::openAddToPlaylist) },
                 onOpenLyrics = { vm.setLyricsOpen(true) },
                 onOpenQueue = { vm.setQueueOpen(true) },
                 onOpenEqualiser = {
@@ -728,7 +735,7 @@ private fun MiniPlayerBar(
     playback: PlaybackState,
     onClick: () -> Unit,
     onTogglePlayPause: () -> Unit,
-    onSkipNext: () -> Unit,
+    onOpenQueue: () -> Unit,
 ) {
     val track = playback.currentTrack ?: return
     val progress = if (playback.durationMs > 0L) {
@@ -736,23 +743,43 @@ private fun MiniPlayerBar(
     } else 0f
     val arcBg = AurisColors.Hairline
     val arcAccent = AurisColors.Accent
+    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK
+    var verticalDrag by remember { mutableFloatStateOf(0f) }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .softSurface(shape = CircleShape, elevated = true, elevation = 8.dp)
+            .softSurface(
+                shape = RoundedCornerShape(16.dp),
+                elevated = isAmoled,
+            )
             .testTag("mini_player_bar")
+            .pointerInput(Unit) {
+                detectVerticalDragGestures(
+                    onDragStart = { verticalDrag = 0f },
+                    onDragCancel = { verticalDrag = 0f },
+                    onDragEnd = {
+                        if (verticalDrag < -36f) {
+                            onClick()
+                        }
+                        verticalDrag = 0f
+                    },
+                    onVerticalDrag = { _, dragAmount ->
+                        verticalDrag += dragAmount
+                    },
+                )
+            }
             .clickable(onClick = onClick)
-            .padding(start = 8.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
+            .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Circular vinyl disc mini artwork with progress ring
+        // Circular album artwork with thin active progress ring
         Box(
             modifier = Modifier.size(48.dp),
             contentAlignment = Alignment.Center,
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val stroke = 2.4.dp.toPx()
+                val stroke = 2.dp.toPx()
                 drawArc(
                     color = arcBg,
                     startAngle = -90f,
@@ -775,7 +802,7 @@ private fun MiniPlayerBar(
                 contentDescription = track.title,
                 seed = track.id,
                 modifier = Modifier
-                    .size(38.dp)
+                    .size(40.dp)
                     .clip(CircleShape)
                     .border(0.75.dp, AurisColors.SoftHighlight, CircleShape),
             )
@@ -785,45 +812,64 @@ private fun MiniPlayerBar(
 
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = track.title.uppercase(),
-                style = AurisType.CapsuleCaps.copy(fontSize = 12.sp),
+                text = track.title,
+                style = AurisType.TrackTitle.copy(
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = AurisColors.Ink,
+                ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            Spacer(Modifier.height(1.dp))
             Text(
                 text = track.artistText,
-                style = AurisType.TrackSubtitle,
+                style = AurisType.TrackSubtitle.copy(
+                    fontSize = 12.sp,
+                    color = AurisColors.InkSecondary,
+                ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
 
+        Spacer(Modifier.width(4.dp))
+
         Box(
             modifier = Modifier
-                .size(38.dp)
+                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                 .clip(CircleShape)
-                .background(AurisColors.Accent, CircleShape)
                 .testTag("mini_play_pause_button")
                 .clickable(onClick = onTogglePlayPause),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                contentDescription = if (playback.isPlaying) "Pause" else "Play",
-                tint = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.size(20.dp),
-            )
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(AurisColors.Accent, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = if (playback.isPlaying) "Pause" else "Play",
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
         }
 
-        IconButton(
-            onClick = onSkipNext,
+        Box(
             modifier = Modifier
-                .size(40.dp)
-                .testTag("mini_next_button"),
+                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                .clip(CircleShape)
+                .testTag("mini_queue_button")
+                .clickable(onClick = onOpenQueue),
+            contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = Icons.Rounded.SkipNext,
-                contentDescription = "Next track",
+                imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                contentDescription = "Open queue",
                 tint = AurisColors.InkSecondary,
                 modifier = Modifier.size(22.dp),
             )
