@@ -1,6 +1,5 @@
 package com.example.update
 
-import androidx.compose.runtime.Immutable
 import com.example.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -10,14 +9,6 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
-
-@Immutable
-data class ReleaseUpdateInfo(
-    val latestVersion: String,
-    val latestVersionCode: Int,
-    val releaseNotes: String,
-    val apkUrl: String,
-)
 
 /**
  * Instant 0-second update checker against the public eclipse-lab-dev/AKARI repository.

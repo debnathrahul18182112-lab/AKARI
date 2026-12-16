@@ -19,7 +19,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,6 +32,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -73,7 +73,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -89,6 +88,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -98,6 +98,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -147,6 +148,7 @@ fun SettingsScreen(
     onSyncYouTubeMusic: () -> Unit = {},
     onSignOutYouTubeMusic: () -> Unit = {},
     onBack: () -> Unit,
+    onOpenTheme: () -> Unit = {},
     onOpenEqualiser: () -> Unit,
     onOpenMusicFolders: () -> Unit,
     onOpenSpotifyBridge: () -> Unit,
@@ -176,79 +178,85 @@ fun SettingsScreen(
         BackHandler(onBack = navigateBack)
     }
 
-    AnimatedContent(
-        targetState = currentDestination,
-        transitionSpec = {
-            val forward = targetState != SettingsDestination.Root
-            (slideInHorizontally(tween(240)) { w -> if (forward) w / 4 else -w / 4 } + fadeIn(tween(200)))
-                .togetherWith(slideOutHorizontally(tween(220)) { w -> if (forward) -w / 5 else w / 5 } + fadeOut(tween(160)))
-        },
-        label = "settings_navigation",
-    ) { destination ->
-        if (destination == SettingsDestination.Labs) {
-            DynamicLabsScreen(
-                onBack = { currentDestination = SettingsDestination.Root },
-            )
-        } else {
-            Scaffold(
-                modifier = Modifier.fillMaxSize(),
-                containerColor = AurisColors.Void,
-                contentWindowInsets = WindowInsets.navigationBars,
-                topBar = {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(AurisColors.Void),
-                    ) {
-                        TopAppBar(
-                            modifier = Modifier.statusBarsPadding(),
-                            windowInsets = WindowInsets(0, 0, 0, 0),
-                            colors = TopAppBarDefaults.topAppBarColors(
-                                containerColor = AurisColors.Void,
-                                titleContentColor = AurisColors.Ink,
-                                navigationIconContentColor = AurisColors.Ink,
-                            ),
-                            title = {
-                                Text(
-                                    text = destination.title,
-                                    style = AurisType.SectionEditorial.copy(
-                                        fontSize = 20.sp,
-                                        fontWeight = FontWeight.Bold,
-                                    ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            },
-                            navigationIcon = {
-                                IconButton(
-                                    onClick = navigateBack,
-                                    modifier = Modifier.testTag("settings_top_back_button"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                        contentDescription = "Back",
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(AurisColors.BackgroundBrush),
+    ) {
+        AnimatedContent(
+            targetState = currentDestination,
+            transitionSpec = {
+                val forward = targetState != SettingsDestination.Root
+                (slideInHorizontally(tween(240)) { w -> if (forward) w / 4 else -w / 4 } + fadeIn(tween(200)))
+                    .togetherWith(slideOutHorizontally(tween(220)) { w -> if (forward) -w / 5 else w / 5 } + fadeOut(tween(160)))
+            },
+            label = "settings_navigation",
+        ) { destination ->
+            if (destination == SettingsDestination.Labs) {
+                DynamicLabsScreen(
+                    onBack = { currentDestination = SettingsDestination.Root },
+                )
+            } else {
+                Scaffold(
+                    modifier = Modifier.fillMaxSize(),
+                    containerColor = Color.Transparent,
+                    contentWindowInsets = WindowInsets.navigationBars,
+                    topBar = {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            TopAppBar(
+                                modifier = Modifier.statusBarsPadding(),
+                                windowInsets = WindowInsets(0, 0, 0, 0),
+                                colors = TopAppBarDefaults.topAppBarColors(
+                                    containerColor = Color.Transparent,
+                                    titleContentColor = AurisColors.Ink,
+                                    navigationIconContentColor = AurisColors.Ink,
+                                ),
+                                title = {
+                                    Text(
+                                        text = destination.title,
+                                        style = AurisType.SectionEditorial.copy(
+                                            fontSize = 20.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
-                                }
-                            },
+                                },
+                                navigationIcon = {
+                                    IconButton(
+                                        onClick = navigateBack,
+                                        modifier = Modifier
+                                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                            .testTag("settings_top_back_button"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                            contentDescription = "Back",
+                                        )
+                                    }
+                                },
+                            )
+                            HorizontalDivider(color = AurisColors.Hairline)
+                        }
+                    },
+                ) { innerPadding ->
+                    when (destination) {
+                        SettingsDestination.Root -> SettingsRootMenu(
+                            innerPadding = innerPadding,
+                            showLabs = eclipseRemoteConfig.enabledModules.isNotEmpty(),
+                            onSelectCategory = { currentDestination = it },
                         )
-                        HorizontalDivider(color = AurisColors.Hairline)
-                    }
-                },
-            ) { innerPadding ->
-                when (destination) {
-                    SettingsDestination.Root -> SettingsRootMenu(
-                        innerPadding = innerPadding,
-                        showLabs = eclipseRemoteConfig.enabledModules.isNotEmpty(),
-                        onSelectCategory = { currentDestination = it },
-                    )
-                    SettingsDestination.Appearance -> SettingsAppearanceSubScreen(
-                        innerPadding = innerPadding,
-                        settings = settings,
-                        onPickWallpaper = onPickWallpaper,
-                        onClearWallpaper = onClearWallpaper,
-                        onToggleAutoMatchWallpaperTheme = onToggleAutoMatchWallpaperTheme,
-                        onUpdateSettings = onUpdateSettings,
-                    )
+                        SettingsDestination.Appearance -> SettingsAppearanceSubScreen(
+                            innerPadding = innerPadding,
+                            settings = settings,
+                            onOpenTheme = onOpenTheme,
+                            onPickWallpaper = onPickWallpaper,
+                            onClearWallpaper = onClearWallpaper,
+                            onToggleAutoMatchWallpaperTheme = onToggleAutoMatchWallpaperTheme,
+                            onUpdateSettings = onUpdateSettings,
+                        )
                     SettingsDestination.AudioPlayback -> SettingsAudioSubScreen(
                         innerPadding = innerPadding,
                         settings = settings,
@@ -295,7 +303,8 @@ fun SettingsScreen(
                         onCheckUpdates = onCheckUpdates,
                         onOpenUpdateSheet = onOpenUpdateSheet,
                     )
-                    SettingsDestination.Labs -> Unit
+                        SettingsDestination.Labs -> Unit
+                    }
                 }
             }
         }
@@ -311,7 +320,6 @@ private fun SettingsRootMenu(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(AurisColors.Void)
             .padding(innerPadding)
             .testTag("settings_list"),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 18.dp),
@@ -390,18 +398,19 @@ private fun SettingsCategoryCard(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .defaultMinSize(minHeight = 64.dp)
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
-            .aurisGlass(RoundedCornerShape(20.dp))
+            .aurisGlass(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 15.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
                 .size(42.dp)
-                .clip(RoundedCornerShape(13.dp))
+                .clip(RoundedCornerShape(12.dp))
                 .background(AurisColors.SurfaceElevated)
-                .border(1.dp, AurisColors.Hairline, RoundedCornerShape(13.dp)),
+                .border(1.dp, AurisColors.Hairline, RoundedCornerShape(12.dp)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -441,6 +450,7 @@ private fun SettingsCategoryCard(
 private fun SettingsAppearanceSubScreen(
     innerPadding: PaddingValues,
     settings: AurisSettings,
+    onOpenTheme: () -> Unit,
     onPickWallpaper: () -> Unit,
     onClearWallpaper: () -> Unit,
     onToggleAutoMatchWallpaperTheme: (Boolean) -> Unit,
@@ -449,14 +459,25 @@ private fun SettingsAppearanceSubScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(AurisColors.Void)
             .padding(innerPadding)
             .testTag("settings_appearance_list"),
         contentPadding = PaddingValues(vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
+        item(key = "theme_studio_group") {
+            SettingsCardGroup(title = "THEME & WALLPAPERS") {
+                SettingsNavRow(
+                    title = "Theme & Wallpapers",
+                    subtitle = "${AurisPaletteTheme.byId(settings.themeId).label} · Color swatches, presets & custom photo",
+                    icon = Icons.Rounded.Palette,
+                    onClick = onOpenTheme,
+                    testTag = "settings_theme_row",
+                )
+            }
+        }
+
         item(key = "theme_font_group") {
-            SettingsCardGroup(title = "THEME & TYPOGRAPHY") {
+            SettingsCardGroup(title = "QUICK COLOR & TYPOGRAPHY") {
                 ThemePickerRow(
                     selectedThemeId = settings.themeId,
                     onSelectTheme = { id -> onUpdateSettings { it.copy(themeId = id) } },
@@ -540,7 +561,6 @@ private fun SettingsAudioSubScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(AurisColors.Void)
             .padding(innerPadding)
             .testTag("settings_audio_list"),
         contentPadding = PaddingValues(vertical = 18.dp),
@@ -666,7 +686,6 @@ private fun SettingsAccountSubScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(AurisColors.Void)
             .padding(innerPadding)
             .testTag("settings_account_list"),
         contentPadding = PaddingValues(vertical = 18.dp),
@@ -698,7 +717,6 @@ private fun SettingsLibrarySubScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(AurisColors.Void)
             .padding(innerPadding)
             .testTag("settings_library_list"),
         contentPadding = PaddingValues(vertical = 18.dp),
@@ -761,7 +779,6 @@ private fun SettingsUpdatesAboutSubScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(AurisColors.Void)
             .padding(innerPadding)
             .testTag("settings_updates_list"),
         contentPadding = PaddingValues(vertical = 18.dp),
@@ -920,8 +937,8 @@ fun EqualiserScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    listOf("20Hz", "100Hz", "500Hz", "2kHz", "8kHz", "20kHz").forEach { freq ->
-                        Text(text = freq, style = AurisType.MonoData.copy(fontSize = 9.sp))
+                    listOf("20Hz", "500Hz", "2kHz", "20kHz").forEach { freq ->
+                        Text(text = freq, style = AurisType.MonoData.copy(fontSize = 12.sp))
                     }
                 }
             }
@@ -1244,7 +1261,7 @@ private fun SettingsCardGroup(
             modifier = Modifier
                 .fillMaxWidth()
                 .aurisGlass(
-                    shape = RoundedCornerShape(22.dp),
+                    shape = RoundedCornerShape(16.dp),
                     neonBorder = AurisColors.IsGlowy,
                     pinkLead = pinkLead,
                 ),
@@ -1265,12 +1282,18 @@ private fun SettingsToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .defaultMinSize(minHeight = 56.dp)
             .padding(horizontal = 18.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(text = title, style = AurisType.TrackTitle)
+            Text(
+                text = title,
+                style = AurisType.TrackTitle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             Spacer(Modifier.height(2.dp))
             Text(text = subtitle, style = AurisType.TrackSubtitle)
         }
@@ -1286,22 +1309,28 @@ private fun SettingsToggleRow(
 private fun SettingsNavRow(
     title: String,
     subtitle: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     onClick: () -> Unit,
     testTag: String? = null,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .defaultMinSize(minHeight = 56.dp)
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
             .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 16.dp),
+            .padding(horizontal = 18.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, contentDescription = null, tint = AurisColors.Ink, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, style = AurisType.TrackTitle)
+            Text(
+                text = title,
+                style = AurisType.TrackTitle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             Spacer(Modifier.height(2.dp))
             Text(text = subtitle, style = AurisType.TrackSubtitle)
         }
@@ -1346,6 +1375,7 @@ private fun ArtworkTreatmentPickerRow(
                 val isSelected = t == selected
                 Box(
                     modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
                         .testTag("artwork_treatment_${t.name.lowercase()}")
                         .clip(CircleShape)
                         .then(
@@ -1355,16 +1385,18 @@ private fun ArtworkTreatmentPickerRow(
                                 .border(0.75.dp, AurisColors.HairlineStrong, CircleShape),
                         )
                         .clickable { onSelect(t) }
-                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = t.label,
                         style = AurisType.CapsuleCaps.copy(
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             letterSpacing = 0.6.sp,
                             color = if (isSelected) MaterialTheme.colorScheme.onPrimary else AurisColors.Ink,
                         ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -1387,69 +1419,87 @@ private fun ThemePickerRow(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column {
-            Text(text = "App Theme", style = AurisType.TrackTitle)
-            Text(text = "${active.label} · ${active.tagline}", style = AurisType.TrackSubtitle)
+            Text(
+                text = "App Theme",
+                style = AurisType.TrackTitle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "${active.label} · ${active.tagline}",
+                style = AurisType.TrackSubtitle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            themes.forEach { entry ->
-                val isSelected = entry.id == active.id
-                Surface(
-                    onClick = { onSelectTheme(entry.id) },
-                    shape = RoundedCornerShape(16.dp),
-                    color = entry.palette.surface,
-                    border = BorderStroke(
-                        width = if (isSelected) 1.5.dp else 1.dp,
-                        color = if (isSelected) entry.palette.accent else entry.palette.hairline,
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("theme_pill_${entry.id}"),
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            themes.chunked(3).forEach { rowThemes ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
+                    rowThemes.forEach { entry ->
+                        val isSelected = entry.id == active.id
+                        val isAmoled = entry == AurisPaletteTheme.AMOLED_BLACK
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 72.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onSelectTheme(entry.id) }
+                                .padding(vertical = 6.dp, horizontal = 4.dp)
+                                .testTag("theme_pill_${entry.id}"),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(14.dp)
-                                        .clip(CircleShape)
-                                        .background(entry.palette.canvas)
-                                        .border(1.dp, entry.palette.hairline, CircleShape),
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .size(14.dp)
-                                        .clip(CircleShape)
-                                        .background(entry.palette.accent),
-                                )
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        brush = if (isAmoled) {
+                                            Brush.verticalGradient(listOf(Color(0xFF000000), Color(0xFF0E0E12)))
+                                        } else {
+                                            Brush.verticalGradient(listOf(entry.palette.accent, entry.palette.canvasTop))
+                                        },
+                                        shape = CircleShape,
+                                    )
+                                    .border(
+                                        width = if (isSelected) 2.5.dp else 1.dp,
+                                        color = if (isSelected) Color.White else AurisColors.HairlineStrong,
+                                        shape = CircleShape,
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (isSelected) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = "Selected",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                } else if (isAmoled) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(10.dp)
+                                            .clip(CircleShape)
+                                            .background(entry.palette.accent, CircleShape),
+                                    )
+                                }
                             }
-                            if (isSelected) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Check,
-                                    contentDescription = "Selected",
-                                    tint = entry.palette.accent,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
+                            Text(
+                                text = entry.label,
+                                style = AurisType.TrackSubtitle.copy(
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isSelected) AurisColors.Ink else AurisColors.InkSecondary,
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                            )
                         }
-                        Text(
-                            text = entry.label,
-                            style = AurisType.TrackTitle.copy(
-                                fontSize = 12.sp,
-                                color = entry.palette.primary,
-                            ),
-                            maxLines = 2,
-                        )
                     }
                 }
             }
@@ -1742,7 +1792,7 @@ private fun YouTubeMusicAccountCard(
                         text = if (signedIn) "CONNECTED" else "GUEST",
                         style = AurisType.MicroCaps.copy(
                             color = if (signedIn) AurisColors.Accent else AurisColors.InkSecondary,
-                            fontSize = 9.sp,
+                            fontSize = 12.sp,
                         ),
                     )
                 }

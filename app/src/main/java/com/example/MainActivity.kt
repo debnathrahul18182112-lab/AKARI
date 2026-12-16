@@ -50,7 +50,7 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(settings.fullScreen, settings.themeId) {
                 val controller = WindowCompat.getInsetsController(window, window.decorView)
-                val isLightTheme = settings.themeId == "ice_mist"
+                val isLightTheme = false
                 controller.isAppearanceLightStatusBars = isLightTheme
                 controller.isAppearanceLightNavigationBars = isLightTheme
                 controller.systemBarsBehavior =

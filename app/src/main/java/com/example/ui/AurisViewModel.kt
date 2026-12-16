@@ -68,6 +68,7 @@ sealed interface DetailRoute {
     data object Moods : DetailRoute
     data class Browse(val browseId: String, val params: String?, val title: String) : DetailRoute
     data object Settings : DetailRoute
+    data object Theme : DetailRoute
     data object Equaliser : DetailRoute
     data object MusicFolders : DetailRoute
 }
@@ -393,7 +394,7 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
             DetailRoute.Moods -> loadMoods()
             is DetailRoute.Browse -> loadBrowse(route.browseId, route.params, route.title)
             DetailRoute.MusicFolders -> refreshLocalAudio()
-            DetailRoute.Settings, DetailRoute.Equaliser -> Unit
+            DetailRoute.Settings, DetailRoute.Theme, DetailRoute.Equaliser -> Unit
         }
     }
 
@@ -893,10 +894,27 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
                 val (savedPath, matchedThemeId) = result
                 app.settingsStore.update { s ->
                     s.copy(
+                        wallpaperPresetId = com.example.ui.theme.AurisWallpaperPreset.NONE.id,
                         wallpaperPath = savedPath,
                         themeId = if (s.autoMatchWallpaperTheme && matchedThemeId != null) matchedThemeId else s.themeId,
                     )
                 }
+            }
+        }
+    }
+
+    fun selectWallpaperPreset(presetId: String) {
+        val prev = settings.value.wallpaperPath
+        val resolved = com.example.ui.theme.AurisWallpaperPreset.byId(presetId)
+        app.settingsStore.update { s ->
+            s.copy(
+                wallpaperPresetId = resolved.id,
+                wallpaperPath = "",
+            )
+        }
+        if (prev.isNotBlank()) {
+            viewModelScope.launch(Dispatchers.IO) {
+                runCatching { File(prev).delete() }
             }
         }
     }
@@ -940,6 +958,8 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
             bmp.getPixels(pixels, 0, w, 0, 0, w, h)
             val hsv = FloatArray(3)
             var totalWeight = 0f
+            var sumSin = 0.0
+            var sumCos = 0.0
 
             for (px in pixels) {
                 if (android.graphics.Color.alpha(px) < 128) continue
@@ -947,7 +967,11 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
                 val sat = hsv[1]
                 val value = hsv[2]
                 if (sat < 0.22f || value < 0.18f || value > 0.97f) continue
-                totalWeight += sat * sat * value
+                val weight = sat * sat * value
+                val rad = Math.toRadians(hsv[0].toDouble())
+                sumSin += kotlin.math.sin(rad) * weight
+                sumCos += kotlin.math.cos(rad) * weight
+                totalWeight += weight
             }
 
             val avgValue = pixels.takeIf { it.isNotEmpty() }?.let { arr ->
@@ -959,10 +983,25 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
                 sumV / arr.size
             } ?: 0.5f
 
+            if (totalWeight <= 0.01f && avgValue < 0.22f) {
+                return@runCatching com.example.ui.theme.AurisPaletteTheme.AMOLED_BLACK.id
+            }
+
+            val dominantHue = if (totalWeight > 0.01f) {
+                var deg = Math.toDegrees(kotlin.math.atan2(sumSin, sumCos))
+                if (deg < 0.0) deg += 360.0
+                deg.toFloat()
+            } else {
+                0f
+            }
+
             when {
-                avgValue >= 0.66f -> com.example.ui.theme.AurisPaletteTheme.ICE_MIST.id
-                totalWeight <= 0.01f && avgValue < 0.28f -> com.example.ui.theme.AurisPaletteTheme.AMOLED_GHOST.id
-                else -> com.example.ui.theme.AurisPaletteTheme.OBSIDIAN_BLUE.id
+                totalWeight <= 0.01f -> com.example.ui.theme.AurisPaletteTheme.CRIMSON.id
+                dominantHue in 20f..58f -> com.example.ui.theme.AurisPaletteTheme.ORANGE.id
+                dominantHue in 58f..170f -> com.example.ui.theme.AurisPaletteTheme.GREEN.id
+                dominantHue in 170f..255f -> com.example.ui.theme.AurisPaletteTheme.BLUE.id
+                dominantHue in 255f..315f -> com.example.ui.theme.AurisPaletteTheme.PURPLE.id
+                else -> com.example.ui.theme.AurisPaletteTheme.CRIMSON.id
             }
         } finally {
             bmp.recycle()

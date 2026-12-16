@@ -178,21 +178,27 @@ fun GlassCircleButton(
     Box(
         modifier = modifier
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
-            .size(size)
-            .graphicsLayer { scaleX = scale; scaleY = scale }
-            .softSurface(CircleShape, elevated = true)
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             .clickable(interactionSource = interaction, indication = null) {
                 if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 onClick()
             },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = tint,
-            modifier = Modifier.size(iconSize),
-        )
+        Box(
+            modifier = Modifier
+                .size(size)
+                .graphicsLayer { scaleX = scale; scaleY = scale }
+                .softSurface(CircleShape, elevated = true),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = tint,
+                modifier = Modifier.size(iconSize),
+            )
+        }
     }
 }
 
@@ -726,14 +732,14 @@ fun FolderCard(
                 Column(modifier = Modifier.align(Alignment.BottomStart)) {
                     Text(
                         text = title.uppercase(),
-                        style = AurisType.CapsuleCaps.copy(fontSize = 11.sp),
+                        style = AurisType.CapsuleCaps.copy(fontSize = 12.sp),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = subtitle,
-                        style = AurisType.TrackSubtitle.copy(fontSize = 10.sp),
+                        style = AurisType.TrackSubtitle.copy(fontSize = 12.sp),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )

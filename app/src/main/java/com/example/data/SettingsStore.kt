@@ -5,6 +5,8 @@ import androidx.compose.runtime.Immutable
 import com.example.BuildConfig
 import com.example.model.ArtworkTreatment
 import com.example.model.LyricsStyle
+import com.example.ui.theme.AurisPaletteTheme
+import com.example.ui.theme.AurisWallpaperPreset
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -35,9 +37,10 @@ data class AurisSettings(
     val addonBaseUrl: String = "",
     val cardMetallicSilver: Boolean = false,
     val spotifyLinks: List<SpotifyLinkedEntry> = emptyList(),
-    val themeId: String = "obsidian_blue",
+    val themeId: String = "crimson",
     val fontStyleId: String = "modern",
-    // Custom Wallpaper
+    // Wallpapers (Built-in presets + Custom Photo Picker)
+    val wallpaperPresetId: String = "none",
     val wallpaperPath: String = "",
     val wallpaperDim: Float = 0.58f,
     val autoMatchWallpaperTheme: Boolean = true,
@@ -94,10 +97,9 @@ class SettingsStore(context: Context) {
         addonBaseUrl = prefs.getString("addon_url", "") ?: "",
         cardMetallicSilver = prefs.getBoolean("card_silver", false),
         spotifyLinks = decodeSpotifyLinks(prefs.getStringSet("spotify_links", emptySet()).orEmpty()),
-        themeId = prefs.getString("theme_id", "obsidian_blue")
-            ?.takeIf { it == "obsidian_blue" || it == "amoled_ghost" || it == "ice_mist" }
-            ?: "obsidian_blue",
+        themeId = AurisPaletteTheme.byId(prefs.getString("theme_id", AurisPaletteTheme.CRIMSON.id)).id,
         fontStyleId = prefs.getString("font_style_id", "modern") ?: "modern",
+        wallpaperPresetId = AurisWallpaperPreset.byId(prefs.getString("wallpaper_preset_id", AurisWallpaperPreset.NONE.id)).id,
         wallpaperPath = prefs.getString("wallpaper_path", "") ?: "",
         wallpaperDim = prefs.getFloat("wallpaper_dim", 0.58f).coerceIn(0.20f, 0.88f),
         autoMatchWallpaperTheme = prefs.getBoolean("auto_match_wallpaper_theme", true),
@@ -139,6 +141,7 @@ class SettingsStore(context: Context) {
             .putStringSet("spotify_links", encodeSpotifyLinks(updated.spotifyLinks))
             .putString("theme_id", updated.themeId)
             .putString("font_style_id", updated.fontStyleId)
+            .putString("wallpaper_preset_id", updated.wallpaperPresetId)
             .putString("wallpaper_path", updated.wallpaperPath)
             .putFloat("wallpaper_dim", updated.wallpaperDim)
             .putBoolean("auto_match_wallpaper_theme", updated.autoMatchWallpaperTheme)

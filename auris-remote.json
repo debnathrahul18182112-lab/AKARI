@@ -1,9 +1,9 @@
 {
   "githubOwner": "eclipse-lab-dev",
   "githubRepo": "eclipse-lab-dev/AKARI",
-  "latestVersion": "3.0.1",
-  "latestVersionCode": 3810008,
-  "releaseNotes": "AKARI v3.0.1: Clean Category-Based Nested Settings Menu with smooth animated sub-screens, solid opaque TopAppBar navigation, and silent verified APK updates.",
+  "latestVersion": "3.1.1",
+  "latestVersionCode": 3810010,
+  "releaseNotes": "AKARI v3.1.1: Phase 1 Theme System with Crimson default, 6 animated themes, dedicated Theme Screen with color swatches and wallpaper presets, Plus Jakarta Sans typography, and 48dp touch targets.",
   "apkUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk",
   "downloadUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk",
   "noticeTitle": "",

@@ -8,74 +8,60 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.AurisColors
 
 /**
- * AKARI v3.0.0 Tactile Soft-3D Surface modifier.
- *
- * Renders 100% solid opaque surfaces with:
- * - Soft bottom-right depth elevation shadow ([AurisColors.SoftShadow])
- * - Crisp 1dp top-left specular bevel highlight ([AurisColors.SoftHighlight]) blending into subtle shadow/hairline
- * - Zero background bleed-through across Obsidian Blue, AMOLED Ghost, and Ice Mist
+ * AKARI Phase 1 Card & Surface modifier:
+ * - Standard cards (`elevated = false`): translucent `Color.White.copy(alpha = 0.08f)` with `16.dp` corners
+ *   and crisp `1.dp` border (`#1F1F24` on AMOLED Black).
+ * - Dialogs, menus, and bottom bars (`elevated = true`): cleanly opaque `#141012` / `#121216` (`AurisColors.SurfaceElevated`).
  */
 @Composable
 fun Modifier.softSurface(
-    shape: Shape = RoundedCornerShape(24.dp),
+    shape: Shape = RoundedCornerShape(16.dp),
     elevated: Boolean = false,
     accentBorder: Boolean = false,
-    elevation: Dp = if (elevated) 6.dp else 4.dp,
+    @Suppress("UNUSED_PARAMETER") elevation: Dp = 0.dp,
     borderWidth: Dp = 1.dp,
 ): Modifier {
-    val fillColor = (if (elevated) AurisColors.SurfaceElevated else AurisColors.Surface).copy(alpha = 1f)
-    val topHighlight = AurisColors.SoftHighlight
-    val bottomShadow = AurisColors.SoftShadow
-    val shadowTint = if (AurisColors.IsLight) bottomShadow.copy(alpha = 0.72f) else bottomShadow.copy(alpha = 0.85f)
+    val fillColor = if (elevated) AurisColors.SurfaceElevated else AurisColors.Surface
 
     val rimBrush = if (accentBorder) {
         Brush.linearGradient(
             listOf(
-                AurisColors.Accent.copy(alpha = 0.85f),
+                AurisColors.Accent.copy(alpha = 0.90f),
                 AurisColors.GlowSecondary.copy(alpha = 0.65f),
             ),
         )
     } else {
         Brush.linearGradient(
             listOf(
-                topHighlight,
                 AurisColors.Hairline,
-                bottomShadow,
+                AurisColors.Hairline,
             ),
         )
     }
 
     return this
-        .shadow(
-            elevation = elevation,
-            shape = shape,
-            ambientColor = shadowTint,
-            spotColor = shadowTint,
-        )
         .clip(shape)
         .background(color = fillColor, shape = shape)
         .border(width = borderWidth, brush = rimBrush, shape = shape)
 }
 
 /**
- * Reusable Tactile Soft-3D container composable for cards, pill docks, and sheets.
+ * Reusable container composable for translucent cards and opaque overlays.
  */
 @Composable
 fun SoftSurface(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(24.dp),
+    shape: Shape = RoundedCornerShape(16.dp),
     elevated: Boolean = false,
     accentBorder: Boolean = false,
-    elevation: Dp = if (elevated) 6.dp else 4.dp,
+    elevation: Dp = 0.dp,
     content: @Composable BoxScope.() -> Unit,
 ) {
     Box(
@@ -90,12 +76,12 @@ fun SoftSurface(
 }
 
 /**
- * Solid Tactile Soft-3D surface container alias keeping existing callers consistent
- * with AKARI v3.0.0's 100% opaque surface constitution.
+ * Unified surface container alias for AKARI Phase 1 cards (translucent `White @ 8%` for cards,
+ * opaque `#141012` / `#121216` for elevated menus & overlays).
  */
 @Composable
 fun Modifier.aurisGlass(
-    shape: Shape,
+    shape: Shape = RoundedCornerShape(16.dp),
     frosted: Boolean = false,
     darkBackdrop: Boolean = true,
     neonBorder: Boolean = false,

@@ -1,10 +1,10 @@
 {
-  "latestVersion": "3.0.1",
-  "latestVersionCode": 3810008,
+  "latestVersion": "3.1.1",
+  "latestVersionCode": 3810010,
   "releaseNotes": [
-    "Refactored Settings into a clean Category-Based Nested Menu with dedicated sub-screens",
-    "Added smooth animated navigation transitions across Appearance, Audio & Playback, Account & Sync, Library & Privacy, Labs, and Updates & About",
-    "Proper Scaffold and TopAppBar layout with zero wallpaper bleed-through and 100% solid opaque surfaces"
+    "New 6-theme vertical gradient system with Crimson default, Blue, Purple, Green, Orange, and AMOLED Black",
+    "Added dedicated Theme Screen with color swatches, built-in gradient wallpaper presets, and custom photo picker",
+    "Unified Plus Jakarta Sans typography, 12sp minimum readability, and 48dp minimum touch targets"
   ],
   "apkUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk",
   "downloadUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk"

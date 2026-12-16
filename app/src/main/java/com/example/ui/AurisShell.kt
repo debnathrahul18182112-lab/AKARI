@@ -48,12 +48,12 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -107,11 +107,14 @@ import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.QueueOverlay
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SpotifyBridgeOverlay
+import com.example.ui.screens.ThemeScreen
 import com.example.ui.screens.TrackMenuOverlay
 import com.example.ui.screens.UpdateAvailableOverlay
+import com.example.ui.screens.WallpaperBackdropLayer
 import com.example.ui.theme.AurisColors
 import com.example.ui.theme.AurisMotion
 import com.example.ui.theme.AurisType
+import com.example.ui.theme.AurisWallpaperPreset
 import com.example.ui.theme.LocalHapticsEnabled
 import com.example.update.InAppUpdater
 import java.text.SimpleDateFormat
@@ -264,11 +267,12 @@ fun AurisShell(vm: AurisViewModel) {
 
     val activeDetail = detailStack.lastOrNull()
     val currentTrackId = playback.currentTrack?.id
+    val activeWallpaperPreset = AurisWallpaperPreset.byId(settings.wallpaperPresetId)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(AurisColors.Void),
+            .background(AurisColors.BackgroundBrush),
     ) {
         if (wallpaperFile != null) {
             AsyncImage(
@@ -280,8 +284,10 @@ fun AurisShell(vm: AurisViewModel) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(AurisColors.Void.copy(alpha = settings.wallpaperDim)),
+                    .background(Color.Black.copy(alpha = settings.wallpaperDim.coerceIn(0.35f, 0.88f))),
             )
+        } else if (activeWallpaperPreset != AurisWallpaperPreset.NONE) {
+            WallpaperBackdropLayer(presetId = activeWallpaperPreset.id)
         }
         // Primary Content Canvas (Room or Detail Route)
         if (activeDetail != null) {
@@ -365,6 +371,7 @@ fun AurisShell(vm: AurisViewModel) {
                     onSyncYouTubeMusic = vm::syncYouTubeMusicHistory,
                     onSignOutYouTubeMusic = vm::signOutYouTubeMusic,
                     onBack = { vm.popDetail() },
+                    onOpenTheme = { vm.openDetail(DetailRoute.Theme) },
                     onOpenEqualiser = { vm.openDetail(DetailRoute.Equaliser) },
                     onOpenMusicFolders = { vm.openDetail(DetailRoute.MusicFolders) },
                     onOpenSpotifyBridge = vm::openSpotifyBridge,
@@ -380,6 +387,16 @@ fun AurisShell(vm: AurisViewModel) {
                     onUpdateSettings = vm::updateSettings,
                     onClearHistory = vm::clearHistory,
                     onClearSearches = vm::clearRecentSearches,
+                )
+                DetailRoute.Theme -> ThemeScreen(
+                    settings = settings,
+                    onBack = { vm.popDetail() },
+                    onSelectTheme = { themeId -> vm.updateSettings { it.copy(themeId = themeId) } },
+                    onSelectWallpaperPreset = vm::selectWallpaperPreset,
+                    onPickCustomWallpaper = pickWallpaper,
+                    onClearCustomWallpaper = vm::clearCustomWallpaper,
+                    onToggleAutoMatchWallpaperTheme = vm::setAutoMatchWallpaperTheme,
+                    onChangeWallpaperDim = { dim -> vm.updateSettings { it.copy(wallpaperDim = dim) } },
                 )
                 DetailRoute.Equaliser -> EqualiserScreen(
                     enabled = eqEnabled,
@@ -487,8 +504,8 @@ fun AurisShell(vm: AurisViewModel) {
             }
         }
 
-        // Top Floating Editorial Chrome (hidden on Settings since SettingsScreen uses its own Scaffold + TopAppBar)
-        if (activeDetail != DetailRoute.Settings) {
+        // Top Floating Editorial Chrome (hidden on Settings and Theme since they use their own Scaffold + TopAppBar)
+        if (activeDetail != DetailRoute.Settings && activeDetail != DetailRoute.Theme) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -516,9 +533,9 @@ fun AurisShell(vm: AurisViewModel) {
                 ) {
                     if (activeDetail == null) {
                         GlassCircleButton(
-                            icon = Icons.Rounded.Wallpaper,
-                            contentDescription = "Customise app wallpaper",
-                            onClick = pickWallpaper,
+                            icon = Icons.Rounded.Palette,
+                            contentDescription = "Theme and wallpapers",
+                            onClick = { vm.openDetail(DetailRoute.Theme) },
                             size = 44.dp,
                             testTag = "top_wallpaper_button",
                         )

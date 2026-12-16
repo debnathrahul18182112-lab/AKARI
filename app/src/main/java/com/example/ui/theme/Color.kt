@@ -4,10 +4,14 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
 @Immutable
 data class AurisPalette(
+    val canvasTop: Color,
+    val canvasMid: Color,
+    val canvasBottom: Color,
     val canvas: Color,
     val primary: Color,
     val secondary: Color,
@@ -20,9 +24,10 @@ data class AurisPalette(
     val glassTint: Color,
     val accent: Color,
     val glowSecondary: Color = accent,
-    val softHighlight: Color = Color(0xFF1E293B),
-    val softShadow: Color = Color(0xFF06090F),
-    val canvasBottom: Color = canvas,
+    val softHighlight: Color = Color(0x26FFFFFF),
+    val softShadow: Color = Color(0xFF000000),
+    val primaryContainer: Color = accent.copy(alpha = 0.22f),
+    val onPrimaryContainer: Color = Color.White,
     val isLight: Boolean = false,
 )
 
@@ -33,118 +38,280 @@ enum class AurisPaletteTheme(
     val isGlowy: Boolean = false,
     val palette: AurisPalette,
 ) {
-    // v3.0.0 Theme 1 (Default): Obsidian Blue (Tactile Soft-3D navy + electric blue)
-    OBSIDIAN_BLUE(
-        id = "obsidian_blue",
-        label = "Obsidian Blue",
-        tagline = "Tactile obsidian navy with electric blue highlights",
-        isGlowy = false,
+    // Phase 1 Default: Crimson (#D9122F, #4F0611 -> #1F0109 -> #000000)
+    CRIMSON(
+        id = "crimson",
+        label = "Crimson",
+        tagline = "Deep crimson glow over midnight velvet",
         palette = AurisPalette(
-            canvas = Color(0xFF0B0F17),
-            canvasBottom = Color(0xFF0B0F17),
-            primary = Color(0xFFF1F5F9),
-            secondary = Color(0xFF94A3B8),
-            tertiary = Color(0xFF64748B),
-            faint = Color(0xFF223047),
-            surface = Color(0xFF131A26),
-            surfaceRaised = Color(0xFF1A2333),
-            hairline = Color(0xFF223047),
-            edge = Color(0xFF223047),
-            glassTint = Color(0xFF131A26),
-            accent = Color(0xFF3B82F6),
-            glowSecondary = Color(0xFF60A5FA),
-            softHighlight = Color(0xFF1E293B),
-            softShadow = Color(0xFF06090F),
-            isLight = false,
-        ),
-    ),
-
-    // v3.0.0 Theme 2: AMOLED Ghost (true pitch black + ice-blue & crisp white)
-    AMOLED_GHOST(
-        id = "amoled_ghost",
-        label = "AMOLED Ghost",
-        tagline = "True pitch black with ice-blue & crisp white contrast",
-        isGlowy = false,
-        palette = AurisPalette(
-            canvas = Color(0xFF000000),
+            canvasTop = Color(0xFF4F0611),
+            canvasMid = Color(0xFF1F0109),
             canvasBottom = Color(0xFF000000),
-            primary = Color(0xFFF8FAFC),
-            secondary = Color(0xFF94A3B8),
-            tertiary = Color(0xFF64748B),
-            faint = Color(0xFF1F2937),
-            surface = Color(0xFF0A0A0C),
-            surfaceRaised = Color(0xFF121216),
-            hairline = Color(0xFF1F2937),
-            edge = Color(0xFF1F2937),
-            glassTint = Color(0xFF0A0A0C),
-            accent = Color(0xFF93C5FD),
-            glowSecondary = Color(0xFFF8FAFC),
-            softHighlight = Color(0xFF1F2937),
+            canvas = Color(0xFF140206),
+            primary = Color(0xFFFFFFFF),
+            secondary = Color(0xFFB8AEB0),
+            tertiary = Color(0xFF8C8083),
+            faint = Color(0xFF2B1C20),
+            surface = Color(0x14FFFFFF), // Color.White.copy(alpha = 0.08f)
+            surfaceRaised = Color(0xFF141012),
+            hairline = Color(0x22FFFFFF),
+            edge = Color(0x2EFFFFFF),
+            glassTint = Color(0x14FFFFFF),
+            accent = Color(0xFFD9122F),
+            glowSecondary = Color(0xFFFF4D67),
+            softHighlight = Color(0x2EFFFFFF),
             softShadow = Color(0xFF000000),
-            isLight = false,
+            primaryContainer = Color(0xFF3D0914),
+            onPrimaryContainer = Color(0xFFFFD9DF),
         ),
     ),
 
-    // v3.0.0 Theme 3: Ice Mist (Light Tactile Soft-3D / Neumorphic Frost)
-    ICE_MIST(
-        id = "ice_mist",
-        label = "Ice Mist",
-        tagline = "Light tactile ice-mist surfaces with deep navy ink",
-        isGlowy = false,
+    // Preset 2: Blue (#2563EB, #0A1F4F -> #040D24 -> #000000)
+    BLUE(
+        id = "blue",
+        label = "Blue",
+        tagline = "Cobalt deep sea gradient with electric blue accents",
         palette = AurisPalette(
-            canvas = Color(0xFFE8F3FF),
-            canvasBottom = Color(0xFFE8F3FF),
-            primary = Color(0xFF0F172A),
-            secondary = Color(0xFF64748B),
-            tertiary = Color(0xFF64748B),
-            faint = Color(0xFFCBD5E1),
-            surface = Color(0xFFF4F9FF),
-            surfaceRaised = Color(0xFFFFFFFF),
-            hairline = Color(0xFFC8DCF2),
-            edge = Color(0xFFC8DCF2),
-            glassTint = Color(0xFFF4F9FF),
-            accent = Color(0xFF3B82F6),
+            canvasTop = Color(0xFF0A1F4F),
+            canvasMid = Color(0xFF040D24),
+            canvasBottom = Color(0xFF000000),
+            canvas = Color(0xFF050B18),
+            primary = Color(0xFFFFFFFF),
+            secondary = Color(0xFFB0BAC8),
+            tertiary = Color(0xFF7D8A9C),
+            faint = Color(0xFF1B2740),
+            surface = Color(0x14FFFFFF),
+            surfaceRaised = Color(0xFF10141C),
+            hairline = Color(0x22FFFFFF),
+            edge = Color(0x2EFFFFFF),
+            glassTint = Color(0x14FFFFFF),
+            accent = Color(0xFF2563EB),
             glowSecondary = Color(0xFF60A5FA),
-            softHighlight = Color(0xFFFFFFFF),
-            softShadow = Color(0xFFC8DCF2),
-            isLight = true,
+            softHighlight = Color(0x2EFFFFFF),
+            softShadow = Color(0xFF000000),
+            primaryContainer = Color(0xFF132859),
+            onPrimaryContainer = Color(0xFFDBEAFE),
+        ),
+    ),
+
+    // Preset 3: Purple (#9333EA, #2D0A4F -> #140424 -> #000000)
+    PURPLE(
+        id = "purple",
+        label = "Purple",
+        tagline = "Royal ultraviolet depth with luminous violet accents",
+        palette = AurisPalette(
+            canvasTop = Color(0xFF2D0A4F),
+            canvasMid = Color(0xFF140424),
+            canvasBottom = Color(0xFF000000),
+            canvas = Color(0xFF11051E),
+            primary = Color(0xFFFFFFFF),
+            secondary = Color(0xFFBEB0C8),
+            tertiary = Color(0xFF8C7E98),
+            faint = Color(0xFF2C1D3A),
+            surface = Color(0x14FFFFFF),
+            surfaceRaised = Color(0xFF15101A),
+            hairline = Color(0x22FFFFFF),
+            edge = Color(0x2EFFFFFF),
+            glassTint = Color(0x14FFFFFF),
+            accent = Color(0xFF9333EA),
+            glowSecondary = Color(0xFFC084FC),
+            softHighlight = Color(0x2EFFFFFF),
+            softShadow = Color(0xFF000000),
+            primaryContainer = Color(0xFF2F124D),
+            onPrimaryContainer = Color(0xFFF3E8FF),
+        ),
+    ),
+
+    // Preset 4: Green (#16A34A, #073B1E -> #031A0D -> #000000)
+    GREEN(
+        id = "green",
+        label = "Green",
+        tagline = "Emerald forest canopy with crisp mint highlights",
+        palette = AurisPalette(
+            canvasTop = Color(0xFF073B1E),
+            canvasMid = Color(0xFF031A0D),
+            canvasBottom = Color(0xFF000000),
+            canvas = Color(0xFF04140B),
+            primary = Color(0xFFFFFFFF),
+            secondary = Color(0xFFB0C0B5),
+            tertiary = Color(0xFF7D9184),
+            faint = Color(0xFF183022),
+            surface = Color(0x14FFFFFF),
+            surfaceRaised = Color(0xFF0E1612),
+            hairline = Color(0x22FFFFFF),
+            edge = Color(0x2EFFFFFF),
+            glassTint = Color(0x14FFFFFF),
+            accent = Color(0xFF16A34A),
+            glowSecondary = Color(0xFF4ADE80),
+            softHighlight = Color(0x2EFFFFFF),
+            softShadow = Color(0xFF000000),
+            primaryContainer = Color(0xFF0B3A1E),
+            onPrimaryContainer = Color(0xFFDCFCE7),
+        ),
+    ),
+
+    // Preset 5: Orange (#EA580C, #4A1D05 -> #210C02 -> #000000)
+    ORANGE(
+        id = "orange",
+        label = "Orange",
+        tagline = "Warm burnt amber horizon with vibrant tangerine",
+        palette = AurisPalette(
+            canvasTop = Color(0xFF4A1D05),
+            canvasMid = Color(0xFF210C02),
+            canvasBottom = Color(0xFF000000),
+            canvas = Color(0xFF170902),
+            primary = Color(0xFFFFFFFF),
+            secondary = Color(0xFFC4B3A9),
+            tertiary = Color(0xFF948176),
+            faint = Color(0xFF362116),
+            surface = Color(0x14FFFFFF),
+            surfaceRaised = Color(0xFF17120F),
+            hairline = Color(0x22FFFFFF),
+            edge = Color(0x2EFFFFFF),
+            glassTint = Color(0x14FFFFFF),
+            accent = Color(0xFFEA580C),
+            glowSecondary = Color(0xFFFB923C),
+            softHighlight = Color(0x2EFFFFFF),
+            softShadow = Color(0xFF000000),
+            primaryContainer = Color(0xFF471C06),
+            onPrimaryContainer = Color(0xFFFFEDD5),
+        ),
+    ),
+
+    // Preset 6: AMOLED Black (pure #000000 flat background with subtle 1dp #1F1F24 borders)
+    AMOLED_BLACK(
+        id = "amoled_black",
+        label = "AMOLED Black",
+        tagline = "True pitch black with crisp #1F1F24 hairline borders",
+        palette = AurisPalette(
+            canvasTop = Color(0xFF000000),
+            canvasMid = Color(0xFF000000),
+            canvasBottom = Color(0xFF000000),
+            canvas = Color(0xFF000000),
+            primary = Color(0xFFFFFFFF),
+            secondary = Color(0xFFB8AEB0),
+            tertiary = Color(0xFF7D787C),
+            faint = Color(0xFF1F1F24),
+            surface = Color(0x14FFFFFF),
+            surfaceRaised = Color(0xFF121216),
+            hairline = Color(0xFF1F1F24),
+            edge = Color(0xFF1F1F24),
+            glassTint = Color(0x14FFFFFF),
+            accent = Color(0xFFD9122F),
+            glowSecondary = Color(0xFFFFFFFF),
+            softHighlight = Color(0xFF1F1F24),
+            softShadow = Color(0xFF000000),
+            primaryContainer = Color(0xFF28080F),
+            onPrimaryContainer = Color(0xFFFFFFFF),
         ),
     );
 
     companion object {
-        val coreThemes: List<AurisPaletteTheme> = listOf(OBSIDIAN_BLUE, AMOLED_GHOST, ICE_MIST)
+        val coreThemes: List<AurisPaletteTheme> = listOf(
+            CRIMSON,
+            BLUE,
+            PURPLE,
+            GREEN,
+            ORANGE,
+            AMOLED_BLACK,
+        )
 
         fun byId(id: String?): AurisPaletteTheme = when (id) {
-            AMOLED_GHOST.id -> AMOLED_GHOST
-            ICE_MIST.id -> ICE_MIST
-            else -> OBSIDIAN_BLUE
+            BLUE.id -> BLUE
+            PURPLE.id -> PURPLE
+            GREEN.id -> GREEN
+            ORANGE.id -> ORANGE
+            AMOLED_BLACK.id, "amoled_ghost" -> AMOLED_BLACK
+            else -> CRIMSON
         }
     }
 }
 
 /**
- * Reactive palette tokens for AKARI v3.0.0. Reading any property inside a Composable
+ * Built-in clean abstract/gradient wallpaper presets for AKARI Phase 1.
+ */
+enum class AurisWallpaperPreset(
+    val id: String,
+    val label: String,
+    val colors: List<Color>,
+    val accentOrb: Color,
+) {
+    NONE(
+        id = "none",
+        label = "Theme Gradient",
+        colors = listOf(Color(0xFF4F0611), Color(0xFF1F0109), Color(0xFF000000)),
+        accentOrb = Color(0xFFD9122F),
+    ),
+    CRIMSON_SILK(
+        id = "crimson_silk",
+        label = "Crimson Silk",
+        colors = listOf(Color(0xFF5A0716), Color(0xFF26030C), Color(0xFF050204)),
+        accentOrb = Color(0xFFE11D48),
+    ),
+    DEEP_OCEAN(
+        id = "deep_ocean",
+        label = "Deep Ocean",
+        colors = listOf(Color(0xFF0B2559), Color(0xFF071330), Color(0xFF02040A)),
+        accentOrb = Color(0xFF3B82F6),
+    ),
+    AURORA_VIOLET(
+        id = "aurora_violet",
+        label = "Aurora Violet",
+        colors = listOf(Color(0xFF3B0E63), Color(0xFF18052E), Color(0xFF040208)),
+        accentOrb = Color(0xFFA855F7),
+    ),
+    EMERALD_MIST(
+        id = "emerald_mist",
+        label = "Emerald Mist",
+        colors = listOf(Color(0xFF094726), Color(0xFF042012), Color(0xFF010603)),
+        accentOrb = Color(0xFF22C55E),
+    ),
+    SOLAR_DUSK(
+        id = "solar_dusk",
+        label = "Solar Dusk",
+        colors = listOf(Color(0xFF5C2306), Color(0xFF260E03), Color(0xFF060301)),
+        accentOrb = Color(0xFFF97316),
+    );
+
+    companion object {
+        fun byId(id: String?): AurisWallpaperPreset = entries.firstOrNull { it.id == id } ?: NONE
+    }
+}
+
+/**
+ * Reactive palette tokens for AKARI. Reading any property inside a Composable
  * subscribes to [theme] and [animatedPalette], so switching themes animates smoothly.
  */
 object AurisColors {
-    var theme by mutableStateOf(AurisPaletteTheme.OBSIDIAN_BLUE)
+    var theme by mutableStateOf(AurisPaletteTheme.CRIMSON)
     var animatedPalette by mutableStateOf<AurisPalette?>(null)
     var remoteAccentOverride by mutableStateOf<Color?>(null)
     var hasCustomWallpaper by mutableStateOf(false)
 
     private val activePalette: AurisPalette get() = animatedPalette ?: theme.palette
 
-    val IsLight: Boolean get() = activePalette.isLight
+    val IsLight: Boolean get() = false
     val IsGlowy: Boolean get() = false
     val IsNeonMidnight: Boolean get() = false
     val IsCoreSolidTheme: Boolean get() = true
 
+    val CanvasTop: Color get() = activePalette.canvasTop
+    val CanvasMid: Color get() = activePalette.canvasMid
     val Void: Color get() = activePalette.canvas
     val VoidBottom: Color get() = activePalette.canvasBottom
-    val ScreenCanvas: Color get() = if (hasCustomWallpaper) Color.Transparent else activePalette.canvas
+
+    val BackgroundGradientColors: List<Color>
+        get() = listOf(activePalette.canvasTop, activePalette.canvasMid, activePalette.canvasBottom)
+
+    val BackgroundBrush: Brush
+        get() = Brush.verticalGradient(BackgroundGradientColors)
+
+    // Root renders the active gradient/wallpaper behind screens so cards float seamlessly
+    val ScreenCanvas: Color get() = Color.Transparent
+
     val Surface: Color get() = activePalette.surface
     val SurfaceElevated: Color get() = activePalette.surfaceRaised
-    val SurfaceCard: Color get() = activePalette.surfaceRaised
+    val SurfaceCard: Color get() = activePalette.surface
     val SoftHighlight: Color get() = activePalette.softHighlight
     val SoftShadow: Color get() = activePalette.softShadow
 
@@ -158,16 +325,13 @@ object AurisColors {
 
     val GlassFill: Color get() = activePalette.surface
     val GlassFillSubtle: Color get() = activePalette.surfaceRaised
-    val GlassFillDark: Color get() = activePalette.surface
+    val GlassFillDark: Color get() = activePalette.surfaceRaised
     val GlassRim: Color get() = activePalette.edge
 
-    // Strict No-Red status tokens (amber + muted slate-blue)
     val WarningAmber: Color = Color(0xFFF59E0B)
-    val WarningContainer: Color
-        get() = if (activePalette.isLight) Color(0xFFFEF3C7) else Color(0xFF261D0A)
-    val SlateMuted: Color = Color(0xFF64748B)
+    val WarningContainer: Color = Color(0xFF261D0A)
+    val SlateMuted: Color = Color(0xFF94A3B8)
 
-    // Theme-matched vibrant electric blue signal accent
     val Accent: Color get() = remoteAccentOverride ?: activePalette.accent
     val GlowSecondary: Color get() = activePalette.glowSecondary
     val NeedleRed: Color get() = remoteAccentOverride ?: activePalette.accent
