@@ -28,7 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -42,8 +42,8 @@ import com.example.model.ShelfItem
 import com.example.model.ShelfStyle
 import com.example.model.Track
 import com.example.ui.design.AurisArtwork
-import com.example.ui.design.FolderCard
 import com.example.ui.design.formatTimeMs
+import com.example.ui.design.softSurface
 import com.example.ui.theme.AurisColors
 import com.example.ui.theme.AurisType
 
@@ -66,15 +66,18 @@ fun EditorialSectionHeader(
             if (!strapline.isNullOrBlank()) {
                 Text(
                     text = strapline.uppercase(),
-                    style = AurisType.MicroCaps,
+                    style = AurisType.MicroCaps.copy(color = AurisColors.Accent),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(3.dp))
             }
             Text(
                 text = title,
-                style = AurisType.SectionEditorial,
+                style = AurisType.SectionHeader.copy(
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -84,17 +87,17 @@ fun EditorialSectionHeader(
                 modifier = Modifier
                     .clip(CircleShape)
                     .clickable(onClick = onAction)
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = (actionLabel ?: "ALL").uppercase(),
-                    style = AurisType.MicroCaps.copy(color = AurisColors.InkSecondary),
+                    style = AurisType.MicroCaps.copy(color = AurisColors.Accent),
                 )
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                     contentDescription = "See all",
-                    tint = AurisColors.InkSecondary,
+                    tint = AurisColors.Accent,
                     modifier = Modifier.size(16.dp),
                 )
             }
@@ -102,6 +105,9 @@ fun EditorialSectionHeader(
     }
 }
 
+/**
+ * Horizontal Pill Track Card (20.dp radius Soft-3D tactile track row).
+ */
 @Composable
 fun TrackListRow(
     track: Track,
@@ -114,42 +120,48 @@ fun TrackListRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 4.dp)
+            .softSurface(
+                shape = RoundedCornerShape(20.dp),
+                elevated = isPlaying,
+                accentBorder = isPlaying,
+                elevation = if (isPlaying) 6.dp else 3.dp,
+            )
             .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+            .padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (indexLabel != null) {
             Text(
                 text = indexLabel,
                 style = AurisType.MonoData.copy(
-                    color = if (isPlaying) AurisColors.Ink else AurisColors.InkTertiary,
+                    color = if (isPlaying) AurisColors.Accent else AurisColors.InkTertiary,
                 ),
                 modifier = Modifier.width(26.dp),
             )
         }
 
-        // Covers remain full colour against the pure monochrome editorial UI
         AurisArtwork(
             url = track.artworkUrl,
             contentDescription = track.title,
             seed = track.id,
             modifier = Modifier
-                .size(50.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .size(48.dp)
+                .clip(RoundedCornerShape(12.dp))
                 .border(
-                    width = if (isPlaying) 1.dp else 0.5.dp,
-                    color = if (isPlaying) AurisColors.Ink else AurisColors.Hairline,
-                    shape = RoundedCornerShape(8.dp),
+                    width = if (isPlaying) 1.25.dp else 0.75.dp,
+                    color = if (isPlaying) AurisColors.Accent else AurisColors.Hairline,
+                    shape = RoundedCornerShape(12.dp),
                 ),
         )
 
-        Spacer(Modifier.width(14.dp))
+        Spacer(Modifier.width(12.dp))
 
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = track.title,
                 style = AurisType.TrackTitle.copy(
-                    color = if (isPlaying) AurisColors.Ink else AurisColors.Ink.copy(alpha = 0.94f),
+                    color = if (isPlaying) AurisColors.Accent else AurisColors.Ink,
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -160,7 +172,7 @@ fun TrackListRow(
                     Box(
                         modifier = Modifier
                             .padding(end = 6.dp)
-                            .border(0.75.dp, AurisColors.InkTertiary, RoundedCornerShape(3.dp))
+                            .border(0.75.dp, AurisColors.InkTertiary, RoundedCornerShape(4.dp))
                             .padding(horizontal = 4.dp, vertical = 1.dp),
                     ) {
                         Text("E", style = AurisType.MicroCaps.copy(fontSize = 8.sp, letterSpacing = 0.sp))
@@ -192,6 +204,9 @@ fun TrackListRow(
     }
 }
 
+/**
+ * Tall Soft-3D Vertical Card (24.dp corner radius, raised inset artwork + crisp typography).
+ */
 @Composable
 fun SquareMediaCard(
     title: String,
@@ -203,32 +218,95 @@ fun SquareMediaCard(
 ) {
     Column(
         modifier = modifier
-            .width(148.dp)
-            .clickable(onClick = onClick),
+            .width(156.dp)
+            .softSurface(
+                shape = RoundedCornerShape(24.dp),
+                elevated = true,
+            )
+            .clickable(onClick = onClick)
+            .padding(10.dp),
     ) {
         AurisArtwork(
             url = artworkUrl,
             contentDescription = title,
             seed = seed,
             modifier = Modifier
-                .size(148.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .border(0.75.dp, AurisColors.Hairline, RoundedCornerShape(12.dp)),
+                .fillMaxWidth()
+                .height(136.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .border(0.75.dp, AurisColors.SoftHighlight, RoundedCornerShape(16.dp)),
         )
         Spacer(Modifier.height(10.dp))
         Text(
             text = title.uppercase(),
-            style = AurisType.CapsuleCaps.copy(fontSize = 11.sp, letterSpacing = 1.0.sp),
+            style = AurisType.CapsuleCaps.copy(fontSize = 11.sp, letterSpacing = 0.8.sp),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         if (subtitle.isNotBlank()) {
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(3.dp))
             Text(
                 text = subtitle,
                 style = AurisType.TrackSubtitle.copy(fontSize = 11.sp),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/**
+ * Circular Raised Medallion Card for Top Artists & Quick Picks.
+ */
+@Composable
+fun MedallionCard(
+    title: String,
+    subtitle: String,
+    artworkUrl: String?,
+    seed: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    monochrome: Boolean = false,
+) {
+    Column(
+        modifier = modifier
+            .width(114.dp)
+            .clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(102.dp)
+                .softSurface(shape = CircleShape, elevated = true, elevation = 6.dp)
+                .padding(5.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            AurisArtwork(
+                url = artworkUrl,
+                contentDescription = title,
+                monochrome = monochrome,
+                seed = seed,
+                modifier = Modifier
+                    .size(92.dp)
+                    .clip(CircleShape)
+                    .border(0.75.dp, AurisColors.Hairline, CircleShape),
+            )
+        }
+        Spacer(Modifier.height(9.dp))
+        Text(
+            text = title.uppercase(),
+            style = AurisType.CapsuleCaps.copy(fontSize = 11.sp, letterSpacing = 0.8.sp),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+        )
+        if (subtitle.isNotBlank()) {
+            Text(
+                text = subtitle,
+                style = AurisType.TrackSubtitle.copy(fontSize = 10.sp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
             )
         }
     }
@@ -240,41 +318,15 @@ fun MonochromeArtistCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier = modifier
-            .width(126.dp)
-            .clickable(onClick = onClick),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        // Artists are rendered in high-contrast monochrome black & white
-        AurisArtwork(
-            url = artist.artworkUrl,
-            contentDescription = artist.name,
-            monochrome = true,
-            seed = artist.id,
-            modifier = Modifier
-                .size(116.dp)
-                .clip(CircleShape)
-                .border(0.75.dp, AurisColors.HairlineStrong, CircleShape),
-        )
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = artist.name.uppercase(),
-            style = AurisType.CapsuleCaps.copy(fontSize = 11.sp),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-        )
-        if (artist.subtitle.isNotBlank()) {
-            Text(
-                text = artist.subtitle,
-                style = AurisType.TrackSubtitle.copy(fontSize = 10.sp),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-            )
-        }
-    }
+    MedallionCard(
+        title = artist.name,
+        subtitle = artist.subtitle,
+        artworkUrl = artist.artworkUrl,
+        seed = artist.id,
+        onClick = onClick,
+        modifier = modifier,
+        monochrome = false,
+    )
 }
 
 @Composable
@@ -285,18 +337,16 @@ fun MoodTileCard(
 ) {
     Box(
         modifier = modifier
-            .width(146.dp)
+            .width(148.dp)
             .height(68.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xFF121212))
-            .border(0.75.dp, AurisColors.Hairline, RoundedCornerShape(14.dp))
+            .softSurface(shape = RoundedCornerShape(18.dp), elevated = true)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         contentAlignment = Alignment.BottomStart,
     ) {
         Text(
             text = tile.title.uppercase(),
-            style = AurisType.CapsuleCaps.copy(fontSize = 11.sp, letterSpacing = 1.2.sp),
+            style = AurisType.CapsuleCaps.copy(fontSize = 11.sp, letterSpacing = 0.8.sp),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
@@ -347,7 +397,7 @@ fun RenderShelf(
                             title = item.artist.name,
                             subtitle = item.artist.subtitle,
                             artworkUrl = item.artist.artworkUrl,
-                            monochrome = true,
+                            isCircle = true,
                             onClick = { onOpenArtist(item.artist) },
                         )
                         is ShelfItem.PlaylistItem -> SquareRowFallback(
@@ -378,19 +428,34 @@ fun RenderShelf(
 
             ShelfStyle.CARDS -> {
                 val songs = shelf.items.filterIsInstance<ShelfItem.SongItem>().map { it.track }
+                val isArtistOrQuickRibbon = shelf.items.isNotEmpty() &&
+                    shelf.items.all { it is ShelfItem.ArtistItem }
+
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 20.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     items(shelf.items) { item ->
                         when (item) {
-                            is ShelfItem.SongItem -> SquareMediaCard(
-                                title = item.track.title,
-                                subtitle = item.track.artistText,
-                                artworkUrl = item.track.artworkUrl,
-                                seed = item.track.id,
-                                onClick = { onPlayTrack(item.track, songs.ifEmpty { listOf(item.track) }) },
-                            )
+                            is ShelfItem.SongItem -> {
+                                if (isArtistOrQuickRibbon) {
+                                    MedallionCard(
+                                        title = item.track.title,
+                                        subtitle = item.track.artistText,
+                                        artworkUrl = item.track.artworkUrl,
+                                        seed = item.track.id,
+                                        onClick = { onPlayTrack(item.track, songs.ifEmpty { listOf(item.track) }) },
+                                    )
+                                } else {
+                                    SquareMediaCard(
+                                        title = item.track.title,
+                                        subtitle = item.track.artistText,
+                                        artworkUrl = item.track.artworkUrl,
+                                        seed = item.track.id,
+                                        onClick = { onPlayTrack(item.track, songs.ifEmpty { listOf(item.track) }) },
+                                    )
+                                }
+                            }
                             is ShelfItem.AlbumItem -> SquareMediaCard(
                                 title = item.album.title,
                                 subtitle = item.album.subtitle,
@@ -398,14 +463,18 @@ fun RenderShelf(
                                 seed = item.album.id,
                                 onClick = { onOpenAlbum(item.album) },
                             )
-                            is ShelfItem.ArtistItem -> MonochromeArtistCard(
-                                artist = item.artist,
+                            is ShelfItem.ArtistItem -> MedallionCard(
+                                title = item.artist.name,
+                                subtitle = item.artist.subtitle,
+                                artworkUrl = item.artist.artworkUrl,
+                                seed = item.artist.id,
                                 onClick = { onOpenArtist(item.artist) },
                             )
-                            is ShelfItem.PlaylistItem -> FolderCard(
+                            is ShelfItem.PlaylistItem -> SquareMediaCard(
                                 title = item.playlist.title,
                                 subtitle = item.playlist.subtitle.ifBlank { "Playlist" },
-                                previewUrls = item.playlist.artworkUrl?.let { listOf(it) } ?: emptyList(),
+                                artworkUrl = item.playlist.artworkUrl,
+                                seed = item.playlist.id,
                                 onClick = { onOpenPlaylist(item.playlist) },
                             )
                             is ShelfItem.MoodItem -> MoodTileCard(
@@ -425,27 +494,28 @@ private fun SquareRowFallback(
     title: String,
     subtitle: String,
     artworkUrl: String?,
-    monochrome: Boolean = false,
+    isCircle: Boolean = false,
     onClick: () -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 4.dp)
+            .softSurface(shape = RoundedCornerShape(20.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         AurisArtwork(
             url = artworkUrl,
             contentDescription = title,
-            monochrome = monochrome,
             seed = title,
             modifier = Modifier
-                .size(50.dp)
-                .clip(if (monochrome) CircleShape else RoundedCornerShape(8.dp))
-                .border(0.5.dp, AurisColors.Hairline, if (monochrome) CircleShape else RoundedCornerShape(8.dp)),
+                .size(48.dp)
+                .clip(if (isCircle) CircleShape else RoundedCornerShape(12.dp))
+                .border(0.75.dp, AurisColors.Hairline, if (isCircle) CircleShape else RoundedCornerShape(12.dp)),
         )
-        Spacer(Modifier.width(14.dp))
+        Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(text = title, style = AurisType.TrackTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (subtitle.isNotBlank()) {

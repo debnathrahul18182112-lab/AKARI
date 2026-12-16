@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -107,7 +108,11 @@ fun AlbumDetailScreen(
                             .fillMaxSize()
                             .background(
                                 Brush.verticalGradient(
-                                    listOf(Color(0x99000000), Color(0x28000000), AurisColors.Void),
+                                    listOf(
+                                        Color.Transparent,
+                                        AurisColors.Void.copy(alpha = 0.65f),
+                                        AurisColors.Void,
+                                    ),
                                 ),
                             ),
                     )
@@ -270,7 +275,11 @@ fun ArtistDetailScreen(
                             .fillMaxSize()
                             .background(
                                 Brush.verticalGradient(
-                                    listOf(Color(0x99000000), Color(0x22000000), AurisColors.Void),
+                                    listOf(
+                                        Color.Transparent,
+                                        AurisColors.Void.copy(alpha = 0.65f),
+                                        AurisColors.Void,
+                                    ),
                                 ),
                             ),
                     )
@@ -508,7 +517,7 @@ fun ChartsDetailScreen(
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .then(
-                                    if (active) Modifier.background(AurisColors.Ink, CircleShape)
+                                    if (active) Modifier.background(AurisColors.Accent, CircleShape)
                                     else Modifier.aurisGlass(CircleShape),
                                 )
                                 .clickable { onSelectCountry(c.code) }
@@ -517,7 +526,7 @@ fun ChartsDetailScreen(
                             Text(
                                 text = c.name.uppercase(),
                                 style = AurisType.MicroCaps.copy(
-                                    color = if (active) AurisColors.Void else AurisColors.Ink,
+                                    color = if (active) MaterialTheme.colorScheme.onPrimary else AurisColors.Ink,
                                 ),
                             )
                         }

@@ -402,7 +402,7 @@ private fun ConstellationsStage(
                 val b = pts[i + 1]
                 if ((a - b).getDistance() < size.minDimension * 0.34f) {
                     drawLine(
-                        color = Color(0x16FFFFFF),
+                        color = AurisColors.Hairline,
                         start = a,
                         end = b,
                         strokeWidth = 1f,

@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -209,7 +210,7 @@ fun DiscoverScreen(
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .then(
-                                    if (active) Modifier.background(AurisColors.Ink, CircleShape)
+                                    if (active) Modifier.background(AurisColors.Accent, CircleShape)
                                     else Modifier.aurisGlass(CircleShape),
                                 )
                                 .clickable { onSelectFilter(f) }
@@ -218,7 +219,7 @@ fun DiscoverScreen(
                             Text(
                                 text = f.label.uppercase(),
                                 style = AurisType.MicroCaps.copy(
-                                    color = if (active) AurisColors.Void else AurisColors.Ink,
+                                    color = if (active) MaterialTheme.colorScheme.onPrimary else AurisColors.Ink,
                                 ),
                             )
                         }

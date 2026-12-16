@@ -58,10 +58,14 @@ fun OnboardingScreen(
         label = "water_scale",
     )
 
+    val deepBackdrop = Color(0xFF0B0F17)
+    val heroInk = Color(0xFFF1F5F9)
+    val heroSubInk = Color(0xFF94A3B8)
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(AurisColors.Void),
+            .background(deepBackdrop),
     ) {
         Image(
             painter = painterResource(R.drawable.img_welcome_water),
@@ -82,10 +86,10 @@ fun OnboardingScreen(
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            AurisColors.Void.copy(alpha = 0.72f),
-                            AurisColors.Void.copy(alpha = 0.38f),
-                            AurisColors.Void.copy(alpha = 0.88f),
-                            AurisColors.Void,
+                            deepBackdrop.copy(alpha = 0.72f),
+                            deepBackdrop.copy(alpha = 0.38f),
+                            deepBackdrop.copy(alpha = 0.88f),
+                            deepBackdrop,
                         ),
                     ),
                 ),
@@ -112,12 +116,12 @@ fun OnboardingScreen(
                 Spacer(Modifier.height(18.dp))
                 Text(
                     text = "AKARI",
-                    style = AurisType.RoomScript.copy(fontSize = 68.sp, lineHeight = 72.sp),
+                    style = AurisType.RoomScript.copy(fontSize = 68.sp, lineHeight = 72.sp, color = heroInk),
                 )
                 Spacer(Modifier.height(12.dp))
                 Text(
                     text = stringResource(R.string.welcome_subtitle),
-                    style = AurisType.EditorialBody,
+                    style = AurisType.EditorialBody.copy(color = heroSubInk),
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(horizontal = 12.dp),
                 )

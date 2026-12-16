@@ -17,6 +17,7 @@ val SyneFont = FontFamily(
     Font(R.font.syne, FontWeight.Medium),
     Font(R.font.syne, FontWeight.SemiBold),
     Font(R.font.syne, FontWeight.Bold),
+    Font(R.font.syne, FontWeight.ExtraBold),
 )
 
 val PlusJakartaSans = FontFamily(
@@ -25,6 +26,7 @@ val PlusJakartaSans = FontFamily(
     Font(R.font.plus_jakarta_sans, FontWeight.Medium),
     Font(R.font.plus_jakarta_sans, FontWeight.SemiBold),
     Font(R.font.plus_jakarta_sans, FontWeight.Bold),
+    Font(R.font.plus_jakarta_sans, FontWeight.ExtraBold),
 )
 
 val FrauncesFont = FontFamily(
@@ -54,6 +56,7 @@ val Montserrat = FontFamily(
     Font(R.font.montserrat, FontWeight.Medium),
     Font(R.font.montserrat, FontWeight.SemiBold),
     Font(R.font.montserrat, FontWeight.Bold),
+    Font(R.font.montserrat, FontWeight.ExtraBold),
 )
 
 val JetBrainsMono = FontFamily(
@@ -66,9 +69,9 @@ enum class AurisFontStyle(
     val label: String,
     val tagline: String,
 ) {
-    MODERN("modern", "Modern", "Syne display & Plus Jakarta Sans"),
-    EDITORIAL("editorial", "Editorial", "Fraunces serif & Plus Jakarta Sans"),
-    CLASSIC("classic", "Classic", "Pinyon Script & EB Garamond");
+    MODERN("modern", "Modern", "Condensed bold Plus Jakarta Sans & Syne"),
+    EDITORIAL("editorial", "Editorial", "Fraunces serif display & Plus Jakarta Sans"),
+    CLASSIC("classic", "Classic", "EB Garamond & Montserrat editorial");
 
     companion object {
         fun byId(id: String?): AurisFontStyle = entries.firstOrNull { it.id == id } ?: MODERN
@@ -76,20 +79,14 @@ enum class AurisFontStyle(
 }
 
 /**
- * Dynamic typography tokens backed by [fontStyle] and [AurisColors.theme].
- * Switching font style or theme recomposes every text style live without restart.
+ * AKARI v3.0.0 Editorial & Tactile Display Typography.
+ * Bold uppercase condensed-feel titles (`letterSpacing = 0.8.sp`, ExtraBold),
+ * clean medium section headers (`15.sp`), and crisp slate metadata.
  */
 object AurisType {
     var fontStyle by mutableStateOf(AurisFontStyle.MODERN)
 
     private val displayFamily: FontFamily
-        get() = when (fontStyle) {
-            AurisFontStyle.MODERN -> SyneFont
-            AurisFontStyle.EDITORIAL -> FrauncesFont
-            AurisFontStyle.CLASSIC -> PinyonScript
-        }
-
-    private val editorialFamily: FontFamily
         get() = when (fontStyle) {
             AurisFontStyle.MODERN -> SyneFont
             AurisFontStyle.EDITORIAL -> FrauncesFont
@@ -112,40 +109,60 @@ object AurisType {
     val RoomScript: TextStyle
         get() = TextStyle(
             fontFamily = displayFamily,
-            fontWeight = if (fontStyle == AurisFontStyle.MODERN) FontWeight.Bold else FontWeight.Normal,
-            fontSize = if (fontStyle == AurisFontStyle.CLASSIC) 54.sp else 40.sp,
-            lineHeight = if (fontStyle == AurisFontStyle.CLASSIC) 58.sp else 46.sp,
-            letterSpacing = if (fontStyle == AurisFontStyle.MODERN) (-1.0).sp else (-0.3).sp,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = 30.sp,
+            lineHeight = 36.sp,
+            letterSpacing = 0.8.sp,
             color = AurisColors.Ink,
         )
 
     val WordmarkScript: TextStyle
         get() = TextStyle(
             fontFamily = displayFamily,
-            fontWeight = if (fontStyle == AurisFontStyle.MODERN) FontWeight.Bold else FontWeight.Normal,
-            fontSize = if (fontStyle == AurisFontStyle.CLASSIC) 44.sp else 36.sp,
-            lineHeight = if (fontStyle == AurisFontStyle.CLASSIC) 48.sp else 42.sp,
-            letterSpacing = if (fontStyle == AurisFontStyle.MODERN) (-0.8).sp else 0.sp,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = 26.sp,
+            lineHeight = 32.sp,
+            letterSpacing = 0.8.sp,
+            color = AurisColors.Ink,
+        )
+
+    val DisplayTrack: TextStyle
+        get() = TextStyle(
+            fontFamily = uiFamily,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = 22.sp,
+            lineHeight = 27.sp,
+            letterSpacing = 0.8.sp,
             color = AurisColors.Ink,
         )
 
     val SectionEditorial: TextStyle
         get() = TextStyle(
-            fontFamily = editorialFamily,
-            fontWeight = if (fontStyle == AurisFontStyle.MODERN) FontWeight.SemiBold else FontWeight.Normal,
-            fontSize = if (fontStyle == AurisFontStyle.MODERN) 23.sp else 26.sp,
-            lineHeight = 30.sp,
-            letterSpacing = (-0.4).sp,
+            fontFamily = uiFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 16.sp,
+            lineHeight = 22.sp,
+            letterSpacing = 0.2.sp,
+            color = AurisColors.Ink,
+        )
+
+    val SectionHeader: TextStyle
+        get() = TextStyle(
+            fontFamily = uiFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 15.sp,
+            lineHeight = 20.sp,
+            letterSpacing = 0.15.sp,
             color = AurisColors.Ink,
         )
 
     val EditorialSub: TextStyle
         get() = TextStyle(
             fontFamily = uiFamily,
-            fontWeight = FontWeight.Normal,
+            fontWeight = FontWeight.Medium,
             fontStyle = if (fontStyle == AurisFontStyle.CLASSIC) FontStyle.Italic else FontStyle.Normal,
-            fontSize = 14.sp,
-            lineHeight = 20.sp,
+            fontSize = 13.sp,
+            lineHeight = 19.sp,
             color = AurisColors.InkSecondary,
         )
 
@@ -154,7 +171,7 @@ object AurisType {
             fontFamily = uiFamily,
             fontWeight = FontWeight.Normal,
             fontSize = 14.sp,
-            lineHeight = 21.sp,
+            lineHeight = 20.sp,
             color = AurisColors.InkSecondary,
         )
 
@@ -164,7 +181,7 @@ object AurisType {
             fontWeight = FontWeight.SemiBold,
             fontSize = 14.sp,
             lineHeight = 19.sp,
-            letterSpacing = 0.1.sp,
+            letterSpacing = 0.15.sp,
             color = AurisColors.Ink,
         )
 
@@ -184,24 +201,24 @@ object AurisType {
             fontWeight = FontWeight.SemiBold,
             fontSize = 10.sp,
             lineHeight = 14.sp,
-            letterSpacing = 1.6.sp,
+            letterSpacing = 1.4.sp,
             color = AurisColors.InkSecondary,
         )
 
     val CapsuleCaps: TextStyle
         get() = TextStyle(
             fontFamily = uiFamily,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = FontWeight.Bold,
             fontSize = 11.sp,
             lineHeight = 14.sp,
-            letterSpacing = 1.2.sp,
+            letterSpacing = 0.8.sp,
             color = AurisColors.Ink,
         )
 
     val MonoData: TextStyle
         get() = TextStyle(
             fontFamily = monoFamily,
-            fontWeight = FontWeight.Normal,
+            fontWeight = FontWeight.Medium,
             fontSize = 11.sp,
             lineHeight = 15.sp,
             letterSpacing = 0.4.sp,

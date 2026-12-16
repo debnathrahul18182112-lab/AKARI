@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -179,7 +180,7 @@ fun GlassCircleButton(
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
             .size(size)
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .aurisGlass(CircleShape)
+            .softSurface(CircleShape, elevated = true)
             .clickable(interactionSource = interaction, indication = null) {
                 if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 onClick()
@@ -254,7 +255,7 @@ fun GlassPillButton(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
-        val contentColor = if (filled || useGradientFill) Color(0xFF070B1E) else AurisColors.Ink
+        val contentColor = if (filled || useGradientFill) MaterialTheme.colorScheme.onPrimary else AurisColors.Ink
         if (leadingIcon != null) {
             Icon(
                 imageVector = leadingIcon,
@@ -702,23 +703,23 @@ fun FolderCard(
                         .offset(x = spreadX, y = liftY)
                         .rotate(angle)
                         .size(86.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .border(0.75.dp, Color(0x36FFFFFF), RoundedCornerShape(12.dp)),
+                        .clip(RoundedCornerShape(14.dp))
+                        .border(1.dp, AurisColors.SoftHighlight, RoundedCornerShape(14.dp)),
                 )
             }
 
-            // Frosted glass front pocket
+            // Solid Soft-3D front pocket
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(92.dp)
                     .align(Alignment.BottomCenter)
-                    .aurisGlass(RoundedCornerShape(18.dp), frosted = true)
+                    .softSurface(RoundedCornerShape(24.dp), elevated = true)
                     .padding(14.dp),
             ) {
                 LightCross(
                     size = 14.dp,
-                    tint = AurisColors.Ink.copy(alpha = 0.72f),
+                    tint = AurisColors.Accent,
                     glow = false,
                     modifier = Modifier.align(Alignment.TopEnd),
                 )
@@ -732,7 +733,7 @@ fun FolderCard(
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = subtitle,
-                        style = AurisType.TrackSubtitle.copy(fontSize = 10.sp, color = Color(0xCCFFFFFF)),
+                        style = AurisType.TrackSubtitle.copy(fontSize = 10.sp),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -892,38 +893,40 @@ fun AurisColophon(modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = 48.dp, bottom = 148.dp),
+            .padding(top = 40.dp, bottom = 148.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(140.dp),
-        ) {
-            Image(
-                painter = painterResource(R.drawable.img_earth_colophon),
-                contentDescription = "Earth horizon at night",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .alpha(0.75f),
-            )
+        if (!AurisColors.IsLight) {
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(AurisColors.Void, Color.Transparent, AurisColors.VoidBottom),
+                    .fillMaxWidth()
+                    .height(124.dp),
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.img_earth_colophon),
+                    contentDescription = "Earth horizon at night",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .alpha(0.75f),
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(AurisColors.Void, Color.Transparent, AurisColors.VoidBottom),
+                            ),
                         ),
-                    ),
-            )
+                )
+            }
+            Spacer(Modifier.height(12.dp))
         }
-        Spacer(Modifier.height(12.dp))
         LightCross(size = 18.dp, tint = AurisColors.Accent)
         Spacer(Modifier.height(8.dp))
         Text(
             text = "AKARI",
-            style = AurisType.WordmarkScript.copy(fontSize = 30.sp, lineHeight = 34.sp),
+            style = AurisType.WordmarkScript.copy(fontSize = 26.sp, lineHeight = 32.sp),
         )
         Text(
             text = "BY RAHUL DEBNATH · EDITION ${com.example.BuildConfig.VERSION_NAME}",

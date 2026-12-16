@@ -2,9 +2,7 @@ package com.example.ui.screens
 
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -27,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,31 +37,27 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.R
 import com.example.model.AlbumSummary
-import androidx.compose.ui.platform.LocalContext
-import com.example.model.Shelf
-import com.example.sources.RemoteConfigPayload
 import com.example.model.ArtistSummary
 import com.example.model.HomePage
 import com.example.model.MoodChip
 import com.example.model.MoodGenreTile
 import com.example.model.PlaylistSummary
+import com.example.model.Shelf
 import com.example.model.Track
 import com.example.remote.EclipseRemoteManager
 import com.example.remote.RemoteBannerCard
+import com.example.sources.RemoteConfigPayload
 import com.example.ui.DetailLoadState
 import com.example.ui.design.AurisColophon
 import com.example.ui.design.FolderCard
 import com.example.ui.design.GlassPillButton
-import com.example.ui.design.aurisGlass
+import com.example.ui.design.LightCross
+import com.example.ui.design.softSurface
 import com.example.ui.theme.AurisColors
 import com.example.ui.theme.AurisType
 
@@ -105,77 +101,52 @@ fun HomeScreen(
         if (shouldLoadMore) onLoadMore()
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        // Bundled high-res Listen page background wallpaper (girl with headphones) with dark navy readability vignette.
-        // If user chooses a custom gallery photo in Settings, AurisShell's custom wallpaper layer takes precedence.
-        if (!AurisColors.hasCustomWallpaper) {
-            Image(
-                painter = painterResource(R.drawable.bg_listen_wallpaper),
-                contentDescription = "Listen page background wallpaper",
-                contentScale = ContentScale.Crop,
-                alignment = Alignment.TopCenter,
-                modifier = Modifier.fillMaxSize(),
-            )
-            // Smooth dark midnight-navy vignette keeping the portrait luminous above and text 100% readable below
-            Box(
+    LazyColumn(
+        state = listState,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(AurisColors.ScreenCanvas)
+            .statusBarsPadding()
+            .testTag("home_listen_list"),
+        verticalArrangement = Arrangement.spacedBy(24.dp),
+    ) {
+        // Clean Non-Overlapping Editorial Header
+        item(key = "masthead") {
+            Column(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0.00f to AurisColors.Void.copy(alpha = 0.28f),
-                            0.28f to AurisColors.Void.copy(alpha = 0.18f),
-                            0.50f to AurisColors.Void.copy(alpha = 0.68f),
-                            0.72f to AurisColors.Void.copy(alpha = 0.88f),
-                            1.00f to AurisColors.VoidBottom.copy(alpha = 0.96f),
-                        ),
-                    ),
-            )
-        }
-
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Transparent)
-                .testTag("home_listen_list"),
-            verticalArrangement = Arrangement.spacedBy(28.dp),
-        ) {
-            // Editorial Masthead framed cleanly over the Listen wallpaper
-            item(key = "masthead") {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(if (AurisColors.hasCustomWallpaper) 260.dp else 400.dp),
+                    .fillMaxWidth()
+                    .padding(top = 60.dp, start = 20.dp, end = 20.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(horizontal = 20.dp, vertical = 14.dp),
-                    ) {
-                        Text(
-                            text = "AKARI · ROOM I",
-                            style = AurisType.MicroCaps,
-                        )
-                        Text(
-                            text = "Listen",
-                            style = AurisType.RoomScript.copy(fontSize = 60.sp, lineHeight = 64.sp),
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = "Curated editions, local folders & smart discovery.",
-                            style = AurisType.EditorialSub,
-                        )
-                    }
-                }
-            }
-
-            if (showEclipseBanner) {
-                item(key = "eclipse_remote_banner") {
-                    RemoteBannerCard(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    LightCross(size = 14.dp, tint = AurisColors.Accent, glow = false)
+                    Text(
+                        text = "AKARI · LISTEN",
+                        style = AurisType.MicroCaps.copy(color = AurisColors.Accent),
                     )
                 }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Listen",
+                    style = AurisType.RoomScript,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Curated editions, local folders & smart discovery.",
+                    style = AurisType.EditorialSub,
+                )
             }
+        }
+
+        if (showEclipseBanner) {
+            item(key = "eclipse_remote_banner") {
+                RemoteBannerCard(
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                )
+            }
+        }
 
         // Mood / Quick Filter Ribbon
         item(key = "mood_ribbon") {
@@ -217,15 +188,18 @@ fun HomeScreen(
             }
         }
 
-        // Live Remote Notice Banner (updated live via auris-remote.json without APK reinstall)
+        // Live Remote Notice Banner
         if (remoteConfig != null && remoteConfig.hasNotice) {
             item(key = "remote_notice_banner") {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp)
-                        .aurisGlass(RoundedCornerShape(20.dp))
-                        .border(1.dp, AurisColors.Accent.copy(alpha = 0.50f), RoundedCornerShape(20.dp))
+                        .softSurface(
+                            shape = RoundedCornerShape(22.dp),
+                            elevated = true,
+                            accentBorder = true,
+                        )
                         .clickable(enabled = remoteConfig.noticeUrl.isNotBlank()) {
                             runCatching {
                                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(remoteConfig.noticeUrl)))
@@ -248,7 +222,7 @@ fun HomeScreen(
             }
         }
 
-        // Live Remote Featured Shelf (pushed via auris-remote.json)
+        // Live Remote Featured Shelf
         if (remoteFeaturedShelf != null) {
             item(key = remoteFeaturedShelf.id) {
                 RenderShelf(
@@ -265,21 +239,21 @@ fun HomeScreen(
             }
         }
 
-        // Recently Played Shelf
+        // Circular Raised Medallions Row (Recently Played / Quick Picks)
         if (recentTracks.isNotEmpty()) {
             item(key = "recent_shelf") {
                 Column {
                     EditorialSectionHeader(
-                        title = "Recently heard",
+                        title = "Quick picks & recent",
                         strapline = "YOUR ARCHIVE",
                     )
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(14.dp))
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 20.dp),
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                         items(recentTracks.take(12), key = { it.id }) { track ->
-                            SquareMediaCard(
+                            MedallionCard(
                                 title = track.title,
                                 subtitle = track.artistText,
                                 artworkUrl = track.artworkUrl,
@@ -292,13 +266,13 @@ fun HomeScreen(
             }
         }
 
-        // Your Playlists — Signature Frosted Glass Folders
+        // Tall Soft-3D Vertical Cards (Popular Playlists / Your Folios)
         if (playlists.isNotEmpty()) {
             item(key = "playlists_shelf") {
                 Column {
                     EditorialSectionHeader(
-                        title = "Your folios",
-                        strapline = "PLAYLISTS",
+                        title = "Popular playlists & folios",
+                        strapline = "COLLECTIONS",
                     )
                     Spacer(Modifier.height(14.dp))
                     LazyRow(
@@ -319,7 +293,7 @@ fun HomeScreen(
             }
         }
 
-        // On This Phone (Local Audio Shelf)
+        // Horizontal Pill Track Cards (On This Phone)
         if (localTracks.isNotEmpty()) {
             item(key = "local_shelf") {
                 Column {
@@ -327,7 +301,7 @@ fun HomeScreen(
                         title = "On this phone",
                         strapline = "LOCAL AUDIO · ${localTracks.size} TRACKS",
                     )
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(10.dp))
                     localTracks.take(5).forEach { track ->
                         TrackListRow(
                             track = track,
@@ -351,8 +325,8 @@ fun HomeScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     CircularProgressIndicator(
-                        color = AurisColors.Ink,
-                        strokeWidth = 1.5.dp,
+                        color = AurisColors.Accent,
+                        strokeWidth = 2.dp,
                         modifier = Modifier.size(28.dp),
                     )
                 }
@@ -397,7 +371,6 @@ fun HomeScreen(
         item(key = "colophon") {
             AurisColophon()
         }
-        }
     }
 }
 
@@ -412,9 +385,9 @@ private fun MoodFilterPill(
             .clip(CircleShape)
             .then(
                 if (selected) {
-                    Modifier.background(AurisColors.Ink, CircleShape)
+                    Modifier.background(AurisColors.Accent, CircleShape)
                 } else {
-                    Modifier.aurisGlass(CircleShape)
+                    Modifier.softSurface(CircleShape, elevated = false)
                 },
             )
             .clickable(onClick = onClick)
@@ -423,8 +396,8 @@ private fun MoodFilterPill(
         Text(
             text = label.uppercase(),
             style = AurisType.MicroCaps.copy(
-                color = if (selected) AurisColors.Void else AurisColors.Ink,
-                letterSpacing = 1.3.sp,
+                color = if (selected) MaterialTheme.colorScheme.onPrimary else AurisColors.Ink,
+                letterSpacing = 1.0.sp,
             ),
         )
     }

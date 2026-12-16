@@ -34,6 +34,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -43,7 +44,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
@@ -74,7 +74,7 @@ fun SpotifyBridgeOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(AurisColors.Void.copy(alpha = 0.88f))
+            .background(MaterialTheme.colorScheme.scrim)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -130,9 +130,7 @@ fun SpotifyBridgeOverlay(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color(0x16FFFFFF))
-                    .border(0.75.dp, AurisColors.HairlineStrong, RoundedCornerShape(16.dp))
+                    .aurisGlass(RoundedCornerShape(16.dp), frosted = true)
                     .padding(start = 14.dp, end = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -224,7 +222,7 @@ fun SpotifyBridgeOverlay(
             if (!state.error.isNullOrBlank()) {
                 Text(
                     text = state.error,
-                    style = AurisType.TrackSubtitle.copy(color = AurisColors.NeedleRed),
+                    style = AurisType.TrackSubtitle.copy(color = AurisColors.WarningAmber),
                 )
             }
 
@@ -242,8 +240,7 @@ fun SpotifyBridgeOverlay(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(Color(0x10FFFFFF))
+                                .aurisGlass(RoundedCornerShape(14.dp))
                                 .clickable { onOpenLinkedPlaylist(entry) }
                                 .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,

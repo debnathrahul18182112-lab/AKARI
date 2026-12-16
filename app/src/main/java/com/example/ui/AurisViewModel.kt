@@ -959,10 +959,10 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
                 sumV / arr.size
             } ?: 0.5f
 
-            if (totalWeight <= 0.01f && avgValue < 0.28f) {
-                com.example.ui.theme.AurisPaletteTheme.AMOLED_GHOST.id
-            } else {
-                com.example.ui.theme.AurisPaletteTheme.OBSIDIAN_BLUE.id
+            when {
+                avgValue >= 0.66f -> com.example.ui.theme.AurisPaletteTheme.ICE_MIST.id
+                totalWeight <= 0.01f && avgValue < 0.28f -> com.example.ui.theme.AurisPaletteTheme.AMOLED_GHOST.id
+                else -> com.example.ui.theme.AurisPaletteTheme.OBSIDIAN_BLUE.id
             }
         } finally {
             bmp.recycle()

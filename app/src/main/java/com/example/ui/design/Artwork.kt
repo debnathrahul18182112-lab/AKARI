@@ -173,6 +173,7 @@ fun GenerativeMonochromeArt(
     val bg = AurisColors.Surface
     val accentGlow = AurisColors.Accent.copy(alpha = 0.28f)
     val secondaryGlow = AurisColors.GlowSecondary.copy(alpha = 0.16f)
+    val ringColor = AurisColors.Hairline
     Canvas(modifier = modifier.background(bg)) {
         val cx = size.width * (0.28f + (hash % 44) / 100f)
         val cy = size.height * (0.28f + ((hash / 17) % 44) / 100f)
@@ -185,10 +186,10 @@ fun GenerativeMonochromeArt(
         )
         for (i in 1..3) {
             drawCircle(
-                color = Color(0x18FFFFFF),
+                color = ringColor,
                 radius = size.minDimension * (0.18f * i),
                 center = Offset(cx, cy),
-                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1f),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.2f),
             )
         }
     }

@@ -1,10 +1,11 @@
 {
-  "latestVersion": "2.9.2",
-  "latestVersionCode": 3810006,
+  "latestVersion": "3.0.0",
+  "latestVersionCode": 3810007,
   "releaseNotes": [
-    "Fixed in-app updater endpoints to use public eclipse-lab-dev/AKARI repository",
-    "Improved release notes parsing for silent in-app APK updates",
-    "Synced Obsidian Blue & AMOLED Ghost themes with @eclipse-lab-dev"
+    "Complete v3.0.0 Tactile Soft-3D UI & Editorial Typography overhaul",
+    "Redesigned Vinyl-Disc Now Playing screen with interactive circular progress arc and vertical pill dock",
+    "3-Theme Switcher: Obsidian Blue, AMOLED Ghost, and Ice Mist with smooth color transitions",
+    "100% solid opaque surfaces and zero-red electric blue palette across all screens"
   ],
   "apkUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk",
   "downloadUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk"

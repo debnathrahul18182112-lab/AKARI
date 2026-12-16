@@ -422,7 +422,7 @@ fun SettingsScreen(
                         style = AurisType.CapsuleCaps.copy(color = AurisColors.Accent),
                     )
                     Text(
-                        text = "AKARI · Original-artist multi-platform music, Studio Voice Clarity DSP, YouTube Music Taste Sync, Auto-Matching Custom Wallpaper & Glowy Themes, and seamless in-place GitHub APK updates. Zero tracking, zero ads.",
+                        text = "AKARI · Original-artist multi-platform music, Studio Voice Clarity DSP, YouTube Music Taste Sync, Tactile Soft-3D Obsidian Blue / AMOLED Ghost / Ice Mist Themes, and seamless in-place GitHub APK updates. Zero tracking, zero ads.",
                         style = AurisType.EditorialBody,
                     )
                 }
@@ -751,9 +751,9 @@ private fun EqProfileRow(
                 when {
                     selected -> Modifier
                         .background(AurisColors.Accent.copy(alpha = 0.14f), RoundedCornerShape(16.dp))
-                        .border(1.dp, AurisColors.Accent.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                        .border(1.dp, AurisColors.Accent.copy(alpha = 0.65f), RoundedCornerShape(16.dp))
                     featured -> Modifier
-                        .background(AurisColors.SurfaceElevated.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                        .background(AurisColors.SurfaceElevated, RoundedCornerShape(16.dp))
                         .border(0.75.dp, AurisColors.HairlineStrong, RoundedCornerShape(16.dp))
                     else -> Modifier
                 },
@@ -985,7 +985,7 @@ private fun ArtworkTreatmentPickerRow(
                         .then(
                             if (isSelected) Modifier.background(AurisColors.Accent, CircleShape)
                             else Modifier
-                                .background(AurisColors.SurfaceElevated.copy(alpha = 0.65f), CircleShape)
+                                .background(AurisColors.SurfaceElevated, CircleShape)
                                 .border(0.75.dp, AurisColors.HairlineStrong, CircleShape),
                         )
                         .clickable { onSelect(t) }
@@ -997,7 +997,7 @@ private fun ArtworkTreatmentPickerRow(
                         style = AurisType.CapsuleCaps.copy(
                             fontSize = 11.sp,
                             letterSpacing = 0.6.sp,
-                            color = if (isSelected) AurisColors.Void else AurisColors.Ink,
+                            color = if (isSelected) MaterialTheme.colorScheme.onPrimary else AurisColors.Ink,
                         ),
                     )
                 }
@@ -1027,7 +1027,7 @@ private fun ThemePickerRow(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             themes.forEach { entry ->
                 val isSelected = entry.id == active.id
@@ -1044,34 +1044,27 @@ private fun ThemePickerRow(
                         .testTag("theme_pill_${entry.id}"),
                 ) {
                     Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Box(
                                     modifier = Modifier
-                                        .size(18.dp)
+                                        .size(14.dp)
                                         .clip(CircleShape)
                                         .background(entry.palette.canvas)
                                         .border(1.dp, entry.palette.hairline, CircleShape),
                                 )
                                 Box(
                                     modifier = Modifier
-                                        .size(18.dp)
+                                        .size(14.dp)
                                         .clip(CircleShape)
                                         .background(entry.palette.accent),
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .size(18.dp)
-                                        .clip(CircleShape)
-                                        .background(entry.palette.glowSecondary)
-                                        .border(1.dp, entry.palette.hairline, CircleShape),
                                 )
                             }
                             if (isSelected) {
@@ -1079,16 +1072,17 @@ private fun ThemePickerRow(
                                     imageVector = Icons.Rounded.Check,
                                     contentDescription = "Selected",
                                     tint = entry.palette.accent,
-                                    modifier = Modifier.size(18.dp),
+                                    modifier = Modifier.size(16.dp),
                                 )
                             }
                         }
                         Text(
                             text = entry.label,
                             style = AurisType.TrackTitle.copy(
-                                fontSize = 14.sp,
+                                fontSize = 12.sp,
                                 color = entry.palette.primary,
                             ),
+                            maxLines = 2,
                         )
                     }
                 }

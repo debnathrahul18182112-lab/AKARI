@@ -4,6 +4,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -36,21 +37,24 @@ fun AurisTheme(
 
     val p = activeTheme.palette
     val isAmoled = activeTheme == AurisPaletteTheme.AMOLED_GHOST
+    val isLight = p.isLight
     val targetAccent = AurisColors.remoteAccentOverride ?: p.accent
 
     val background by animateColorAsState(p.canvas, TransitionSpec, label = "theme_bg")
     val canvasBottom by animateColorAsState(p.canvasBottom, TransitionSpec, label = "theme_bg_bottom")
     val surface by animateColorAsState(p.surface, TransitionSpec, label = "theme_surface")
     val surfaceHigh by animateColorAsState(p.surfaceRaised, TransitionSpec, label = "theme_surface_high")
+    val softHighlight by animateColorAsState(p.softHighlight, TransitionSpec, label = "theme_soft_hi")
+    val softShadow by animateColorAsState(p.softShadow, TransitionSpec, label = "theme_soft_sh")
     val primary by animateColorAsState(targetAccent, TransitionSpec, label = "theme_primary")
     val onPrimary by animateColorAsState(
-        if (isAmoled) Color(0xFF000000) else Color(0xFFF8FAFC),
+        if (isAmoled) Color(0xFF000000) else Color(0xFFFFFFFF),
         TransitionSpec,
         label = "theme_on_primary",
     )
     val secondary by animateColorAsState(p.glowSecondary, TransitionSpec, label = "theme_secondary")
     val onSecondary by animateColorAsState(
-        if (isAmoled) Color(0xFF000000) else Color(0xFF0B0F17),
+        if (isLight) Color(0xFFFFFFFF) else Color(0xFF0B0F17),
         TransitionSpec,
         label = "theme_on_secondary",
     )
@@ -62,12 +66,16 @@ fun AurisTheme(
     val outline by animateColorAsState(p.hairline, TransitionSpec, label = "theme_outline")
     val outlineVariant by animateColorAsState(p.edge, TransitionSpec, label = "theme_outline_variant")
     val primaryContainer by animateColorAsState(
-        if (isAmoled) Color(0xFF162032) else Color(0xFF172554),
+        when {
+            isLight -> Color(0xFFDBEAFE)
+            isAmoled -> Color(0xFF162032)
+            else -> Color(0xFF172554)
+        },
         TransitionSpec,
         label = "theme_primary_container",
     )
     val onPrimaryContainer by animateColorAsState(
-        if (isAmoled) Color(0xFFDBEAFE) else Color(0xFFDBEAFE),
+        if (isLight) Color(0xFF1E3A8A) else Color(0xFFDBEAFE),
         TransitionSpec,
         label = "theme_on_primary_container",
     )
@@ -76,8 +84,21 @@ fun AurisTheme(
     // Strict No-Red Rule: amber & slate-blue only
     val errorColor by animateColorAsState(AurisColors.WarningAmber, TransitionSpec, label = "theme_error")
     val onErrorColor by animateColorAsState(Color(0xFF0B0F17), TransitionSpec, label = "theme_on_error")
-    val errorContainer by animateColorAsState(AurisColors.WarningContainer, TransitionSpec, label = "theme_error_container")
-    val onErrorContainer by animateColorAsState(AurisColors.WarningAmber, TransitionSpec, label = "theme_on_error_container")
+    val errorContainer by animateColorAsState(
+        if (isLight) Color(0xFFFEF3C7) else Color(0xFF261D0A),
+        TransitionSpec,
+        label = "theme_error_container",
+    )
+    val onErrorContainer by animateColorAsState(
+        if (isLight) Color(0xFF92400E) else AurisColors.WarningAmber,
+        TransitionSpec,
+        label = "theme_on_error_container",
+    )
+    val scrimColor by animateColorAsState(
+        if (isLight) Color(0x880F172A) else Color(0xCC000000),
+        TransitionSpec,
+        label = "theme_scrim",
+    )
 
     AurisColors.animatedPalette = AurisPalette(
         canvas = background,
@@ -93,40 +114,78 @@ fun AurisTheme(
         glassTint = surface,
         accent = primary,
         glowSecondary = secondary,
+        softHighlight = softHighlight,
+        softShadow = softShadow,
+        isLight = isLight,
     )
 
-    val colorScheme = darkColorScheme(
-        primary = primary,
-        onPrimary = onPrimary,
-        primaryContainer = primaryContainer,
-        onPrimaryContainer = onPrimaryContainer,
-        secondary = secondary,
-        onSecondary = onSecondary,
-        secondaryContainer = secondaryContainer,
-        onSecondaryContainer = onSecondaryContainer,
-        tertiary = secondary,
-        onTertiary = onSecondary,
-        tertiaryContainer = surfaceHigh,
-        onTertiaryContainer = onSurface,
-        background = background,
-        onBackground = onBackground,
-        surface = surface,
-        onSurface = onSurface,
-        surfaceVariant = surfaceHigh,
-        onSurfaceVariant = onSurfaceVariant,
-        surfaceContainerLowest = background,
-        surfaceContainerLow = surface,
-        surfaceContainer = surface,
-        surfaceContainerHigh = surfaceHigh,
-        surfaceContainerHighest = surfaceHigh,
-        outline = outline,
-        outlineVariant = outlineVariant,
-        error = errorColor,
-        onError = onErrorColor,
-        errorContainer = errorContainer,
-        onErrorContainer = onErrorContainer,
-        scrim = Color(0xCC000000),
-    )
+    val colorScheme = if (isLight) {
+        lightColorScheme(
+            primary = primary,
+            onPrimary = onPrimary,
+            primaryContainer = primaryContainer,
+            onPrimaryContainer = onPrimaryContainer,
+            secondary = secondary,
+            onSecondary = onSecondary,
+            secondaryContainer = secondaryContainer,
+            onSecondaryContainer = onSecondaryContainer,
+            tertiary = secondary,
+            onTertiary = onSecondary,
+            tertiaryContainer = surfaceHigh,
+            onTertiaryContainer = onSurface,
+            background = background,
+            onBackground = onBackground,
+            surface = surface,
+            onSurface = onSurface,
+            surfaceVariant = surfaceHigh,
+            onSurfaceVariant = onSurfaceVariant,
+            surfaceContainerLowest = background,
+            surfaceContainerLow = surface,
+            surfaceContainer = surface,
+            surfaceContainerHigh = surfaceHigh,
+            surfaceContainerHighest = surfaceHigh,
+            outline = outline,
+            outlineVariant = outlineVariant,
+            error = errorColor,
+            onError = onErrorColor,
+            errorContainer = errorContainer,
+            onErrorContainer = onErrorContainer,
+            scrim = scrimColor,
+        )
+    } else {
+        darkColorScheme(
+            primary = primary,
+            onPrimary = onPrimary,
+            primaryContainer = primaryContainer,
+            onPrimaryContainer = onPrimaryContainer,
+            secondary = secondary,
+            onSecondary = onSecondary,
+            secondaryContainer = secondaryContainer,
+            onSecondaryContainer = onSecondaryContainer,
+            tertiary = secondary,
+            onTertiary = onSecondary,
+            tertiaryContainer = surfaceHigh,
+            onTertiaryContainer = onSurface,
+            background = background,
+            onBackground = onBackground,
+            surface = surface,
+            onSurface = onSurface,
+            surfaceVariant = surfaceHigh,
+            onSurfaceVariant = onSurfaceVariant,
+            surfaceContainerLowest = background,
+            surfaceContainerLow = surface,
+            surfaceContainer = surface,
+            surfaceContainerHigh = surfaceHigh,
+            surfaceContainerHighest = surfaceHigh,
+            outline = outline,
+            outlineVariant = outlineVariant,
+            error = errorColor,
+            onError = onErrorColor,
+            errorContainer = errorContainer,
+            onErrorContainer = onErrorContainer,
+            scrim = scrimColor,
+        )
+    }
 
     CompositionLocalProvider(
         LocalLiquidGlass provides liquidGlass,

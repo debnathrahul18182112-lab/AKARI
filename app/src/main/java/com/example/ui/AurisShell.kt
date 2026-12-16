@@ -56,6 +56,7 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -69,6 +70,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -83,8 +86,7 @@ import com.example.remote.DynamicLabsScreen
 import com.example.ui.account.YtSignInActivity
 import com.example.ui.design.AurisArtwork
 import com.example.ui.design.GlassCircleButton
-import com.example.ui.design.NeonWaveformProgress
-import com.example.ui.design.aurisGlass
+import com.example.ui.design.softSurface
 import com.example.ui.screens.AddToPlaylistOverlay
 import com.example.ui.screens.AlbumDetailScreen
 import com.example.ui.screens.ArtistDetailScreen
@@ -266,14 +268,8 @@ fun AurisShell(vm: AurisViewModel) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(AurisColors.Void, AurisColors.VoidBottom),
-                ),
-            ),
+            .background(AurisColors.Void),
     ) {
-        // Custom Gallery Wallpaper backdrop with smooth theme-tinted scrim,
-        // or ambient luminous dual-orb halo when a Glowy Theme is active
         if (wallpaperFile != null) {
             AsyncImage(
                 model = wallpaperFile,
@@ -286,32 +282,6 @@ fun AurisShell(vm: AurisViewModel) {
                     .fillMaxSize()
                     .background(AurisColors.Void.copy(alpha = settings.wallpaperDim)),
             )
-        } else if (AurisColors.IsGlowy) {
-            val glowPrimary = AurisColors.Accent
-            val glowSecondary = AurisColors.GlowSecondary
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(glowPrimary.copy(alpha = 0.24f), Color.Transparent),
-                        center = Offset(size.width * 0.16f, size.height * 0.14f),
-                        radius = size.maxDimension * 0.62f,
-                    ),
-                )
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(glowSecondary.copy(alpha = 0.22f), Color.Transparent),
-                        center = Offset(size.width * 0.88f, size.height * 0.68f),
-                        radius = size.maxDimension * 0.65f,
-                    ),
-                )
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(glowPrimary.copy(alpha = 0.14f), Color.Transparent),
-                        center = Offset(size.width * 0.50f, size.height * 0.96f),
-                        radius = size.maxDimension * 0.45f,
-                    ),
-                )
-            }
         }
         // Primary Content Canvas (Room or Detail Route)
         if (activeDetail != null) {
@@ -603,6 +573,7 @@ fun AurisShell(vm: AurisViewModel) {
                 isLiked = current?.id in likedIds,
                 treatment = settings.artworkTreatment,
                 lyricsAvailable = lyricsDoc != null && !lyricsDoc!!.isEmpty,
+                lyricsDoc = lyricsDoc,
                 onClose = { vm.setNowPlayingOpen(false) },
                 onCycleTreatment = vm::cycleArtworkTreatment,
                 onTogglePlayPause = vm::togglePlayPause,
@@ -614,6 +585,10 @@ fun AurisShell(vm: AurisViewModel) {
                 onToggleLike = { current?.let(vm::toggleLike) },
                 onOpenLyrics = { vm.setLyricsOpen(true) },
                 onOpenQueue = { vm.setQueueOpen(true) },
+                onOpenEqualiser = {
+                    vm.setNowPlayingOpen(false)
+                    vm.openDetail(DetailRoute.Equaliser)
+                },
                 onOpenMore = vm::openTrackMenu,
                 onOpenArtist = { id, name -> vm.openDetail(DetailRoute.Artist(id, name)) },
             )
@@ -742,86 +717,99 @@ private fun MiniPlayerBar(
     val progress = if (playback.durationMs > 0L) {
         (playback.positionMs.toFloat() / playback.durationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f
+    val arcBg = AurisColors.Hairline
+    val arcAccent = AurisColors.Accent
 
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .aurisGlass(RoundedCornerShape(22.dp), neonBorder = AurisColors.IsGlowy)
+            .softSurface(shape = CircleShape, elevated = true, elevation = 8.dp)
             .testTag("mini_player_bar")
-            .clickable(onClick = onClick),
+            .clickable(onClick = onClick)
+            .padding(start = 8.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 10.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        // Circular vinyl disc mini artwork with progress ring
+        Box(
+            modifier = Modifier.size(48.dp),
+            contentAlignment = Alignment.Center,
         ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val stroke = 2.4.dp.toPx()
+                drawArc(
+                    color = arcBg,
+                    startAngle = -90f,
+                    sweepAngle = 360f,
+                    useCenter = false,
+                    style = Stroke(width = stroke, cap = StrokeCap.Round),
+                )
+                if (progress > 0.005f) {
+                    drawArc(
+                        color = arcAccent,
+                        startAngle = -90f,
+                        sweepAngle = progress * 360f,
+                        useCenter = false,
+                        style = Stroke(width = stroke, cap = StrokeCap.Round),
+                    )
+                }
+            }
             AurisArtwork(
                 url = track.artworkUrl,
                 contentDescription = track.title,
                 seed = track.id,
                 modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .border(0.75.dp, AurisColors.HairlineStrong, RoundedCornerShape(10.dp)),
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .border(0.75.dp, AurisColors.SoftHighlight, CircleShape),
             )
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = track.title,
-                    style = AurisType.TrackTitle,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = track.artistText,
-                    style = AurisType.TrackSubtitle,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            IconButton(
-                onClick = onTogglePlayPause,
-                modifier = Modifier.testTag("mini_play_pause_button"),
-            ) {
-                Icon(
-                    imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = if (playback.isPlaying) "Pause" else "Play",
-                    tint = AurisColors.Ink,
-                )
-            }
-            IconButton(
-                onClick = onSkipNext,
-                modifier = Modifier.testTag("mini_next_button"),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.SkipNext,
-                    contentDescription = "Next track",
-                    tint = AurisColors.InkSecondary,
-                )
-            }
         }
-        // Glowing cyan-to-hot-pink reactive waveform progress along bottom edge
-        if (AurisColors.IsGlowy) {
-            NeonWaveformProgress(
-                progress = progress,
-                isPlaying = playback.isPlaying,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
+
+        Spacer(Modifier.width(12.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = track.title.uppercase(),
+                style = AurisType.CapsuleCaps.copy(fontSize = 12.sp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-        } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.dp)
-                    .background(AurisColors.Hairline),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(progress)
-                        .fillMaxHeight()
-                        .background(AurisColors.Accent),
-                )
-            }
+            Text(
+                text = track.artistText,
+                style = AurisType.TrackSubtitle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(AurisColors.Accent, CircleShape)
+                .testTag("mini_play_pause_button")
+                .clickable(onClick = onTogglePlayPause),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                contentDescription = if (playback.isPlaying) "Pause" else "Play",
+                tint = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+
+        IconButton(
+            onClick = onSkipNext,
+            modifier = Modifier
+                .size(40.dp)
+                .testTag("mini_next_button"),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.SkipNext,
+                contentDescription = "Next track",
+                tint = AurisColors.InkSecondary,
+                modifier = Modifier.size(22.dp),
+            )
         }
     }
 }
@@ -842,23 +830,16 @@ private fun FloatingGlassDock(
         )
     }
 
-    val targetPillAccent = if (
-        AurisColors.IsGlowy && (selectedRoom == RoomTab.LIBRARY || selectedRoom == RoomTab.PROFILE)
-    ) {
-        AurisColors.GlowSecondary
-    } else {
-        AurisColors.Accent
-    }
     val activePillColor by animateColorAsState(
-        targetValue = targetPillAccent,
+        targetValue = AurisColors.Accent,
         label = "dock_pill_color",
     )
 
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .height(64.dp)
-            .aurisGlass(CircleShape, neonBorder = AurisColors.IsGlowy)
+            .height(62.dp)
+            .softSurface(shape = CircleShape, elevated = true, elevation = 8.dp)
             .padding(5.dp),
     ) {
         val tabW = maxWidth / tabs.size
@@ -868,22 +849,14 @@ private fun FloatingGlassDock(
             label = "dock_pill",
         )
 
-        // Sliding luminous glass indicator pill (cyan on Listen/Discover, hot-pink on Library/Profile)
+        // Solid sliding electric-blue tactile active pill
         Box(
             modifier = Modifier
                 .offset(x = pillOffset)
                 .width(tabW)
                 .fillMaxHeight()
                 .clip(CircleShape)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            activePillColor.copy(alpha = 0.36f),
-                            activePillColor.copy(alpha = 0.16f),
-                        ),
-                    ),
-                )
-                .border(1.1.dp, activePillColor.copy(alpha = 0.85f), CircleShape),
+                .background(activePillColor, CircleShape),
         )
 
         Row(modifier = Modifier.fillMaxSize()) {
@@ -893,7 +866,7 @@ private fun FloatingGlassDock(
                     tab = tab,
                     icon = icon,
                     active = active,
-                    activeTint = activePillColor,
+                    activeContentTint = MaterialTheme.colorScheme.onPrimary,
                     onClick = {
                         if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                         onSelectRoom(tab)
@@ -910,7 +883,7 @@ private fun DockTabItem(
     tab: RoomTab,
     icon: ImageVector,
     active: Boolean,
-    activeTint: Color,
+    activeContentTint: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -929,16 +902,16 @@ private fun DockTabItem(
         Icon(
             imageVector = icon,
             contentDescription = tab.label,
-            tint = if (active) activeTint else AurisColors.InkSecondary,
-            modifier = Modifier.size(20.dp),
+            tint = if (active) activeContentTint else AurisColors.InkSecondary,
+            modifier = Modifier.size(19.dp),
         )
         Spacer(Modifier.height(2.dp))
         Text(
             text = tab.label.uppercase(),
             style = AurisType.MicroCaps.copy(
                 fontSize = 8.sp,
-                letterSpacing = 1.0.sp,
-                color = if (active) AurisColors.Ink else AurisColors.InkTertiary,
+                letterSpacing = 0.8.sp,
+                color = if (active) activeContentTint else AurisColors.InkTertiary,
             ),
             maxLines = 1,
         )

@@ -48,8 +48,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            LaunchedEffect(settings.fullScreen) {
+            LaunchedEffect(settings.fullScreen, settings.themeId) {
                 val controller = WindowCompat.getInsetsController(window, window.decorView)
+                val isLightTheme = settings.themeId == "ice_mist"
+                controller.isAppearanceLightStatusBars = isLightTheme
+                controller.isAppearanceLightNavigationBars = isLightTheme
                 controller.systemBarsBehavior =
                     WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 if (settings.fullScreen) {

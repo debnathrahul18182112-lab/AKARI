@@ -1,0 +1,12 @@
+{
+  "name": "akari-android",
+  "version": "3.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node preview-server.mjs",
+    "start": "node preview-server.mjs",
+    "build": "node preview-server.mjs --check",
+    "lint": "node preview-server.mjs --check"
+  }
+}

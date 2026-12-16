@@ -157,9 +157,7 @@ fun ProfileScreen(
                 GlassPillButton(
                     text = "Metal Member Card",
                     leadingIcon = Icons.Rounded.CreditCard,
-                    filled = !AurisColors.IsGlowy,
-                    neonBorder = AurisColors.IsGlowy,
-                    pinkLead = true,
+                    filled = true,
                     onClick = onOpenMemberCard,
                     testTag = "profile_member_card_button",
                     modifier = Modifier.fillMaxWidth(),
@@ -203,11 +201,7 @@ fun ProfileScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
-                    .aurisGlass(
-                        shape = RoundedCornerShape(22.dp),
-                        neonBorder = AurisColors.IsGlowy,
-                        pinkLead = true,
-                    ),
+                    .aurisGlass(shape = RoundedCornerShape(24.dp)),
             ) {
                 Row(modifier = Modifier.fillMaxWidth()) {
                     StatCell("PLAYS", "${stats.totalPlays}", Modifier.weight(1f))
@@ -375,44 +369,35 @@ private fun StatCell(label: String, value: String, modifier: Modifier = Modifier
 
 @Composable
 private fun ArtistDeckCard(stat: ArtistStat, onClick: () -> Unit) {
-    Box(
+    Column(
         modifier = Modifier
             .width(156.dp)
-            .height(206.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .border(0.75.dp, AurisColors.HairlineStrong, RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick),
+            .aurisGlass(RoundedCornerShape(22.dp))
+            .clickable(onClick = onClick)
+            .padding(10.dp),
     ) {
         AurisArtwork(
             url = stat.artworkUrl,
             contentDescription = stat.name,
             monochrome = true,
             seed = stat.name,
-            modifier = Modifier.fillMaxSize(),
-        )
-        Box(
             modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000))),
-                ),
+                .fillMaxWidth()
+                .height(136.dp)
+                .clip(RoundedCornerShape(16.dp)),
         )
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(14.dp),
-        ) {
-            Text(
-                text = stat.name.uppercase(),
-                style = AurisType.CapsuleCaps,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = "${stat.playCount} plays",
-                style = AurisType.TrackSubtitle,
-            )
-        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = stat.name.uppercase(),
+            style = AurisType.CapsuleCaps,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = "${stat.playCount} plays",
+            style = AurisType.TrackSubtitle,
+        )
     }
 }
 
@@ -432,19 +417,20 @@ private fun OrbitRingGauge(
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(RoundedCornerShape(20.dp))
             .then(
-                if (pressed) Modifier.background(AurisColors.Ink)
+                if (pressed) Modifier.background(AurisColors.Accent, RoundedCornerShape(20.dp))
                 else Modifier.aurisGlass(RoundedCornerShape(20.dp)),
             )
             .clickable(interactionSource = interaction, indication = null) {}
             .padding(18.dp),
         contentAlignment = Alignment.Center,
     ) {
-        val fg = if (pressed) AurisColors.Void else AurisColors.Ink
-        val bgTrack = if (pressed) Color(0x33000000) else Color(0x22FFFFFF)
+        val fg = if (pressed) Color(0xFFF8FAFC) else AurisColors.Accent
+        val textFg = if (pressed) Color(0xFFF8FAFC) else AurisColors.Ink
+        val bgTrack = if (pressed) Color(0x33FFFFFF) else AurisColors.Hairline
 
         Box(modifier = Modifier.size(112.dp), contentAlignment = Alignment.Center) {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val stroke = 4.dp.toPx()
+                val stroke = 5.dp.toPx()
                 drawArc(
                     color = bgTrack,
                     startAngle = -90f,
@@ -463,11 +449,11 @@ private fun OrbitRingGauge(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     text = valueText,
-                    style = AurisType.SectionEditorial.copy(fontSize = 22.sp, color = fg),
+                    style = AurisType.SectionEditorial.copy(fontSize = 22.sp, color = textFg),
                 )
                 Text(
                     text = label,
-                    style = AurisType.MicroCaps.copy(fontSize = 9.sp, color = fg.copy(alpha = 0.7f)),
+                    style = AurisType.MicroCaps.copy(fontSize = 9.sp, color = textFg.copy(alpha = 0.72f)),
                 )
             }
         }
@@ -566,7 +552,7 @@ fun MemberCardOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(AurisColors.Void.copy(alpha = 0.94f))
+            .background(AurisColors.Void)
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {

@@ -1,20 +1,24 @@
 package com.example.ui.screens
 
+import android.content.Context
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.os.Build
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -37,11 +41,11 @@ import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
-import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Person
@@ -58,12 +62,12 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -72,17 +76,18 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -90,38 +95,37 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.lyrics.LyricsDocument
 import com.example.model.ArtworkTreatment
 import com.example.model.PlaybackState
 import com.example.model.PlaylistSummary
 import com.example.model.RepeatMode
 import com.example.model.SourceOrigin
 import com.example.model.Track
-import com.example.player.EqualiserProcessor
 import com.example.ui.design.AurisArtwork
 import com.example.ui.design.GlassCircleButton
 import com.example.ui.design.GlassPillButton
-import com.example.ui.design.aurisGlass
+import com.example.ui.design.softSurface
 import com.example.ui.theme.AurisColors
 import com.example.ui.theme.AurisType
 import com.example.ui.theme.LocalHapticsEnabled
 import kotlinx.coroutines.flow.StateFlow
-import kotlin.math.exp
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.roundToInt
-
-private val NeonCyan = Color(0xFF2EE6D6)
-private val NeonViolet = Color(0xFF9B5CFF)
-private val NeonMagenta = Color(0xFFFF4FD8)
-private val NeonGradientColors = listOf(NeonCyan, NeonViolet, NeonMagenta)
+import kotlin.math.sin
 
 @Composable
 fun NowPlayingSheet(
     playback: PlaybackState,
-    visualizerLevelsFlow: StateFlow<FloatArray>,
+    @Suppress("UNUSED_PARAMETER") visualizerLevelsFlow: StateFlow<FloatArray>,
     isLiked: Boolean,
     treatment: ArtworkTreatment,
     lyricsAvailable: Boolean,
+    lyricsDoc: LyricsDocument? = null,
     onClose: () -> Unit,
     onCycleTreatment: () -> Unit,
     onTogglePlayPause: () -> Unit,
@@ -133,58 +137,45 @@ fun NowPlayingSheet(
     onToggleLike: () -> Unit,
     onOpenLyrics: () -> Unit,
     onOpenQueue: () -> Unit,
+    onOpenEqualiser: () -> Unit = {},
     onOpenMore: (Track) -> Unit,
     onOpenArtist: (String, String) -> Unit,
 ) {
     BackHandler(onBack = onClose)
     val track = playback.currentTrack ?: return
     val view = LocalView.current
+    val context = LocalContext.current
     val haptics = LocalHapticsEnabled.current
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
 
-    val ambientBackdrop = if (AurisColors.hasCustomWallpaper) {
-        Brush.verticalGradient(
-            colors = listOf(
-                AurisColors.Void.copy(alpha = 0.62f),
-                AurisColors.VoidBottom.copy(alpha = 0.72f),
-            ),
-        )
-    } else {
-        Brush.verticalGradient(
-            colors = listOf(
-                AurisColors.Void,
-                AurisColors.VoidBottom,
-                AurisColors.Void,
-            ),
-        )
+    val outputRoute = remember(track.id, playback.isPlaying) {
+        detectAudioOutputRoute(context)
+    }
+
+    val activeOrigin = playback.activeSource ?: if (track.source == SourceOrigin.LOCAL) SourceOrigin.LOCAL else null
+    val sourceLabel = when (activeOrigin) {
+        SourceOrigin.SAAVN -> "JioSaavn"
+        SourceOrigin.YTMUSIC -> "YT Music"
+        SourceOrigin.LOCAL -> "Local"
+        else -> "AKARI"
+    }
+
+    val activeLyricIndex = remember(lyricsDoc, playback.positionMs) {
+        val lines = lyricsDoc?.lines ?: return@remember -1
+        if (lines.isEmpty()) return@remember -1
+        if (!lyricsDoc.isSynced) return@remember 0
+        var idx = 0
+        for (i in lines.indices) {
+            if (playback.positionMs >= lines[i].startMs - 140L) idx = i else break
+        }
+        idx.coerceIn(0, lines.lastIndex)
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .offset { IntOffset(0, dragOffsetY.roundToInt().coerceAtLeast(0)) }
-            .background(ambientBackdrop)
-            .drawBehind {
-                // Subtle ambient cyan & magenta room glow matching the neon stage
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(NeonCyan.copy(alpha = 0.11f), Color.Transparent),
-                        center = Offset(size.width * 0.18f, size.height * 0.24f),
-                        radius = size.width * 0.78f,
-                    ),
-                    radius = size.width * 0.78f,
-                    center = Offset(size.width * 0.18f, size.height * 0.24f),
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(NeonMagenta.copy(alpha = 0.12f), Color.Transparent),
-                        center = Offset(size.width * 0.86f, size.height * 0.62f),
-                        radius = size.width * 0.82f,
-                    ),
-                    radius = size.width * 0.82f,
-                    center = Offset(size.width * 0.86f, size.height * 0.62f),
-                )
-            }
+            .background(AurisColors.Void)
             .pointerInput(Unit) {
                 detectVerticalDragGestures(
                     onDragEnd = {
@@ -203,90 +194,70 @@ fun NowPlayingSheet(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 520.dp)
+                .widthIn(max = 540.dp)
                 .align(Alignment.Center)
-                .padding(horizontal = 22.dp, vertical = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+                .padding(horizontal = 20.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            // Top bar: dismiss, title + audio format badge, track menu
+            // Top Editorial Header: Dismiss + Bold Uppercase Title & Artist/Output Subtitle + Queue / EQ / More
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                IconButton(
-                    onClick = onClose,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("np_close_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = "Close now playing",
-                        tint = AurisColors.Ink.copy(alpha = 0.90f),
-                        modifier = Modifier.size(28.dp),
-                    )
-                }
-
-                Column(
+                Row(
                     modifier = Modifier.weight(1f),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalAlignment = Alignment.Top,
                 ) {
-                    Text(
-                        text = "Now Playing",
-                        style = AurisType.TrackTitle.copy(
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = AurisColors.Ink,
-                        ),
+                    GlassCircleButton(
+                        icon = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = "Close now playing",
+                        onClick = onClose,
+                        size = 42.dp,
+                        iconSize = 24.dp,
+                        testTag = "np_close_button",
                     )
-                    val activeOrigin = playback.activeSource ?: if (track.source == SourceOrigin.LOCAL) SourceOrigin.LOCAL else null
-                    val sourceLabel = when (activeOrigin) {
-                        SourceOrigin.SAAVN -> "JioSaavn"
-                        SourceOrigin.YTMUSIC -> "YT Music"
-                        SourceOrigin.LOCAL -> "Local"
-                        else -> null
-                    }
-                    val sourceTint = when (activeOrigin) {
-                        SourceOrigin.SAAVN -> NeonCyan
-                        SourceOrigin.YTMUSIC -> NeonMagenta
-                        SourceOrigin.LOCAL -> NeonViolet
-                        else -> NeonCyan
-                    }
-                    if (sourceLabel != null || playback.heardFormat.isKnown) {
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = track.title.uppercase(),
+                            style = AurisType.DisplayTrack,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                         Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = track.artistText,
+                            style = AurisType.EditorialSub,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.clickable(enabled = track.primaryArtist?.id != null) {
+                                val artist = track.primaryArtist
+                                if (artist?.id != null) {
+                                    onClose()
+                                    onOpenArtist(artist.id, artist.name)
+                                }
+                            },
+                        )
+                        Spacer(Modifier.height(5.dp))
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.testTag("np_source_pill"),
                         ) {
-                            if (sourceLabel != null) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(sourceTint.copy(alpha = 0.14f), CircleShape)
-                                        .border(0.65.dp, sourceTint.copy(alpha = 0.42f), CircleShape)
-                                        .padding(horizontal = 7.dp, vertical = 1.5.dp)
-                                        .testTag("np_source_pill"),
-                                ) {
-                                    Text(
-                                        text = sourceLabel,
-                                        style = AurisType.MonoData.copy(
-                                            fontSize = 9.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = sourceTint.copy(alpha = 0.92f),
-                                        ),
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
+                            Text(
+                                text = "$sourceLabel • $outputRoute",
+                                style = AurisType.MicroCaps.copy(
+                                    color = AurisColors.Accent,
+                                    letterSpacing = 0.8.sp,
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                             if (playback.heardFormat.isKnown) {
                                 Text(
                                     text = playback.heardFormat.badgeText,
-                                    style = AurisType.MonoData.copy(
-                                        fontSize = 10.sp,
-                                        color = NeonCyan.copy(alpha = 0.85f),
-                                    ),
+                                    style = AurisType.MonoData.copy(fontSize = 10.sp),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -295,628 +266,391 @@ fun NowPlayingSheet(
                     }
                 }
 
-                IconButton(
-                    onClick = { onOpenMore(track) },
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("np_more_button"),
+                Spacer(Modifier.width(10.dp))
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.MoreVert,
+                    GlassCircleButton(
+                        icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                        contentDescription = "Up Next Queue",
+                        onClick = onOpenQueue,
+                        size = 40.dp,
+                        iconSize = 18.dp,
+                        testTag = "np_queue_button",
+                    )
+                    GlassCircleButton(
+                        icon = Icons.Rounded.Equalizer,
+                        contentDescription = "Equaliser",
+                        onClick = {
+                            onClose()
+                            onOpenEqualiser()
+                        },
+                        size = 40.dp,
+                        iconSize = 18.dp,
+                        testTag = "np_eq_button",
+                    )
+                    GlassCircleButton(
+                        icon = Icons.Rounded.MoreVert,
                         contentDescription = "Track menu",
-                        tint = AurisColors.Ink.copy(alpha = 0.88f),
-                        modifier = Modifier.size(22.dp),
+                        onClick = { onOpenMore(track) },
+                        size = 40.dp,
+                        iconSize = 18.dp,
+                        testTag = "np_more_button",
                     )
                 }
             }
 
-            // Artwork Stage — rounded card with crisp cyan-to-magenta neon gradient border & soft outer glow
-            val artShape = RoundedCornerShape(22.dp)
-            Box(
+            // Asymmetric Split Centerpiece: Left 58dp Vertical Tactile Pill Dock + Right Rotating Vinyl Turntable Disc
+            BoxWithConstraints(
                 modifier = Modifier
-                    .weight(1f, fill = false)
-                    .padding(vertical = 8.dp)
-                    .fillMaxWidth(0.84f)
-                    .widthIn(max = 310.dp)
-                    .aspectRatio(1f)
-                    .drawBehind {
-                        val cornerPx = 22.dp.toPx()
-                        val borderBrush = Brush.linearGradient(
-                            colors = NeonGradientColors,
-                            start = Offset(0f, 0f),
-                            end = Offset(size.width, size.height),
-                        )
-                        // Soft multi-layer neon outer glow around the album card
-                        drawRoundRect(
-                            brush = borderBrush,
-                            topLeft = Offset(-6.dp.toPx(), -6.dp.toPx()),
-                            size = Size(size.width + 12.dp.toPx(), size.height + 12.dp.toPx()),
-                            cornerRadius = CornerRadius(cornerPx + 6.dp.toPx(), cornerPx + 6.dp.toPx()),
-                            alpha = 0.14f,
-                            style = Stroke(width = 14.dp.toPx()),
-                        )
-                        drawRoundRect(
-                            brush = borderBrush,
-                            topLeft = Offset(-3.dp.toPx(), -3.dp.toPx()),
-                            size = Size(size.width + 6.dp.toPx(), size.height + 6.dp.toPx()),
-                            cornerRadius = CornerRadius(cornerPx + 3.dp.toPx(), cornerPx + 3.dp.toPx()),
-                            alpha = 0.26f,
-                            style = Stroke(width = 7.dp.toPx()),
-                        )
-                        drawRoundRect(
-                            brush = borderBrush,
-                            topLeft = Offset(-1.dp.toPx(), -1.dp.toPx()),
-                            size = Size(size.width + 2.dp.toPx(), size.height + 2.dp.toPx()),
-                            cornerRadius = CornerRadius(cornerPx + 1.dp.toPx(), cornerPx + 1.dp.toPx()),
-                            alpha = 0.48f,
-                            style = Stroke(width = 3.dp.toPx()),
-                        )
-                    }
-                    .clip(artShape)
-                    .border(
-                        width = 1.75.dp,
-                        brush = Brush.linearGradient(colors = NeonGradientColors),
-                        shape = artShape,
-                    )
-                    .testTag("np_artwork_stage")
-                    .clickable {
-                        if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                        onCycleTreatment()
-                    },
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentAlignment = Alignment.CenterStart,
             ) {
-                AurisArtwork(
-                    url = track.artworkUrl,
-                    contentDescription = track.title,
-                    treatment = treatment,
-                    seed = track.id,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                if (treatment != ArtworkTreatment.ORIGINAL) {
-                    Box(
+                val discOuterSize = min(maxWidth - 78.dp, min(maxHeight - 36.dp, 310.dp))
+                    .coerceAtLeast(210.dp)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    // Left Vertical Tactile Pill Control Dock
+                    VerticalTransportPillDock(
+                        isPlaying = playback.isPlaying,
+                        isBuffering = playback.isBuffering,
+                        shuffle = playback.shuffle,
+                        repeatMode = playback.repeatMode,
+                        isLiked = isLiked,
+                        onToggleShuffle = {
+                            if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            onToggleShuffle()
+                        },
+                        onPrevious = {
+                            if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            onPrevious()
+                        },
+                        onTogglePlayPause = {
+                            if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            onTogglePlayPause()
+                        },
+                        onNext = {
+                            if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            onNext()
+                        },
+                        onCycleRepeat = {
+                            if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            onCycleRepeat()
+                        },
+                        onToggleLike = {
+                            if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            onToggleLike()
+                        },
+                    )
+
+                    // Right Oversized Rotating Vinyl Disc + Interactive Curved Progress Arc
+                    Column(
                         modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(12.dp)
-                            .aurisGlass(CircleShape)
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                            .weight(1f)
+                            .padding(start = 14.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Text(
-                            text = treatment.label.uppercase(),
-                            style = AurisType.MicroCaps.copy(fontSize = 9.sp, color = AurisColors.Ink),
+                        VinylTurntableDisc(
+                            artworkUrl = track.artworkUrl,
+                            title = track.title,
+                            seed = track.id,
+                            treatment = treatment,
+                            isPlaying = playback.isPlaying,
+                            isBuffering = playback.isBuffering,
+                            positionMs = playback.positionMs,
+                            durationMs = playback.durationMs,
+                            discSize = discOuterSize,
+                            onSeek = onSeek,
+                            onCycleTreatment = {
+                                if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                onCycleTreatment()
+                            },
+                            modifier = Modifier.offset(x = 12.dp),
                         )
-                    }
-                }
-            }
 
-            // Real-Time Music-Reactive Mirrored Neon Waveform Visualizer directly below album art
-            NeonWaveformVisualizer(
-                levelsFlow = visualizerLevelsFlow,
-                isPlaying = playback.isPlaying,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(68.dp)
-                    .padding(horizontal = 4.dp)
-                    .testTag("np_neon_visualizer"),
-            )
+                        Spacer(Modifier.height(10.dp))
 
-            // Track Title & Artist row with glowing pink Heart (left) & More (right)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                IconButton(
-                    onClick = {
-                        if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                        onToggleLike()
-                    },
-                    modifier = Modifier
-                        .size(48.dp)
-                        .drawBehind {
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(
-                                        NeonMagenta.copy(alpha = if (isLiked) 0.34f else 0.16f),
-                                        Color.Transparent,
-                                    ),
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = formatTimeMs(playback.positionMs),
+                                style = AurisType.MonoData.copy(
+                                    color = AurisColors.Ink,
+                                    fontWeight = FontWeight.SemiBold,
                                 ),
-                                radius = size.minDimension * 0.56f,
+                            )
+                            if (treatment != ArtworkTreatment.ORIGINAL) {
+                                Text(
+                                    text = treatment.label.uppercase(),
+                                    style = AurisType.MicroCaps.copy(color = AurisColors.Accent, fontSize = 9.sp),
+                                )
+                            }
+                            Text(
+                                text = if (playback.durationMs > 0L) formatTimeMs(playback.durationMs) else "0:00",
+                                style = AurisType.MonoData.copy(color = AurisColors.InkSecondary),
                             )
                         }
-                        .testTag("np_like_button"),
-                ) {
-                    Icon(
-                        imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                        contentDescription = if (isLiked) "Unlike" else "Like",
-                        tint = NeonMagenta,
-                        modifier = Modifier.size(23.dp),
-                    )
+                    }
                 }
+            }
+
+            // Bottom Synced Live Lyrics Strip + Solid Tactile "See All Lyrics" Pill
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (playback.error != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(AurisColors.WarningContainer)
+                            .border(1.dp, AurisColors.WarningAmber.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                    ) {
+                        Text(
+                            text = playback.error,
+                            style = AurisType.TrackSubtitle.copy(color = AurisColors.WarningAmber),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+
+                val lines = lyricsDoc?.lines.orEmpty()
+                val activeLine = if (activeLyricIndex in lines.indices) lines[activeLyricIndex].text else null
+                val nextLine = if (activeLyricIndex in lines.indices && activeLyricIndex + 1 < lines.size) {
+                    lines[activeLyricIndex + 1].text
+                } else null
 
                 Column(
                     modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 6.dp),
+                        .fillMaxWidth()
+                        .softSurface(shape = RoundedCornerShape(20.dp), elevated = false)
+                        .clickable(onClick = onOpenLyrics)
+                        .padding(horizontal = 18.dp, vertical = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text(
-                        text = track.title,
-                        style = AurisType.SectionEditorial.copy(
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = AurisColors.Ink,
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                    )
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        text = track.artistText,
-                        style = AurisType.TrackSubtitle.copy(
-                            fontSize = 14.sp,
-                            color = AurisColors.InkSecondary,
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.clickable(enabled = track.primaryArtist?.id != null) {
-                            val artist = track.primaryArtist
-                            if (artist?.id != null) {
-                                onClose()
-                                onOpenArtist(artist.id, artist.name)
-                            }
-                        },
-                    )
-                    if (playback.error != null) {
-                        Spacer(Modifier.height(4.dp))
+                    if (!activeLine.isNullOrBlank()) {
                         Text(
-                            text = playback.error,
-                            style = AurisType.TrackSubtitle.copy(color = NeonMagenta),
+                            text = activeLine,
+                            style = AurisType.TrackTitle.copy(
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = AurisColors.Ink,
+                            ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                        )
+                        if (!nextLine.isNullOrBlank()) {
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                text = nextLine,
+                                style = AurisType.TrackSubtitle.copy(
+                                    fontSize = 12.sp,
+                                    color = AurisColors.InkSecondary,
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = if (lyricsAvailable) "Synced lyrics ready" else "Tap to open lyrics stage",
+                            style = AurisType.TrackSubtitle.copy(color = AurisColors.InkSecondary),
                             textAlign = TextAlign.Center,
                         )
                     }
                 }
 
-                IconButton(
-                    onClick = { onOpenMore(track) },
+                Row(
                     modifier = Modifier
-                        .size(48.dp)
-                        .testTag("np_row_more_button"),
+                        .softSurface(shape = CircleShape, elevated = true)
+                        .testTag("np_lyrics_button")
+                        .clickable(onClick = onOpenLyrics)
+                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.MoreHoriz,
-                        contentDescription = "More track actions",
-                        tint = AurisColors.Ink.copy(alpha = 0.84f),
-                        modifier = Modifier.size(23.dp),
+                        imageVector = Icons.Rounded.Lyrics,
+                        contentDescription = "See All Lyrics",
+                        tint = AurisColors.Accent,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = "SEE ALL LYRICS",
+                        style = AurisType.CapsuleCaps.copy(color = AurisColors.Ink),
                     )
                 }
-            }
-
-            // Glowing Cyan-to-Pink Seek Progress Bar + Elapsed / Remaining Timestamps
-            NeonSeekBar(
-                positionMs = playback.positionMs,
-                durationMs = playback.durationMs,
-                onSeek = onSeek,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 6.dp),
-            )
-
-            // Primary Transport Row (Shuffle · Previous · Glowing Pink Play/Pause · Next · Repeat)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 6.dp, bottom = 6.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(
-                    onClick = {
-                        if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                        onToggleShuffle()
-                    },
-                    modifier = Modifier
-                        .size(48.dp)
-                        .drawBehind {
-                            if (playback.shuffle) {
-                                drawCircle(
-                                    brush = Brush.radialGradient(
-                                        colors = listOf(NeonMagenta.copy(alpha = 0.30f), Color.Transparent),
-                                    ),
-                                    radius = size.minDimension * 0.52f,
-                                )
-                            }
-                        }
-                        .testTag("np_shuffle_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Shuffle,
-                        contentDescription = "Shuffle",
-                        tint = if (playback.shuffle) NeonMagenta else NeonCyan.copy(alpha = 0.72f),
-                        modifier = Modifier.size(23.dp),
-                    )
-                }
-
-                IconButton(
-                    onClick = {
-                        if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                        onPrevious()
-                    },
-                    modifier = Modifier
-                        .size(52.dp)
-                        .drawBehind {
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(NeonCyan.copy(alpha = 0.22f), Color.Transparent),
-                                ),
-                                radius = size.minDimension * 0.50f,
-                            )
-                        }
-                        .testTag("np_prev_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.SkipPrevious,
-                        contentDescription = "Previous track",
-                        tint = NeonCyan,
-                        modifier = Modifier.size(32.dp),
-                    )
-                }
-
-                // Glowing Neon Pink-Bordered Center Play/Pause Circle with Crisp Cyan Icon
-                Box(
-                    modifier = Modifier
-                        .size(70.dp)
-                        .drawBehind {
-                            val r = size.minDimension / 2f
-                            // Multi-layer outer neon pink halo
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(
-                                        NeonMagenta.copy(alpha = 0.42f),
-                                        NeonMagenta.copy(alpha = 0.14f),
-                                        Color.Transparent,
-                                    ),
-                                ),
-                                radius = r * 1.48f,
-                            )
-                            drawCircle(
-                                color = NeonMagenta.copy(alpha = 0.32f),
-                                radius = r + 2.dp.toPx(),
-                                style = Stroke(width = 6.dp.toPx()),
-                            )
-                        }
-                        .clip(CircleShape)
-                        .background(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    NeonMagenta.copy(alpha = 0.24f),
-                                    AurisColors.Surface.copy(alpha = 0.92f),
-                                ),
-                            ),
-                            shape = CircleShape,
-                        )
-                        .border(
-                            width = 2.4.dp,
-                            brush = Brush.sweepGradient(
-                                colors = listOf(NeonMagenta, Color(0xFFFF7AE8), NeonViolet, NeonMagenta),
-                            ),
-                            shape = CircleShape,
-                        )
-                        .testTag("np_play_pause_button")
-                        .clickable {
-                            if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                            onTogglePlayPause()
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (playback.isBuffering) {
-                        CircularProgressIndicator(
-                            color = NeonCyan,
-                            strokeWidth = 2.4.dp,
-                            modifier = Modifier.size(26.dp),
-                        )
-                    } else {
-                        Icon(
-                            imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = if (playback.isPlaying) "Pause" else "Play",
-                            tint = NeonCyan,
-                            modifier = Modifier.size(34.dp),
-                        )
-                    }
-                }
-
-                IconButton(
-                    onClick = {
-                        if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                        onNext()
-                    },
-                    modifier = Modifier
-                        .size(52.dp)
-                        .drawBehind {
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(NeonCyan.copy(alpha = 0.22f), Color.Transparent),
-                                ),
-                                radius = size.minDimension * 0.50f,
-                            )
-                        }
-                        .testTag("np_next_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.SkipNext,
-                        contentDescription = "Next track",
-                        tint = NeonCyan,
-                        modifier = Modifier.size(32.dp),
-                    )
-                }
-
-                IconButton(
-                    onClick = {
-                        if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                        onCycleRepeat()
-                    },
-                    modifier = Modifier
-                        .size(48.dp)
-                        .drawBehind {
-                            if (playback.repeatMode != RepeatMode.OFF) {
-                                drawCircle(
-                                    brush = Brush.radialGradient(
-                                        colors = listOf(NeonViolet.copy(alpha = 0.34f), Color.Transparent),
-                                    ),
-                                    radius = size.minDimension * 0.52f,
-                                )
-                            }
-                        }
-                        .testTag("np_repeat_button"),
-                ) {
-                    Icon(
-                        imageVector = if (playback.repeatMode == RepeatMode.ONE) {
-                            Icons.Rounded.RepeatOne
-                        } else {
-                            Icons.Rounded.Repeat
-                        },
-                        contentDescription = "Repeat mode",
-                        tint = if (playback.repeatMode != RepeatMode.OFF) NeonCyan else NeonViolet.copy(alpha = 0.80f),
-                        modifier = Modifier.size(23.dp),
-                    )
-                }
-            }
-
-            // Sleek Secondary Pill Actions: Lyrics & Up Next Queue
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                NowPlayingActionChip(
-                    icon = Icons.Rounded.Lyrics,
-                    label = "Lyrics",
-                    highlighted = lyricsAvailable,
-                    onClick = onOpenLyrics,
-                    testTag = "np_lyrics_button",
-                )
-                NowPlayingActionChip(
-                    icon = Icons.AutoMirrored.Rounded.QueueMusic,
-                    label = "Up Next",
-                    highlighted = false,
-                    onClick = onOpenQueue,
-                    testTag = "np_queue_button",
-                )
             }
         }
     }
 }
 
 @Composable
-private fun NowPlayingActionChip(
-    icon: ImageVector,
-    label: String,
-    highlighted: Boolean,
-    onClick: () -> Unit,
-    testTag: String,
-) {
-    val rimColor = if (highlighted) NeonCyan.copy(alpha = 0.55f) else AurisColors.HairlineStrong
-    Row(
-        modifier = Modifier
-            .clip(CircleShape)
-            .background(AurisColors.Surface.copy(alpha = 0.65f), CircleShape)
-            .border(0.85.dp, rimColor, CircleShape)
-            .testTag(testTag)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = if (highlighted) NeonCyan else AurisColors.InkSecondary,
-            modifier = Modifier.size(16.dp),
-        )
-        Text(
-            text = label,
-            style = AurisType.MonoData.copy(
-                fontSize = 11.sp,
-                color = if (highlighted) AurisColors.Ink else AurisColors.InkSecondary,
-            ),
-        )
-    }
-}
-
-/**
- * Real-Time Music-Reactive Mirrored Neon Waveform Visualizer.
- * - Driven directly by live PCM FFT energy levels from [EqualiserProcessor] (no RECORD_AUDIO needed).
- * - Playing: 40 mirrored vertical bars dance smoothly in real time with cyan -> violet -> magenta gradient & glow.
- * - Paused: smoothly collapses every bar down to 0 into a single glowing straight horizontal linear line,
- *   then idles the frame loop for zero background GPU/CPU overhead.
- */
-@Composable
-private fun NeonWaveformVisualizer(
-    levelsFlow: StateFlow<FloatArray>,
+private fun VerticalTransportPillDock(
     isPlaying: Boolean,
-    modifier: Modifier = Modifier,
+    isBuffering: Boolean,
+    shuffle: Boolean,
+    repeatMode: RepeatMode,
+    isLiked: Boolean,
+    onToggleShuffle: () -> Unit,
+    onPrevious: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onNext: () -> Unit,
+    onCycleRepeat: () -> Unit,
+    onToggleLike: () -> Unit,
 ) {
-    val rawLevels by levelsFlow.collectAsStateWithLifecycle()
-    val latestLevels = rememberUpdatedState(rawLevels)
-    val barCount = EqualiserProcessor.VISUALIZER_BAR_COUNT
-    val displayed = remember { FloatArray(barCount) }
-    val frameTick = remember { mutableIntStateOf(0) }
-
-    LaunchedEffect(isPlaying) {
-        var lastNanos = 0L
-        if (isPlaying) {
-            while (true) {
-                withFrameNanos { nowNanos ->
-                    val dt = if (lastNanos == 0L) 0.016f else ((nowNanos - lastNanos) / 1_000_000_000f).coerceIn(0.004f, 0.05f)
-                    lastNanos = nowNanos
-                    val target = latestLevels.value
-                    val attackLerp = 1f - exp(-dt * 26f)
-                    val decayLerp = 1f - exp(-dt * 10.5f)
-                    for (i in 0 until barCount) {
-                        val self = if (i < target.size) target[i] else 0f
-                        val left = if (i > 0 && i - 1 < target.size) target[i - 1] else self
-                        val right = if (i + 1 < barCount && i + 1 < target.size) target[i + 1] else self
-                        val coupled = (self * 0.74f + left * 0.13f + right * 0.13f).coerceIn(0f, 1f)
-                        val cur = displayed[i]
-                        val factor = if (coupled > cur) attackLerp else decayLerp
-                        displayed[i] = cur + (coupled - cur) * factor
-                    }
-                    frameTick.intValue++
-                }
-            }
-        } else {
-            // Smoothly collapse every bar to 0 into a glowing straight horizontal linear line
-            var stillAnimating = true
-            while (stillAnimating) {
-                withFrameNanos { nowNanos ->
-                    val dt = if (lastNanos == 0L) 0.016f else ((nowNanos - lastNanos) / 1_000_000_000f).coerceIn(0.004f, 0.05f)
-                    lastNanos = nowNanos
-                    val collapseLerp = 1f - exp(-dt * 12f)
-                    var maxRemaining = 0f
-                    for (i in 0 until barCount) {
-                        val next = displayed[i] * (1f - collapseLerp)
-                        if (next < 0.002f) {
-                            displayed[i] = 0f
-                        } else {
-                            displayed[i] = next
-                            if (next > maxRemaining) maxRemaining = next
-                        }
-                    }
-                    frameTick.intValue++
-                    if (maxRemaining <= 0.002f) {
-                        displayed.fill(0f)
-                        stillAnimating = false
-                    }
-                }
-            }
+    Column(
+        modifier = Modifier
+            .width(56.dp)
+            .softSurface(shape = CircleShape, elevated = true, elevation = 8.dp)
+            .padding(vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        IconButton(
+            onClick = onToggleShuffle,
+            modifier = Modifier
+                .size(40.dp)
+                .testTag("np_shuffle_button"),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Shuffle,
+                contentDescription = "Shuffle",
+                tint = if (shuffle) AurisColors.Accent else AurisColors.InkSecondary,
+                modifier = Modifier.size(20.dp),
+            )
         }
-    }
 
-    Canvas(modifier = modifier) {
-        // Subscribe Canvas draw phase to animation ticks without recomposing parent UI
-        val tick = frameTick.intValue
-        if (tick < 0 || size.width <= 0f || size.height <= 0f) return@Canvas
-
-        val centerY = size.height * 0.5f
-        val maxHalfHeight = (size.height * 0.45f).coerceAtLeast(4f)
-        val gradientBrush = Brush.horizontalGradient(
-            colors = NeonGradientColors,
-            startX = 0f,
-            endX = size.width,
-        )
-
-        // Glowing straight horizontal linear centerline (anchors playing bars & remains as crisp line when paused)
-        drawLine(
-            brush = gradientBrush,
-            start = Offset(0f, centerY),
-            end = Offset(size.width, centerY),
-            strokeWidth = 7.dp.toPx(),
-            cap = StrokeCap.Round,
-            alpha = 0.18f,
-        )
-        drawLine(
-            brush = gradientBrush,
-            start = Offset(0f, centerY),
-            end = Offset(size.width, centerY),
-            strokeWidth = 3.2.dp.toPx(),
-            cap = StrokeCap.Round,
-            alpha = 0.42f,
-        )
-        drawLine(
-            brush = gradientBrush,
-            start = Offset(0f, centerY),
-            end = Offset(size.width, centerY),
-            strokeWidth = 1.5.dp.toPx(),
-            cap = StrokeCap.Round,
-            alpha = 0.94f,
-        )
-
-        val stepX = size.width / barCount.toFloat()
-        val coreStroke = (stepX * 0.36f).coerceIn(1.8.dp.toPx(), 3.6.dp.toPx())
-        val midGlowStroke = coreStroke * 1.95f
-        val outerGlowStroke = coreStroke * 3.1f
-
-        for (i in 0 until barCount) {
-            val level = displayed[i]
-            if (level <= 0.003f) continue
-            val x = stepX * (i + 0.5f)
-            val halfH = level * maxHalfHeight
-            val topY = centerY - halfH
-            val bottomY = centerY + halfH
-
-            // Outer soft neon aura
-            drawLine(
-                brush = gradientBrush,
-                start = Offset(x, topY),
-                end = Offset(x, bottomY),
-                strokeWidth = outerGlowStroke,
-                cap = StrokeCap.Round,
-                alpha = 0.16f * level.coerceIn(0.3f, 1f),
+        IconButton(
+            onClick = onPrevious,
+            modifier = Modifier
+                .size(42.dp)
+                .testTag("np_prev_button"),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.SkipPrevious,
+                contentDescription = "Previous track",
+                tint = AurisColors.Ink,
+                modifier = Modifier.size(26.dp),
             )
-            // Mid glow halo
-            drawLine(
-                brush = gradientBrush,
-                start = Offset(x, topY),
-                end = Offset(x, bottomY),
-                strokeWidth = midGlowStroke,
-                cap = StrokeCap.Round,
-                alpha = 0.34f * level.coerceIn(0.4f, 1f),
-            )
-            // Crisp neon vertical mirrored bar
-            drawLine(
-                brush = gradientBrush,
-                start = Offset(x, topY),
-                end = Offset(x, bottomY),
-                strokeWidth = coreStroke,
-                cap = StrokeCap.Round,
-                alpha = 0.98f,
-            )
-            // Bright white-core filament on energetic peaks for authentic neon tube luminance
-            if (level > 0.25f) {
-                drawLine(
-                    color = Color.White,
-                    start = Offset(x, centerY - halfH * 0.62f),
-                    end = Offset(x, centerY + halfH * 0.62f),
-                    strokeWidth = (coreStroke * 0.36f).coerceAtLeast(1f),
-                    cap = StrokeCap.Round,
-                    alpha = ((level - 0.25f) * 0.55f).coerceIn(0f, 0.42f),
+        }
+
+        // Tactile Electric-Blue Center Play/Pause Button (zero red/pink)
+        Box(
+            modifier = Modifier
+                .size(46.dp)
+                .shadow(6.dp, CircleShape, ambientColor = AurisColors.Accent.copy(alpha = 0.45f))
+                .clip(CircleShape)
+                .background(
+                    brush = Brush.verticalGradient(
+                        listOf(AurisColors.GlowSecondary, AurisColors.Accent),
+                    ),
+                    shape = CircleShape,
+                )
+                .testTag("np_play_pause_button")
+                .clickable(onClick = onTogglePlayPause),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (isBuffering) {
+                CircularProgressIndicator(
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    strokeWidth = 2.2.dp,
+                    modifier = Modifier.size(20.dp),
+                )
+            } else {
+                Icon(
+                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = if (isPlaying) "Pause" else "Play",
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(26.dp),
                 )
             }
+        }
+
+        IconButton(
+            onClick = onNext,
+            modifier = Modifier
+                .size(42.dp)
+                .testTag("np_next_button"),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.SkipNext,
+                contentDescription = "Next track",
+                tint = AurisColors.Ink,
+                modifier = Modifier.size(26.dp),
+            )
+        }
+
+        IconButton(
+            onClick = onCycleRepeat,
+            modifier = Modifier
+                .size(40.dp)
+                .testTag("np_repeat_button"),
+        ) {
+            Icon(
+                imageVector = if (repeatMode == RepeatMode.ONE) {
+                    Icons.Rounded.RepeatOne
+                } else {
+                    Icons.Rounded.Repeat
+                },
+                contentDescription = "Repeat mode",
+                tint = if (repeatMode != RepeatMode.OFF) AurisColors.Accent else AurisColors.InkSecondary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+
+        // Electric Blue Like Heart (Strict Zero Red Rule)
+        IconButton(
+            onClick = onToggleLike,
+            modifier = Modifier
+                .size(40.dp)
+                .testTag("np_like_button"),
+        ) {
+            Icon(
+                imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                contentDescription = if (isLiked) "Unlike" else "Like",
+                tint = if (isLiked) AurisColors.Accent else AurisColors.InkSecondary,
+                modifier = Modifier.size(21.dp),
+            )
         }
     }
 }
 
 @Composable
-private fun NeonSeekBar(
+private fun VinylTurntableDisc(
+    artworkUrl: String?,
+    title: String,
+    seed: String,
+    treatment: ArtworkTreatment,
+    isPlaying: Boolean,
+    isBuffering: Boolean,
     positionMs: Long,
     durationMs: Long,
+    discSize: androidx.compose.ui.unit.Dp,
     onSeek: (Long) -> Unit,
+    onCycleTreatment: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val view = LocalView.current
@@ -925,7 +659,23 @@ private fun NeonSeekBar(
     val latestOnSeek = rememberUpdatedState(onSeek)
     var isDragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
-    var trackWidthPx by remember { mutableFloatStateOf(1f) }
+    var boxSizePx by remember { mutableFloatStateOf(1f) }
+    var rotationDegrees by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(isPlaying, isBuffering, seed) {
+        var lastNanos = 0L
+        if (isPlaying && !isBuffering) {
+            while (true) {
+                withFrameNanos { nowNanos ->
+                    if (lastNanos != 0L) {
+                        val dt = ((nowNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                        rotationDegrees = (rotationDegrees + dt * 22f) % 360f
+                    }
+                    lastNanos = nowNanos
+                }
+            }
+        }
+    }
 
     val progress = if (isDragging) {
         dragFraction
@@ -935,164 +685,202 @@ private fun NeonSeekBar(
         0f
     }
 
-    val shownPositionMs = if (isDragging) {
-        (dragFraction * durationMs).toLong().coerceIn(0L, durationMs.coerceAtLeast(0L))
-    } else {
-        positionMs.coerceAtLeast(0L)
+    fun angleFractionFromOffset(offset: Offset): Float {
+        val cx = boxSizePx / 2f
+        val cy = boxSizePx / 2f
+        val dx = offset.x - cx
+        val dy = offset.y - cy
+        // Start at 12 o'clock (-90 deg) and sweep clockwise [0..1]
+        var deg = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat() + 90f
+        if (deg < 0f) deg += 360f
+        return (deg / 360f).coerceIn(0f, 1f)
     }
-    val remainingMs = (durationMs - shownPositionMs).coerceAtLeast(0L)
 
-    Column(modifier = modifier) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(34.dp)
-                .onSizeChanged { trackWidthPx = it.width.toFloat().coerceAtLeast(1f) }
-                .pointerInput(Unit) {
-                    detectTapGestures { offset ->
-                        val frac = (offset.x / trackWidthPx).coerceIn(0f, 1f)
+    val trackBg = AurisColors.Hairline
+    val accentStart = AurisColors.Accent
+    val accentEnd = AurisColors.GlowSecondary
+    val grooveColor = if (AurisColors.IsLight) Color(0x140F172A) else Color(0x18FFFFFF)
+    val rimColor = AurisColors.SoftHighlight
+    val spindleOuter = AurisColors.SurfaceElevated
+    val spindleInner = AurisColors.Void
+
+    Box(
+        modifier = modifier
+            .size(discSize)
+            .onSizeChanged { boxSizePx = minOf(it.width, it.height).toFloat().coerceAtLeast(1f) }
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    val cx = boxSizePx / 2f
+                    val cy = boxSizePx / 2f
+                    val dist = kotlin.math.hypot(offset.x - cx, offset.y - cy)
+                    val arcThreshold = (boxSizePx / 2f) * 0.78f
+                    if (dist >= arcThreshold) {
+                        val frac = angleFractionFromOffset(offset)
                         val dur = latestDuration.value
                         if (dur > 0L) {
                             if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                             latestOnSeek.value((frac * dur).toLong())
                         }
+                    } else {
+                        onCycleTreatment()
                     }
                 }
-                .pointerInput(Unit) {
-                    detectHorizontalDragGestures(
-                        onDragStart = { offset ->
-                            isDragging = true
-                            dragFraction = (offset.x / trackWidthPx).coerceIn(0f, 1f)
-                        },
-                        onHorizontalDrag = { change, _ ->
-                            change.consume()
-                            dragFraction = (change.position.x / trackWidthPx).coerceIn(0f, 1f)
-                        },
-                        onDragEnd = {
-                            val dur = latestDuration.value
-                            if (dur > 0L) {
-                                if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                latestOnSeek.value((dragFraction * dur).toLong())
-                            }
-                            isDragging = false
-                        },
-                        onDragCancel = { isDragging = false },
-                    )
-                }
-                .testTag("np_seek_bar"),
-            contentAlignment = Alignment.Center,
-        ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val centerY = size.height * 0.5f
-                val padX = 7.dp.toPx()
-                val usableW = (size.width - padX * 2f).coerceAtLeast(1f)
-                val thumbX = padX + usableW * progress
-
-                // Subtle inactive track
-                drawLine(
-                    color = AurisColors.Ink.copy(alpha = 0.16f),
-                    start = Offset(padX, centerY),
-                    end = Offset(padX + usableW, centerY),
-                    strokeWidth = 3.5.dp.toPx(),
-                    cap = StrokeCap.Round,
-                )
-
-                val trackBrush = Brush.horizontalGradient(
-                    colors = NeonGradientColors,
-                    startX = padX,
-                    endX = padX + usableW,
-                )
-
-                // Active neon glowing track
-                if (thumbX > padX) {
-                    drawLine(
-                        brush = trackBrush,
-                        start = Offset(padX, centerY),
-                        end = Offset(thumbX, centerY),
-                        strokeWidth = 10.dp.toPx(),
-                        cap = StrokeCap.Round,
-                        alpha = 0.22f,
-                    )
-                    drawLine(
-                        brush = trackBrush,
-                        start = Offset(padX, centerY),
-                        end = Offset(thumbX, centerY),
-                        strokeWidth = 6.dp.toPx(),
-                        cap = StrokeCap.Round,
-                        alpha = 0.42f,
-                    )
-                    drawLine(
-                        brush = trackBrush,
-                        start = Offset(padX, centerY),
-                        end = Offset(thumbX, centerY),
-                        strokeWidth = 3.6.dp.toPx(),
-                        cap = StrokeCap.Round,
-                        alpha = 1f,
-                    )
-                }
-
-                // Glowing thumb dot (interpolated cyan -> violet -> magenta tint)
-                val thumbColor = when {
-                    progress < 0.5f -> lerpNeonColor(NeonCyan, NeonViolet, progress * 2f)
-                    else -> lerpNeonColor(NeonViolet, NeonMagenta, (progress - 0.5f) * 2f)
-                }
-                val thumbRadius = if (isDragging) 7.5.dp.toPx() else 6.dp.toPx()
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(thumbColor.copy(alpha = 0.58f), Color.Transparent),
-                        center = Offset(thumbX, centerY),
-                        radius = thumbRadius * 2.4f,
-                    ),
-                    radius = thumbRadius * 2.4f,
-                    center = Offset(thumbX, centerY),
-                )
-                drawCircle(
-                    color = thumbColor,
-                    radius = thumbRadius,
-                    center = Offset(thumbX, centerY),
-                )
-                drawCircle(
-                    color = Color.White.copy(alpha = 0.85f),
-                    radius = thumbRadius * 0.44f,
-                    center = Offset(thumbX, centerY),
+            }
+            .pointerInput(Unit) {
+                detectDragGestures(
+                    onDragStart = { offset ->
+                        isDragging = true
+                        dragFraction = angleFractionFromOffset(offset)
+                    },
+                    onDrag = { change, _ ->
+                        change.consume()
+                        dragFraction = angleFractionFromOffset(change.position)
+                    },
+                    onDragEnd = {
+                        val dur = latestDuration.value
+                        if (dur > 0L) {
+                            if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            latestOnSeek.value((dragFraction * dur).toLong())
+                        }
+                        isDragging = false
+                    },
+                    onDragCancel = { isDragging = false },
                 )
             }
+            .testTag("np_seek_bar"),
+        contentAlignment = Alignment.Center,
+    ) {
+        // Outer Curved Progress Arc Canvas
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val strokePx = 4.5.dp.toPx()
+            val inset = strokePx + 6.dp.toPx()
+            val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
+            val topLeft = Offset(inset, inset)
+
+            // Inactive track circle
+            drawArc(
+                color = trackBg,
+                startAngle = -90f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = strokePx, cap = StrokeCap.Round),
+            )
+
+            // Active electric blue gradient progress arc
+            if (progress > 0.002f) {
+                drawArc(
+                    brush = Brush.sweepGradient(listOf(accentStart, accentEnd, accentStart)),
+                    startAngle = -90f,
+                    sweepAngle = progress * 360f,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = Stroke(width = strokePx, cap = StrokeCap.Round),
+                )
+            }
+
+            // Thumb dot along the circular arc
+            val rad = Math.toRadians((-90f + progress * 360f).toDouble())
+            val arcRadius = arcSize.width / 2f
+            val tx = size.width / 2f + cos(rad).toFloat() * arcRadius
+            val ty = size.height / 2f + sin(rad).toFloat() * arcRadius
+            drawCircle(
+                color = accentStart.copy(alpha = 0.28f),
+                radius = 10.dp.toPx(),
+                center = Offset(tx, ty),
+            )
+            drawCircle(
+                color = accentEnd,
+                radius = 5.5.dp.toPx(),
+                center = Offset(tx, ty),
+            )
+            drawCircle(
+                color = Color.White,
+                radius = 2.2.dp.toPx(),
+                center = Offset(tx, ty),
+            )
         }
 
-        Row(
+        // Tactile Soft-3D Vinyl Platter & Rotating Artwork
+        val platterSize = discSize - 34.dp
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+                .size(platterSize)
+                .softSurface(shape = CircleShape, elevated = true, elevation = 10.dp)
+                .padding(8.dp)
+                .testTag("np_artwork_stage"),
+            contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = formatTimeMs(shownPositionMs),
-                style = AurisType.MonoData.copy(
-                    fontSize = 11.sp,
-                    color = AurisColors.InkSecondary,
-                ),
+            AurisArtwork(
+                url = artworkUrl,
+                contentDescription = title,
+                treatment = treatment,
+                seed = seed,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { rotationZ = rotationDegrees }
+                    .clip(CircleShape),
             )
-            Text(
-                text = if (durationMs > 0L) "-${formatTimeMs(remainingMs)}" else "0:00",
-                style = AurisType.MonoData.copy(
-                    fontSize = 11.sp,
-                    color = AurisColors.InkSecondary,
-                ),
-            )
+
+            // Concentric vinyl grooves overlay
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val r = size.minDimension / 2f
+                listOf(0.88f, 0.74f, 0.58f).forEach { factor ->
+                    drawCircle(
+                        color = grooveColor,
+                        radius = r * factor,
+                        style = Stroke(width = 1.dp.toPx()),
+                    )
+                }
+                drawCircle(
+                    color = rimColor,
+                    radius = r - 1.dp.toPx(),
+                    style = Stroke(width = 1.5.dp.toPx()),
+                )
+            }
+
+            // Center Turntable Spindle Hub
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(spindleOuter, CircleShape)
+                    .border(1.5.dp, AurisColors.SoftHighlight, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(12.dp)
+                        .clip(CircleShape)
+                        .background(spindleInner, CircleShape)
+                        .border(1.dp, AurisColors.Accent, CircleShape),
+                )
+            }
         }
     }
 }
 
-private fun lerpNeonColor(a: Color, b: Color, t: Float): Color {
-    val f = t.coerceIn(0f, 1f)
-    return Color(
-        red = a.red + (b.red - a.red) * f,
-        green = a.green + (b.green - a.green) * f,
-        blue = a.blue + (b.blue - a.blue) * f,
-        alpha = a.alpha + (b.alpha - a.alpha) * f,
-    )
-}
+private fun detectAudioOutputRoute(context: Context): String = runCatching {
+    val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return@runCatching "Speaker"
+    val devices = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+    when {
+        devices.any {
+            it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && it.type == AudioDeviceInfo.TYPE_BLE_HEADSET) ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && it.type == AudioDeviceInfo.TYPE_BLE_SPEAKER)
+        } -> "Bluetooth"
+        devices.any {
+            it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                it.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
+                it.type == AudioDeviceInfo.TYPE_USB_DEVICE
+        } -> "Wired"
+        else -> "Speaker"
+    }
+}.getOrDefault("Speaker")
 
 private fun formatTimeMs(ms: Long): String {
     val totalSec = (ms / 1000L).coerceAtLeast(0L)
@@ -1114,7 +902,7 @@ fun QueueOverlay(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(AurisColors.Void.copy(alpha = 1f))
+            .background(AurisColors.Void)
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
@@ -1126,7 +914,7 @@ fun QueueOverlay(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Column {
-                Text(text = "UP NEXT", style = AurisType.MicroCaps)
+                Text(text = "UP NEXT", style = AurisType.MicroCaps.copy(color = AurisColors.Accent))
                 Text(text = "${playback.queue.size} songs in queue", style = AurisType.SectionEditorial)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1149,9 +937,14 @@ fun QueueOverlay(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(if (isCurrent) AurisColors.Accent.copy(alpha = 0.16f) else Color.Transparent)
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .softSurface(
+                            shape = RoundedCornerShape(18.dp),
+                            elevated = isCurrent,
+                            accentBorder = isCurrent,
+                        )
                         .clickable { onSelectIndex(idx) }
-                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     AurisArtwork(
@@ -1160,13 +953,15 @@ fun QueueOverlay(
                         seed = track.id,
                         modifier = Modifier
                             .size(44.dp)
-                            .clip(RoundedCornerShape(8.dp)),
+                            .clip(RoundedCornerShape(10.dp)),
                     )
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = track.title,
-                            style = AurisType.TrackTitle,
+                            style = AurisType.TrackTitle.copy(
+                                color = if (isCurrent) AurisColors.Accent else AurisColors.Ink,
+                            ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -1214,7 +1009,7 @@ fun TrackMenuOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(AurisColors.Void.copy(alpha = 0.78f))
+            .background(MaterialTheme.colorScheme.scrim)
             .clickable(onClick = onDismiss),
         contentAlignment = Alignment.BottomCenter,
     ) {
@@ -1224,9 +1019,7 @@ fun TrackMenuOverlay(
                 .widthIn(max = 520.dp)
                 .padding(16.dp)
                 .navigationBarsPadding()
-                .clip(RoundedCornerShape(24.dp))
-                .background(AurisColors.SurfaceElevated.copy(alpha = 1f), RoundedCornerShape(24.dp))
-                .border(1.dp, AurisColors.HairlineStrong, RoundedCornerShape(24.dp))
+                .softSurface(shape = RoundedCornerShape(24.dp), elevated = true, elevation = 12.dp)
                 .clickable(enabled = false) {}
                 .padding(vertical = 18.dp),
         ) {
@@ -1242,7 +1035,7 @@ fun TrackMenuOverlay(
                     seed = track.id,
                     modifier = Modifier
                         .size(52.dp)
-                        .clip(RoundedCornerShape(10.dp)),
+                        .clip(RoundedCornerShape(12.dp)),
                 )
                 Spacer(Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -1307,7 +1100,7 @@ fun AddToPlaylistOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(AurisColors.Void.copy(alpha = 0.78f))
+            .background(MaterialTheme.colorScheme.scrim)
             .clickable(onClick = onDismiss),
         contentAlignment = Alignment.BottomCenter,
     ) {
@@ -1317,9 +1110,7 @@ fun AddToPlaylistOverlay(
                 .widthIn(max = 520.dp)
                 .padding(16.dp)
                 .navigationBarsPadding()
-                .clip(RoundedCornerShape(24.dp))
-                .background(AurisColors.SurfaceElevated.copy(alpha = 1f), RoundedCornerShape(24.dp))
-                .border(1.dp, AurisColors.HairlineStrong, RoundedCornerShape(24.dp))
+                .softSurface(shape = RoundedCornerShape(24.dp), elevated = true, elevation = 12.dp)
                 .clickable(enabled = false) {}
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),

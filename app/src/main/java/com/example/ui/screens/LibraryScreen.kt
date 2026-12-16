@@ -127,8 +127,6 @@ fun LibraryScreen(
                             GlassPillButton(
                                 text = "New Playlist",
                                 leadingIcon = Icons.Rounded.Add,
-                                neonGradient = AurisColors.IsGlowy,
-                                pinkLead = true,
                                 onClick = { showCreateDialog = true },
                                 testTag = "library_create_playlist_button",
                                 modifier = Modifier.weight(1f),
@@ -136,8 +134,6 @@ fun LibraryScreen(
                             GlassPillButton(
                                 text = "Folders",
                                 leadingIcon = Icons.Rounded.FolderOpen,
-                                neonGradient = AurisColors.IsGlowy,
-                                pinkLead = true,
                                 onClick = onOpenMusicFolders,
                                 testTag = "library_folders_button",
                                 modifier = Modifier.weight(1f),
@@ -382,28 +378,14 @@ private fun EmptyLibraryCard(title: String, body: String) {
             .fillMaxWidth()
             .padding(horizontal = 20.dp)
             .aurisGlass(
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(24.dp),
                 frosted = true,
-                neonBorder = AurisColors.IsGlowy,
-                pinkLead = true,
-            )
-            .then(
-                if (AurisColors.IsGlowy) {
-                    Modifier.background(
-                        androidx.compose.ui.graphics.Brush.horizontalGradient(
-                            listOf(
-                                AurisColors.GlowSecondary.copy(alpha = 0.28f),
-                                AurisColors.Accent.copy(alpha = 0.26f),
-                            ),
-                        ),
-                    )
-                } else Modifier,
             )
             .padding(22.dp),
     ) {
         Text(text = title, style = AurisType.SectionEditorial)
         Spacer(Modifier.height(6.dp))
-        Text(text = body, style = AurisType.EditorialBody.copy(color = AurisColors.Ink.copy(alpha = 0.88f)))
+        Text(text = body, style = AurisType.EditorialBody.copy(color = AurisColors.InkSecondary))
     }
 }
 
@@ -429,7 +411,7 @@ fun CreatePlaylistDialog(
                     label = { Text("Title", style = AurisType.TrackSubtitle) },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = AurisColors.Ink,
+                        focusedBorderColor = AurisColors.Accent,
                         unfocusedBorderColor = AurisColors.HairlineStrong,
                         focusedTextColor = AurisColors.Ink,
                         unfocusedTextColor = AurisColors.Ink,
@@ -441,7 +423,7 @@ fun CreatePlaylistDialog(
                     label = { Text("Editorial note (optional)", style = AurisType.TrackSubtitle) },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = AurisColors.Ink,
+                        focusedBorderColor = AurisColors.Accent,
                         unfocusedBorderColor = AurisColors.HairlineStrong,
                         focusedTextColor = AurisColors.Ink,
                         unfocusedTextColor = AurisColors.Ink,

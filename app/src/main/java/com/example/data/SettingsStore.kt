@@ -95,7 +95,7 @@ class SettingsStore(context: Context) {
         cardMetallicSilver = prefs.getBoolean("card_silver", false),
         spotifyLinks = decodeSpotifyLinks(prefs.getStringSet("spotify_links", emptySet()).orEmpty()),
         themeId = prefs.getString("theme_id", "obsidian_blue")
-            ?.takeIf { it == "obsidian_blue" || it == "amoled_ghost" }
+            ?.takeIf { it == "obsidian_blue" || it == "amoled_ghost" || it == "ice_mist" }
             ?: "obsidian_blue",
         fontStyleId = prefs.getString("font_style_id", "modern") ?: "modern",
         wallpaperPath = prefs.getString("wallpaper_path", "") ?: "",
