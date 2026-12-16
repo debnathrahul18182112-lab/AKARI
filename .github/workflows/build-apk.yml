@@ -156,7 +156,7 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk "dist/${LATEST_APK_NAME}"
           ls -lh "dist/${APK_NAME}" "dist/${LATEST_APK_NAME}"
 
-      - name: Publish direct APKs to source repository GitHub Releases
+      - name: Publish direct APKs to GitHub Releases
         if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -164,40 +164,11 @@ jobs:
         run: |
           set -euo pipefail
           TAG="v${APP_VERSION}"
-          RELEASE_NOTES="Direct APK download (no ZIP). Includes both versioned (${APK_NAME}) and permanent (${LATEST_APK_NAME}) APKs signed with AKARI's permanent keystore for seamless in-place updates."
-
-          ASSETS=("dist/${APK_NAME}" "dist/${LATEST_APK_NAME}")
-          if [ -f akari-remote.json ]; then
-            ASSETS+=("akari-remote.json")
-          fi
-          if [ -f auris-remote.json ]; then
-            ASSETS+=("auris-remote.json")
-          fi
-          if [ -f remote.json ]; then
-            ASSETS+=("remote.json")
-          fi
-
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "${ASSETS[@]}" --clobber
-            gh release edit "$TAG" \
-              --title "AKARI v${APP_VERSION}" \
-              --notes "$RELEASE_NOTES" \
-              --latest
+            gh release upload "$TAG" "dist/${APK_NAME}" "dist/${LATEST_APK_NAME}" --clobber
           else
-            gh release create "$TAG" "${ASSETS[@]}" \
-              --target "${GITHUB_SHA}" \
-              --title "AKARI v${APP_VERSION}" \
-              --notes "$RELEASE_NOTES" \
+            gh release create "$TAG" "dist/${APK_NAME}" "dist/${LATEST_APK_NAME}" \
+              --title "AKARI ${TAG}" \
+              --notes "AKARI ${TAG} direct signed release APK." \
               --latest
           fi
-
-          SOURCE_VERSIONED_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${APK_NAME}"
-          PUBLIC_PERMANENT_URL="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/${LATEST_APK_NAME}"
-          {
-            echo "## AKARI v${APP_VERSION} Direct APK Ready"
-            echo ""
-            echo "- **Versioned APK:** [${APK_NAME}](${SOURCE_VERSIONED_URL})"
-            echo "- **Permanent RahulHub Direct APK Link:** [${LATEST_APK_NAME}](${PUBLIC_PERMANENT_URL})"
-            echo ""
-            echo "Signed with AKARI's permanent cached keystore so future updates install directly in-place without uninstalling."
-          } >> "$GITHUB_STEP_SUMMARY"
