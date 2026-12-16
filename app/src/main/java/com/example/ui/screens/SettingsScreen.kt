@@ -9,8 +9,17 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import com.example.BuildConfig
 import com.example.data.EqualiserStore
+import com.example.remote.DynamicLabsScreen
 import coil.compose.AsyncImage
 import java.io.File
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -20,11 +29,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -35,49 +47,58 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.Wallpaper
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.AurisSettings
@@ -101,6 +122,17 @@ import com.example.update.UpdateDownloadPhase
 import kotlin.math.log10
 import kotlin.math.pow
 
+enum class SettingsDestination(val title: String) {
+    Root("Settings"),
+    Appearance("Appearance"),
+    AudioPlayback("Audio & Playback"),
+    AccountSync("Account & Sync"),
+    LibraryPrivacy("Library & Privacy"),
+    Labs("Labs"),
+    UpdatesAbout("Updates & About"),
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     settings: AurisSettings,
@@ -128,41 +160,394 @@ fun SettingsScreen(
     onClearHistory: () -> Unit,
     onClearSearches: () -> Unit,
 ) {
-    BackHandler(onBack = onBack)
     val context = LocalContext.current
     val eclipseRemoteConfig by EclipseRemoteManager.config.collectAsState()
+    var currentDestination by rememberSaveable { mutableStateOf(SettingsDestination.Root) }
 
+    val navigateBack: () -> Unit = {
+        if (currentDestination != SettingsDestination.Root) {
+            currentDestination = SettingsDestination.Root
+        } else {
+            onBack()
+        }
+    }
+
+    if (currentDestination != SettingsDestination.Labs) {
+        BackHandler(onBack = navigateBack)
+    }
+
+    AnimatedContent(
+        targetState = currentDestination,
+        transitionSpec = {
+            val forward = targetState != SettingsDestination.Root
+            (slideInHorizontally(tween(240)) { w -> if (forward) w / 4 else -w / 4 } + fadeIn(tween(200)))
+                .togetherWith(slideOutHorizontally(tween(220)) { w -> if (forward) -w / 5 else w / 5 } + fadeOut(tween(160)))
+        },
+        label = "settings_navigation",
+    ) { destination ->
+        if (destination == SettingsDestination.Labs) {
+            DynamicLabsScreen(
+                onBack = { currentDestination = SettingsDestination.Root },
+            )
+        } else {
+            Scaffold(
+                modifier = Modifier.fillMaxSize(),
+                containerColor = AurisColors.Void,
+                contentWindowInsets = WindowInsets.navigationBars,
+                topBar = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(AurisColors.Void),
+                    ) {
+                        TopAppBar(
+                            modifier = Modifier.statusBarsPadding(),
+                            windowInsets = WindowInsets(0, 0, 0, 0),
+                            colors = TopAppBarDefaults.topAppBarColors(
+                                containerColor = AurisColors.Void,
+                                titleContentColor = AurisColors.Ink,
+                                navigationIconContentColor = AurisColors.Ink,
+                            ),
+                            title = {
+                                Text(
+                                    text = destination.title,
+                                    style = AurisType.SectionEditorial.copy(
+                                        fontSize = 20.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                            navigationIcon = {
+                                IconButton(
+                                    onClick = navigateBack,
+                                    modifier = Modifier.testTag("settings_top_back_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                        contentDescription = "Back",
+                                    )
+                                }
+                            },
+                        )
+                        HorizontalDivider(color = AurisColors.Hairline)
+                    }
+                },
+            ) { innerPadding ->
+                when (destination) {
+                    SettingsDestination.Root -> SettingsRootMenu(
+                        innerPadding = innerPadding,
+                        showLabs = eclipseRemoteConfig.enabledModules.isNotEmpty(),
+                        onSelectCategory = { currentDestination = it },
+                    )
+                    SettingsDestination.Appearance -> SettingsAppearanceSubScreen(
+                        innerPadding = innerPadding,
+                        settings = settings,
+                        onPickWallpaper = onPickWallpaper,
+                        onClearWallpaper = onClearWallpaper,
+                        onToggleAutoMatchWallpaperTheme = onToggleAutoMatchWallpaperTheme,
+                        onUpdateSettings = onUpdateSettings,
+                    )
+                    SettingsDestination.AudioPlayback -> SettingsAudioSubScreen(
+                        innerPadding = innerPadding,
+                        settings = settings,
+                        eqEnabled = eqEnabled,
+                        eqActiveProfile = eqActiveProfile,
+                        onOpenEqualiser = onOpenEqualiser,
+                        onUpdateSettings = onUpdateSettings,
+                        onOpenBatterySettings = {
+                            runCatching {
+                                val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                    data = Uri.fromParts("package", context.packageName, null)
+                                }
+                                context.startActivity(intent)
+                            }
+                        },
+                    )
+                    SettingsDestination.AccountSync -> SettingsAccountSubScreen(
+                        innerPadding = innerPadding,
+                        ytSignedIn = ytSignedIn,
+                        ytAccountEmail = ytAccountEmail,
+                        ytSyncing = ytSyncing,
+                        ytSyncStatus = ytSyncStatus,
+                        onSignInYouTubeMusic = onSignInYouTubeMusic,
+                        onSyncYouTubeMusic = onSyncYouTubeMusic,
+                        onSignOutYouTubeMusic = onSignOutYouTubeMusic,
+                    )
+                    SettingsDestination.LibraryPrivacy -> SettingsLibrarySubScreen(
+                        innerPadding = innerPadding,
+                        settings = settings,
+                        onOpenSpotifyBridge = onOpenSpotifyBridge,
+                        onOpenMusicFolders = onOpenMusicFolders,
+                        onClearHistory = {
+                            onClearHistory()
+                            Toast.makeText(context, "Listening history cleared", Toast.LENGTH_SHORT).show()
+                        },
+                        onClearSearches = {
+                            onClearSearches()
+                            Toast.makeText(context, "Recent searches cleared", Toast.LENGTH_SHORT).show()
+                        },
+                    )
+                    SettingsDestination.UpdatesAbout -> SettingsUpdatesAboutSubScreen(
+                        innerPadding = innerPadding,
+                        inAppUpdateState = inAppUpdateState,
+                        onCheckUpdates = onCheckUpdates,
+                        onOpenUpdateSheet = onOpenUpdateSheet,
+                    )
+                    SettingsDestination.Labs -> Unit
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsRootMenu(
+    innerPadding: PaddingValues,
+    showLabs: Boolean,
+    onSelectCategory: (SettingsDestination) -> Unit,
+) {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(AurisColors.ScreenCanvas)
-            .statusBarsPadding()
+            .background(AurisColors.Void)
+            .padding(innerPadding)
             .testTag("settings_list"),
-        verticalArrangement = Arrangement.spacedBy(22.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item(key = "settings_header") {
-            Column(modifier = Modifier.padding(top = 64.dp, start = 20.dp, end = 20.dp)) {
-                Text(text = "AKARI · PREFERENCES", style = AurisType.MicroCaps)
-                Text(text = "Settings", style = AurisType.RoomScript)
+        item(key = "cat_appearance") {
+            SettingsCategoryCard(
+                icon = Icons.Rounded.Palette,
+                title = "Appearance",
+                subtitle = "Theme, wallpaper & display",
+                onClick = { onSelectCategory(SettingsDestination.Appearance) },
+                testTag = "settings_category_appearance",
+            )
+        }
+        item(key = "cat_audio") {
+            SettingsCategoryCard(
+                icon = Icons.Rounded.Equalizer,
+                title = "Audio & Playback",
+                subtitle = "Equalizer, DSP & playback controls",
+                onClick = { onSelectCategory(SettingsDestination.AudioPlayback) },
+                testTag = "settings_category_audio",
+            )
+        }
+        item(key = "cat_account") {
+            SettingsCategoryCard(
+                icon = Icons.Rounded.AccountCircle,
+                title = "Account & Sync",
+                subtitle = "YouTube Music sign-in & history",
+                onClick = { onSelectCategory(SettingsDestination.AccountSync) },
+                testTag = "settings_category_account",
+            )
+        }
+        item(key = "cat_library") {
+            SettingsCategoryCard(
+                icon = Icons.Rounded.FolderOpen,
+                title = "Library & Privacy",
+                subtitle = "Link bridge, folders & history",
+                onClick = { onSelectCategory(SettingsDestination.LibraryPrivacy) },
+                testTag = "settings_category_library",
+            )
+        }
+        if (showLabs) {
+            item(key = "cat_labs") {
+                SettingsCategoryCard(
+                    icon = Icons.Rounded.Science,
+                    title = "Labs",
+                    subtitle = "Experimental Eclipse Core modules",
+                    onClick = { onSelectCategory(SettingsDestination.Labs) },
+                    testTag = "settings_labs_row",
+                )
+            }
+        }
+        item(key = "cat_updates_about") {
+            SettingsCategoryCard(
+                icon = Icons.Rounded.SystemUpdate,
+                title = "Updates & About",
+                subtitle = "Version v${BuildConfig.VERSION_NAME} & app info",
+                onClick = { onSelectCategory(SettingsDestination.UpdatesAbout) },
+                testTag = "settings_category_updates",
+            )
+        }
+        item(key = "colophon") {
+            AurisColophon()
+        }
+    }
+}
+
+@Composable
+private fun SettingsCategoryCard(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    testTag: String? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
+            .aurisGlass(RoundedCornerShape(20.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 15.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .clip(RoundedCornerShape(13.dp))
+                .background(AurisColors.SurfaceElevated)
+                .border(1.dp, AurisColors.Hairline, RoundedCornerShape(13.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = AurisColors.Accent,
+                modifier = Modifier.size(21.dp),
+            )
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = AurisType.TrackTitle.copy(fontWeight = FontWeight.Bold),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = AurisType.TrackSubtitle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Icon(
+            imageVector = Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = AurisColors.InkSecondary,
+            modifier = Modifier.size(22.dp),
+        )
+    }
+}
+
+@Composable
+private fun SettingsAppearanceSubScreen(
+    innerPadding: PaddingValues,
+    settings: AurisSettings,
+    onPickWallpaper: () -> Unit,
+    onClearWallpaper: () -> Unit,
+    onToggleAutoMatchWallpaperTheme: (Boolean) -> Unit,
+    onUpdateSettings: ((AurisSettings) -> AurisSettings) -> Unit,
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(AurisColors.Void)
+            .padding(innerPadding)
+            .testTag("settings_appearance_list"),
+        contentPadding = PaddingValues(vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        item(key = "theme_font_group") {
+            SettingsCardGroup(title = "THEME & TYPOGRAPHY") {
+                ThemePickerRow(
+                    selectedThemeId = settings.themeId,
+                    onSelectTheme = { id -> onUpdateSettings { it.copy(themeId = id) } },
+                )
+                HorizontalDivider(color = AurisColors.Hairline)
+                FontStylePickerRow(
+                    selectedFontId = settings.fontStyleId,
+                    onSelectFont = { id -> onUpdateSettings { it.copy(fontStyleId = id) } },
+                )
             }
         }
 
-        // YouTube Music Account & Full History/Taste Sync
-        item(key = "yt_account_group") {
-            YouTubeMusicAccountCard(
-                signedIn = ytSignedIn,
-                accountEmail = ytAccountEmail,
-                syncing = ytSyncing,
-                syncStatus = ytSyncStatus,
-                onSignIn = onSignInYouTubeMusic,
-                onSyncNow = onSyncYouTubeMusic,
-                onSignOut = onSignOutYouTubeMusic,
-            )
+        item(key = "wallpaper_group") {
+            SettingsCardGroup(title = "WALLPAPER") {
+                CustomWallpaperRow(
+                    wallpaperPath = settings.wallpaperPath,
+                    wallpaperDim = settings.wallpaperDim,
+                    autoMatchTheme = settings.autoMatchWallpaperTheme,
+                    onPickWallpaper = onPickWallpaper,
+                    onClearWallpaper = onClearWallpaper,
+                    onToggleAutoMatchTheme = onToggleAutoMatchWallpaperTheme,
+                    onDimChange = { dim -> onUpdateSettings { it.copy(wallpaperDim = dim) } },
+                )
+            }
         }
 
-        // Sound Section
-        item(key = "sound_group") {
-            SettingsCardGroup(title = "SOUND & STUDIO VOICE DSP") {
+        item(key = "display_group") {
+            SettingsCardGroup(title = "DISPLAY & VISUALS") {
+                ArtworkTreatmentPickerRow(
+                    selected = settings.artworkTreatment,
+                    onSelect = { t -> onUpdateSettings { it.copy(artworkTreatment = t) } },
+                )
+                HorizontalDivider(color = AurisColors.Hairline)
+                Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
+                    Text("Lyrics stage", style = AurisType.TrackTitle)
+                    Spacer(Modifier.height(10.dp))
+                    GlassSegments(
+                        options = listOf("Verse", "Constellations", "Line"),
+                        selectedIndex = settings.lyricsStyle.ordinal,
+                        onSelect = { idx ->
+                            onUpdateSettings { it.copy(lyricsStyle = LyricsStyle.entries[idx]) }
+                        },
+                    )
+                }
+                HorizontalDivider(color = AurisColors.Hairline)
+                SettingsToggleRow(
+                    title = "Tactile surface depth",
+                    subtitle = "Raised specular bevels and soft shadows on cards",
+                    checked = settings.liquidGlass,
+                    onCheckedChange = { v -> onUpdateSettings { it.copy(liquidGlass = v) } },
+                )
+                HorizontalDivider(color = AurisColors.Hairline)
+                SettingsToggleRow(
+                    title = "Haptics",
+                    subtitle = "Tactile ticks on dials and playback controls",
+                    checked = settings.hapticsEnabled,
+                    onCheckedChange = { v -> onUpdateSettings { it.copy(hapticsEnabled = v) } },
+                )
+                HorizontalDivider(color = AurisColors.Hairline)
+                SettingsToggleRow(
+                    title = "Full screen",
+                    subtitle = "Hide system status bar for an uninterrupted canvas",
+                    checked = settings.fullScreen,
+                    onCheckedChange = { v -> onUpdateSettings { it.copy(fullScreen = v) } },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsAudioSubScreen(
+    innerPadding: PaddingValues,
+    settings: AurisSettings,
+    eqEnabled: Boolean,
+    eqActiveProfile: EqProfile,
+    onOpenEqualiser: () -> Unit,
+    onUpdateSettings: ((AurisSettings) -> AurisSettings) -> Unit,
+    onOpenBatterySettings: () -> Unit,
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(AurisColors.Void)
+            .padding(innerPadding)
+            .testTag("settings_audio_list"),
+        contentPadding = PaddingValues(vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        item(key = "eq_dsp_group") {
+            SettingsCardGroup(title = "EQUALIZER & STUDIO VOICE DSP") {
                 SettingsNavRow(
                     title = "Parametric Equaliser",
                     subtitle = if (eqEnabled && !eqActiveProfile.isFlat) eqActiveProfile.name else "Off · True bypass",
@@ -173,7 +558,7 @@ fun SettingsScreen(
                 HorizontalDivider(color = AurisColors.Hairline)
                 SettingsToggleRow(
                     title = "Studio Voice & Audio Enhancer",
-                    subtitle = "Vocal clarity presence, clean sub-bass, spatial width & soft limiter",
+                    subtitle = "Vocal clarity presence, clean sub-bass & soft limiter",
                     checked = settings.studioAudioEnabled,
                     onCheckedChange = { v -> onUpdateSettings { it.copy(studioAudioEnabled = v) } },
                 )
@@ -208,15 +593,11 @@ fun SettingsScreen(
                         )
                     }
                 }
-                HorizontalDivider(color = AurisColors.Hairline)
-                SettingsToggleRow(
-                    title = "Data saver",
-                    subtitle = "Prefer lighter audio bitrates on mobile data",
-                    checked = settings.dataSaver,
-                    useSecondaryAccent = true,
-                    onCheckedChange = { v -> onUpdateSettings { it.copy(dataSaver = v) } },
-                )
-                HorizontalDivider(color = AurisColors.Hairline)
+            }
+        }
+
+        item(key = "playback_group") {
+            SettingsCardGroup(title = "PLAYBACK & LYRICS") {
                 Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -225,9 +606,7 @@ fun SettingsScreen(
                         Text("Crossfade", style = AurisType.TrackTitle)
                         Text(
                             text = if (settings.crossfadeSeconds == 0) "Off" else "${settings.crossfadeSeconds}s",
-                            style = AurisType.MonoData.copy(
-                                color = if (AurisColors.IsGlowy) AurisColors.GlowSecondary else AurisColors.Accent,
-                            ),
+                            style = AurisType.MonoData.copy(color = AurisColors.Accent),
                         )
                     }
                     Spacer(Modifier.height(4.dp))
@@ -235,31 +614,18 @@ fun SettingsScreen(
                         value = settings.crossfadeSeconds.toFloat(),
                         onValueChange = { v -> onUpdateSettings { it.copy(crossfadeSeconds = v.toInt()) } },
                         valueRange = 0f..12f,
-                        useSecondaryAccent = true,
+                        useSecondaryAccent = false,
                         tickCount = 12,
                     )
                 }
                 HorizontalDivider(color = AurisColors.Hairline)
-                SettingsNavRow(
-                    title = "Background playback protection",
-                    subtitle = "Open App Battery settings -> set 'No restrictions' on MIUI/Xiaomi so music never auto-stops",
-                    icon = Icons.Rounded.BatteryChargingFull,
-                    onClick = {
-                        runCatching {
-                            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                data = Uri.fromParts("package", context.packageName, null)
-                            }
-                            context.startActivity(intent)
-                        }
-                    },
-                    testTag = "settings_background_battery_row",
+                SettingsToggleRow(
+                    title = "Data saver",
+                    subtitle = "Prefer lighter audio bitrates on mobile data",
+                    checked = settings.dataSaver,
+                    onCheckedChange = { v -> onUpdateSettings { it.copy(dataSaver = v) } },
                 )
-            }
-        }
-
-        // Now Playing & Lyrics Section
-        item(key = "now_playing_group") {
-            SettingsCardGroup(title = "NOW PLAYING & LYRICS") {
+                HorizontalDivider(color = AurisColors.Hairline)
                 SettingsToggleRow(
                     title = "Timed lyrics",
                     subtitle = "Fetch synced lyrics from LRCLIB, LyricsPlus, KuGou & YT Music",
@@ -269,86 +635,83 @@ fun SettingsScreen(
                 HorizontalDivider(color = AurisColors.Hairline)
                 SettingsToggleRow(
                     title = "Romanise lyrics",
-                    subtitle = "Show on-device Latin script beneath non-Latin verses",
+                    subtitle = "Show Latin script beneath non-Latin verses",
                     checked = settings.romaniseLyrics,
-                    useSecondaryAccent = true,
                     onCheckedChange = { v -> onUpdateSettings { it.copy(romaniseLyrics = v) } },
                 )
                 HorizontalDivider(color = AurisColors.Hairline)
-                Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
-                    Text("Lyrics stage", style = AurisType.TrackTitle)
-                    Spacer(Modifier.height(10.dp))
-                    GlassSegments(
-                        options = listOf("Verse", "Constellations", "Line"),
-                        selectedIndex = settings.lyricsStyle.ordinal,
-                        onSelect = { idx ->
-                            onUpdateSettings { it.copy(lyricsStyle = LyricsStyle.entries[idx]) }
-                        },
-                    )
-                }
-                HorizontalDivider(color = AurisColors.Hairline)
-                ArtworkTreatmentPickerRow(
-                    selected = settings.artworkTreatment,
-                    onSelect = { t -> onUpdateSettings { it.copy(artworkTreatment = t) } },
+                SettingsNavRow(
+                    title = "Background playback protection",
+                    subtitle = "Set Battery to 'No restrictions' so music never auto-stops",
+                    icon = Icons.Rounded.BatteryChargingFull,
+                    onClick = onOpenBatterySettings,
+                    testTag = "settings_background_battery_row",
                 )
             }
         }
+    }
+}
 
-        // Feel Section
-        item(key = "feel_group") {
-            SettingsCardGroup(title = "THEME, FONT & GLASS") {
-                ThemePickerRow(
-                    selectedThemeId = settings.themeId,
-                    onSelectTheme = { id -> onUpdateSettings { it.copy(themeId = id) } },
-                )
-                HorizontalDivider(color = AurisColors.Hairline)
-                FontStylePickerRow(
-                    selectedFontId = settings.fontStyleId,
-                    onSelectFont = { id -> onUpdateSettings { it.copy(fontStyleId = id) } },
-                )
-                HorizontalDivider(color = AurisColors.Hairline)
-                CustomWallpaperRow(
-                    wallpaperPath = settings.wallpaperPath,
-                    wallpaperDim = settings.wallpaperDim,
-                    autoMatchTheme = settings.autoMatchWallpaperTheme,
-                    onPickWallpaper = onPickWallpaper,
-                    onClearWallpaper = onClearWallpaper,
-                    onToggleAutoMatchTheme = onToggleAutoMatchWallpaperTheme,
-                    onDimChange = { dim -> onUpdateSettings { it.copy(wallpaperDim = dim) } },
-                )
-                HorizontalDivider(color = AurisColors.Hairline)
-                SettingsToggleRow(
-                    title = "Liquid Glass",
-                    subtitle = "Luminous specular rims & translucent glass capsules",
-                    checked = settings.liquidGlass,
-                    onCheckedChange = { v -> onUpdateSettings { it.copy(liquidGlass = v) } },
-                )
-                HorizontalDivider(color = AurisColors.Hairline)
-                SettingsToggleRow(
-                    title = "Haptics",
-                    subtitle = "Tactile ticks on the ClockDial and glass controls",
-                    checked = settings.hapticsEnabled,
-                    onCheckedChange = { v -> onUpdateSettings { it.copy(hapticsEnabled = v) } },
-                )
-                HorizontalDivider(color = AurisColors.Hairline)
-                SettingsToggleRow(
-                    title = "Full screen",
-                    subtitle = "Hide system status bar for an uninterrupted canvas",
-                    checked = settings.fullScreen,
-                    onCheckedChange = { v -> onUpdateSettings { it.copy(fullScreen = v) } },
-                )
-            }
+@Composable
+private fun SettingsAccountSubScreen(
+    innerPadding: PaddingValues,
+    ytSignedIn: Boolean,
+    ytAccountEmail: String?,
+    ytSyncing: Boolean,
+    ytSyncStatus: String?,
+    onSignInYouTubeMusic: () -> Unit,
+    onSyncYouTubeMusic: () -> Unit,
+    onSignOutYouTubeMusic: () -> Unit,
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(AurisColors.Void)
+            .padding(innerPadding)
+            .testTag("settings_account_list"),
+        contentPadding = PaddingValues(vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        item(key = "yt_account_group") {
+            YouTubeMusicAccountCard(
+                signedIn = ytSignedIn,
+                accountEmail = ytAccountEmail,
+                syncing = ytSyncing,
+                syncStatus = ytSyncStatus,
+                onSignIn = onSignInYouTubeMusic,
+                onSyncNow = onSyncYouTubeMusic,
+                onSignOut = onSignOutYouTubeMusic,
+            )
         }
+    }
+}
 
-        // Library & Data Section
-        item(key = "data_group") {
-            SettingsCardGroup(title = "LIBRARY & PRIVACY") {
+@Composable
+private fun SettingsLibrarySubScreen(
+    innerPadding: PaddingValues,
+    settings: AurisSettings,
+    onOpenSpotifyBridge: () -> Unit,
+    onOpenMusicFolders: () -> Unit,
+    onClearHistory: () -> Unit,
+    onClearSearches: () -> Unit,
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(AurisColors.Void)
+            .padding(innerPadding)
+            .testTag("settings_library_list"),
+        contentPadding = PaddingValues(vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        item(key = "library_sources_group") {
+            SettingsCardGroup(title = "SOURCES & LOCAL FOLDERS") {
                 SettingsNavRow(
                     title = "Music Link Bridge",
                     subtitle = if (settings.spotifyLinks.isEmpty()) {
-                        "Paste or share Spotify, YT Music, JioSaavn, Amazon Music & Gaana links"
+                        "Import links from Spotify, YT Music, JioSaavn, Amazon & Gaana"
                     } else {
-                        "${settings.spotifyLinks.size} connected ${if (settings.spotifyLinks.size == 1) "playlist" else "playlists"} · Spotify & more"
+                        "${settings.spotifyLinks.size} connected ${if (settings.spotifyLinks.size == 1) "playlist" else "playlists"}"
                     },
                     icon = Icons.Rounded.Link,
                     onClick = onOpenSpotifyBridge,
@@ -357,11 +720,15 @@ fun SettingsScreen(
                 HorizontalDivider(color = AurisColors.Hairline)
                 SettingsNavRow(
                     title = "Local music folders",
-                    subtitle = "Choose which device folders appear in On this phone",
+                    subtitle = "Choose which device folders appear in Library",
                     icon = Icons.Rounded.FolderOpen,
                     onClick = onOpenMusicFolders,
                 )
-                HorizontalDivider(color = AurisColors.Hairline)
+            }
+        }
+
+        item(key = "privacy_group") {
+            SettingsCardGroup(title = "PRIVACY & CACHE") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -370,25 +737,36 @@ fun SettingsScreen(
                 ) {
                     GlassPillButton(
                         text = "Clear History",
-                        onClick = {
-                            onClearHistory()
-                            Toast.makeText(context, "Listening history cleared", Toast.LENGTH_SHORT).show()
-                        },
+                        onClick = onClearHistory,
                         modifier = Modifier.weight(1f),
                     )
                     GlassPillButton(
                         text = "Clear Searches",
-                        onClick = {
-                            onClearSearches()
-                            Toast.makeText(context, "Recent searches cleared", Toast.LENGTH_SHORT).show()
-                        },
+                        onClick = onClearSearches,
                         modifier = Modifier.weight(1f),
                     )
                 }
             }
         }
+    }
+}
 
-        // Instant In-App Updates Section
+@Composable
+private fun SettingsUpdatesAboutSubScreen(
+    innerPadding: PaddingValues,
+    inAppUpdateState: InAppUpdateState,
+    onCheckUpdates: () -> Unit,
+    onOpenUpdateSheet: () -> Unit,
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(AurisColors.Void)
+            .padding(innerPadding)
+            .testTag("settings_updates_list"),
+        contentPadding = PaddingValues(vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
         item(key = "updates_group") {
             LiveUpdatesCard(
                 updateState = inAppUpdateState,
@@ -397,33 +775,21 @@ fun SettingsScreen(
             )
         }
 
-        // Dynamic Labs Section (visible only when at least one remote module is enabled)
-        if (eclipseRemoteConfig.enabledModules.isNotEmpty()) {
-            item(key = "eclipse_labs_group") {
-                SettingsCardGroup(title = "LABS") {
-                    SettingsNavRow(
-                        title = "Labs",
-                        subtitle = "Explore experimental modules",
-                        icon = Icons.Rounded.Science,
-                        onClick = onOpenLabs,
-                        testTag = "settings_labs_row",
-                    )
-                }
-            }
-        }
-
-        // About Section
         item(key = "about_group") {
             SettingsCardGroup(title = "ABOUT AKARI") {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(text = "AKARI · Version ${BuildConfig.VERSION_NAME}", style = AurisType.TrackTitle)
+                    Text(
+                        text = "AKARI • Version ${BuildConfig.VERSION_NAME}",
+                        style = AurisType.TrackTitle.copy(fontWeight = FontWeight.Bold),
+                    )
                     Text(
                         text = "Built by Rahul Debnath • @eclipse-lab-dev",
                         style = AurisType.CapsuleCaps.copy(color = AurisColors.Accent),
                     )
+                    Spacer(Modifier.height(2.dp))
                     Text(
-                        text = "AKARI · Original-artist multi-platform music, Studio Voice Clarity DSP, YouTube Music Taste Sync, Tactile Soft-3D Obsidian Blue / AMOLED Ghost / Ice Mist Themes, and seamless in-place GitHub APK updates. Zero tracking, zero ads.",
-                        style = AurisType.EditorialBody,
+                        text = "Ad-free multi-platform music player with Studio Voice DSP, YouTube Music sync, and verified GitHub APK updates.",
+                        style = AurisType.TrackSubtitle,
                     )
                 }
             }
@@ -1167,7 +1533,7 @@ private fun CustomWallpaperRow(
             Text(text = "Custom App Wallpaper", style = AurisType.TrackTitle)
             Text(
                 text = if (hasWallpaper) {
-                    "Gallery wallpaper active · auto-adapts glow theme to photo"
+                    "Gallery wallpaper active · auto-adapts theme to photo"
                 } else {
                     "Pick any photo from your phone gallery as AKARI app backdrop"
                 },
@@ -1231,7 +1597,7 @@ private fun CustomWallpaperRow(
             Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                 Text(text = "Auto-match theme to wallpaper", style = AurisType.TrackSubtitle.copy(color = AurisColors.Ink))
                 Text(
-                    text = "Automatically switch colour & glow theme when wallpaper changes",
+                    text = "Automatically switch theme when wallpaper changes",
                     style = AurisType.TrackSubtitle,
                 )
             }
@@ -1268,7 +1634,7 @@ private fun LiveUpdatesCard(
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
-    SettingsCardGroup(title = "IN-APP UPDATES") {
+    SettingsCardGroup(title = "APP UPDATES") {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1276,9 +1642,9 @@ private fun LiveUpdatesCard(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(text = "Automatic App Updates", style = AurisType.TrackTitle)
+                Text(text = "Installed: v${BuildConfig.VERSION_NAME}", style = AurisType.TrackTitle.copy(fontWeight = FontWeight.Bold))
                 Text(
-                    text = "Installed: v${BuildConfig.VERSION_NAME} · Silent verified APK updates from @eclipse-lab-dev.",
+                    text = "Silent verified APK updates from @eclipse-lab-dev.",
                     style = AurisType.TrackSubtitle,
                 )
             }

@@ -1,11 +1,10 @@
 {
-  "latestVersion": "3.0.0",
-  "latestVersionCode": 3810007,
+  "latestVersion": "3.0.1",
+  "latestVersionCode": 3810008,
   "releaseNotes": [
-    "Complete v3.0.0 Tactile Soft-3D UI & Editorial Typography overhaul",
-    "Redesigned Vinyl-Disc Now Playing screen with interactive circular progress arc and vertical pill dock",
-    "3-Theme Switcher: Obsidian Blue, AMOLED Ghost, and Ice Mist with smooth color transitions",
-    "100% solid opaque surfaces and zero-red electric blue palette across all screens"
+    "Refactored Settings into a clean Category-Based Nested Menu with dedicated sub-screens",
+    "Added smooth animated navigation transitions across Appearance, Audio & Playback, Account & Sync, Library & Privacy, Labs, and Updates & About",
+    "Proper Scaffold and TopAppBar layout with zero wallpaper bleed-through and 100% solid opaque surfaces"
   ],
   "apkUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk",
   "downloadUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk"

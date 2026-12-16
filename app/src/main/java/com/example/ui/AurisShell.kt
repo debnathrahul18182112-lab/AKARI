@@ -487,29 +487,29 @@ fun AurisShell(vm: AurisViewModel) {
             }
         }
 
-        // Top Floating Editorial Chrome (Day Capsule / Back Button + Settings Circle)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 18.dp, vertical = 10.dp)
-                .align(Alignment.TopCenter),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            if (activeDetail != null) {
-                GlassCircleButton(
-                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Back",
-                    onClick = { vm.popDetail() },
-                    size = 44.dp,
-                    testTag = "top_back_button",
-                )
-            } else {
-                Spacer(Modifier.size(1.dp))
-            }
+        // Top Floating Editorial Chrome (hidden on Settings since SettingsScreen uses its own Scaffold + TopAppBar)
+        if (activeDetail != DetailRoute.Settings) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 18.dp, vertical = 10.dp)
+                    .align(Alignment.TopCenter),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                if (activeDetail != null) {
+                    GlassCircleButton(
+                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back",
+                        onClick = { vm.popDetail() },
+                        size = 44.dp,
+                        testTag = "top_back_button",
+                    )
+                } else {
+                    Spacer(Modifier.size(1.dp))
+                }
 
-            if (activeDetail != DetailRoute.Settings) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -532,32 +532,32 @@ fun AurisShell(vm: AurisViewModel) {
                     )
                 }
             }
-        }
 
-        // Floating Bottom Liquid Glass Dock (MiniPlayer + 4-Room Glass Tab Bar)
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .widthIn(max = 520.dp)
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            if (playback.currentTrack != null) {
-                MiniPlayerBar(
-                    playback = playback,
-                    onClick = { vm.setNowPlayingOpen(true) },
-                    onTogglePlayPause = vm::togglePlayPause,
-                    onSkipNext = vm::skipNext,
+            // Floating Bottom Liquid Glass Dock (MiniPlayer + 4-Room Glass Tab Bar)
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .widthIn(max = 520.dp)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                if (playback.currentTrack != null) {
+                    MiniPlayerBar(
+                        playback = playback,
+                        onClick = { vm.setNowPlayingOpen(true) },
+                        onTogglePlayPause = vm::togglePlayPause,
+                        onSkipNext = vm::skipNext,
+                    )
+                }
+
+                FloatingGlassDock(
+                    selectedRoom = selectedRoom,
+                    onSelectRoom = vm::selectRoom,
                 )
             }
-
-            FloatingGlassDock(
-                selectedRoom = selectedRoom,
-                onSelectRoom = vm::selectRoom,
-            )
         }
 
         // Full-Screen Now Playing Sheet

@@ -1,9 +1,9 @@
 {
   "githubOwner": "eclipse-lab-dev",
   "githubRepo": "eclipse-lab-dev/AKARI",
-  "latestVersion": "3.0.0",
-  "latestVersionCode": 3810007,
-  "releaseNotes": "AKARI v3.0.0: Tactile Soft-3D UI & Editorial Typography overhaul, Vinyl-Disc Now Playing with circular arc scrubber, 3-Theme Switcher (Obsidian Blue, AMOLED Ghost, Ice Mist), and 100% solid opaque surfaces.",
+  "latestVersion": "3.0.1",
+  "latestVersionCode": 3810008,
+  "releaseNotes": "AKARI v3.0.1: Clean Category-Based Nested Settings Menu with smooth animated sub-screens, solid opaque TopAppBar navigation, and silent verified APK updates.",
   "apkUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk",
   "downloadUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk",
   "noticeTitle": "",
