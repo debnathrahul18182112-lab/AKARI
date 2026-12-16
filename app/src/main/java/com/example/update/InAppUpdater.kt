@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.BufferedReader
@@ -68,7 +69,7 @@ data class InAppUpdateState(
 )
 
 object InAppUpdater {
-    private const val PUBLIC_RELEASE_REPO = "eclipse-lab-dev/AKARI-RELEASE"
+    private const val PUBLIC_RELEASE_REPO = "eclipse-lab-dev/AKARI"
     private const val PERMANENT_APK_URL =
         "https://github.com/$PUBLIC_RELEASE_REPO/releases/latest/download/AKARI-latest.apk"
 
@@ -498,14 +499,7 @@ object InAppUpdater {
                 .ifBlank { obj.optString("downloadUrl", "") }
                 .trim()
                 .ifBlank { PERMANENT_APK_URL }
-            val notesArray = obj.optJSONArray("releaseNotes")
-            val notes = if (notesArray != null) {
-                (0 until notesArray.length())
-                    .mapNotNull { idx -> notesArray.optString(idx, "").trim().takeIf { it.isNotBlank() } }
-                    .joinToString("\n")
-            } else {
-                obj.optString("releaseNotes", "").trim()
-            }
+            val notes = parseReleaseNotes(obj)
 
             ReleaseUpdateInfo(
                 latestVersion = versionName.ifBlank { BuildConfig.VERSION_NAME },
@@ -514,6 +508,25 @@ object InAppUpdater {
                 apkUrl = apkUrl,
             )
         }.getOrNull()
+    }
+
+    private fun parseReleaseNotes(obj: JSONObject): String {
+        val notesArray = obj.optJSONArray("releaseNotes")
+        if (notesArray != null) {
+            return (0 until notesArray.length())
+                .mapNotNull { idx -> notesArray.optString(idx, "").trim().takeIf { it.isNotBlank() } }
+                .joinToString("\n")
+        }
+        val raw = obj.optString("releaseNotes", "").trim()
+        if (raw.startsWith("[") && raw.endsWith("]")) {
+            val parsedArray = runCatching { JSONArray(raw) }.getOrNull()
+            if (parsedArray != null) {
+                return (0 until parsedArray.length())
+                    .mapNotNull { idx -> parsedArray.optString(idx, "").trim().takeIf { it.isNotBlank() } }
+                    .joinToString("\n")
+            }
+        }
+        return raw
     }
 
     private fun parseReleasesApiMetadata(raw: String?): ReleaseUpdateInfo? {

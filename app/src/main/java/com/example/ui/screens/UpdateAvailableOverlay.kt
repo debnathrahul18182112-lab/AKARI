@@ -49,6 +49,7 @@ import com.example.BuildConfig
 import com.example.ui.theme.AurisColors
 import com.example.update.InAppUpdateState
 import com.example.update.UpdateDownloadPhase
+import org.json.JSONArray
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -337,12 +338,24 @@ fun UpdateAvailableOverlay(
 }
 
 private fun parseBulletedReleaseNotes(raw: String): List<String> {
-    if (raw.isBlank()) return emptyList()
-    val byNewline = raw.lines()
+    val trimmed = raw.trim()
+    if (trimmed.isBlank()) return emptyList()
+    if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+        val parsed = runCatching { JSONArray(trimmed) }.getOrNull()
+        if (parsed != null) {
+            return (0 until parsed.length())
+                .mapNotNull { idx ->
+                    parsed.optString(idx, "").trim()
+                        .removePrefix("•").removePrefix("-").removePrefix("*").trim()
+                        .takeIf { it.isNotBlank() }
+                }
+        }
+    }
+    val byNewline = trimmed.lines()
         .map { it.trim().removePrefix("•").removePrefix("-").removePrefix("*").trim() }
         .filter { it.isNotBlank() }
     if (byNewline.size > 1) return byNewline
-    return raw.split(". ")
+    return trimmed.split(". ")
         .map { it.trim().trimEnd('.') }
         .filter { it.isNotBlank() }
         .take(5)

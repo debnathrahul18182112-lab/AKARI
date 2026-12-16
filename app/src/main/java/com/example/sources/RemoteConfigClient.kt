@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 
 @Immutable
@@ -31,8 +32,8 @@ data class RemoteConfigPayload(
 }
 
 /**
- * Fetches Live Remote Config (`akari-remote.json` / `auris-remote.json` / `remote.json`) and GitHub Release metadata
- * from the public release repository (`eclipse-lab-dev/AKARI-RELEASE`) without reinstalling
+ * Fetches Live Remote Config (`remote.json` / `akari-remote.json` / `auris-remote.json`) and GitHub Release metadata
+ * from the public repository (`eclipse-lab-dev/AKARI`) without reinstalling
  * the APK. Never downloads or executes code; updates simply direct the user to the permanent Direct
  * APK download link.
  */
@@ -74,7 +75,16 @@ class RemoteConfigClient(private val http: OkHttpClient) {
                         .mapNotNull { idx -> notesArray.optString(idx, "").trim().takeIf { it.isNotBlank() } }
                         .joinToString("\n")
                 } else {
-                    json.optString("releaseNotes", "").trim()
+                    val rawNotes = json.optString("releaseNotes", "").trim()
+                    if (rawNotes.startsWith("[") && rawNotes.endsWith("]")) {
+                        runCatching { JSONArray(rawNotes) }.getOrNull()?.let { arr ->
+                            (0 until arr.length())
+                                .mapNotNull { idx -> arr.optString(idx, "").trim().takeIf { it.isNotBlank() } }
+                                .joinToString("\n")
+                        } ?: rawNotes
+                    } else {
+                        rawNotes
+                    }
                 }
                 configPayload = RemoteConfigPayload(
                     latestVersion = json.optString("latestVersion", BuildConfig.VERSION_NAME).trim().ifBlank { BuildConfig.VERSION_NAME },
@@ -160,20 +170,22 @@ class RemoteConfigClient(private val http: OkHttpClient) {
     }.getOrNull()
 
     companion object {
-        const val PUBLIC_RELEASE_REPO = "eclipse-lab-dev/AKARI-RELEASE"
+        const val PUBLIC_RELEASE_REPO = "eclipse-lab-dev/AKARI"
         const val PERMANENT_APK_NAME = "AKARI-latest.apk"
         const val DEFAULT_PERMANENT_DOWNLOAD_URL =
             "https://github.com/$PUBLIC_RELEASE_REPO/releases/latest/download/$PERMANENT_APK_NAME"
 
-        private val LEGACY_PRIVATE_REPOS = setOf(
-            "eclipse-lab-dev/akari",
+        private val LEGACY_REPOS = setOf(
+            "eclipse-lab-dev/akari-release",
             "eclipse-lab-dev/auris",
         )
 
         fun resolvePublicReleaseRepo(raw: String): String {
             val candidate = normalizeRepo(raw.ifBlank { BuildConfig.GITHUB_REPO })
-            return if (candidate.isBlank() || candidate.lowercase() in LEGACY_PRIVATE_REPOS) {
+            return if (candidate.isBlank() || candidate.lowercase() in LEGACY_REPOS) {
                 normalizeRepo(BuildConfig.GITHUB_REPO).ifBlank { PUBLIC_RELEASE_REPO }
+            } else if (candidate.equals(PUBLIC_RELEASE_REPO, ignoreCase = true)) {
+                PUBLIC_RELEASE_REPO
             } else {
                 candidate
             }

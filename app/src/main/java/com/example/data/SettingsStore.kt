@@ -109,8 +109,8 @@ class SettingsStore(context: Context) {
             ?.trim()
             ?.takeIf {
                 it.isNotBlank() &&
-                    !it.equals("eclipse-lab-dev/auris", ignoreCase = true) &&
-                    !it.equals("eclipse-lab-dev/akari", ignoreCase = true)
+                    !it.equals("eclipse-lab-dev/akari-release", ignoreCase = true) &&
+                    !it.equals("eclipse-lab-dev/auris", ignoreCase = true)
             }
             ?: BuildConfig.GITHUB_REPO,
         remoteConfigUrl = prefs.getString("remote_config_url", "") ?: "",

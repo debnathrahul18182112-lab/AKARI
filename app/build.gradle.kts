@@ -16,9 +16,9 @@ android {
     applicationId = "com.rahul.auris"
     minSdk = 24
     targetSdk = 36
-    versionCode = 3810005
-    versionName = "2.9.1"
-    val ghRepo = (System.getenv("PUBLIC_RELEASE_REPO")?.takeIf { it.isNotBlank() } ?: "eclipse-lab-dev/AKARI-RELEASE").replace("\"", "")
+    versionCode = 3810006
+    versionName = "2.9.2"
+    val ghRepo = (System.getenv("PUBLIC_RELEASE_REPO")?.takeIf { it.isNotBlank() } ?: "eclipse-lab-dev/AKARI").replace("\"", "")
     buildConfigField("String", "GITHUB_REPO", "\"$ghRepo\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
