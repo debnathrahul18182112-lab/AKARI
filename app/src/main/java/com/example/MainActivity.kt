@@ -20,6 +20,7 @@ import com.example.remote.MaintenanceGate
 import com.example.ui.AurisShell
 import com.example.ui.AurisViewModel
 import com.example.ui.theme.AurisTheme
+import com.example.update.InAppUpdater
 
 class MainActivity : ComponentActivity() {
     private val pendingSharedLink = mutableStateOf<String?>(null)
@@ -32,6 +33,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         EclipseRemoteManager.init(applicationContext)
         EclipseRemoteManager.refresh(force = true)
+        InAppUpdater.checkForUpdates(applicationContext, force = true)
         captureIncomingIntent(intent)
 
         setContent {
@@ -74,6 +76,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         EclipseRemoteManager.refresh()
+        InAppUpdater.checkForUpdates(applicationContext, force = false)
     }
 
     override fun onNewIntent(intent: Intent) {

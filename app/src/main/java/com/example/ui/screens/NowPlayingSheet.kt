@@ -1114,7 +1114,7 @@ fun QueueOverlay(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(AurisColors.Void.copy(alpha = 0.96f))
+            .background(AurisColors.Void.copy(alpha = 1f))
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
@@ -1224,7 +1224,9 @@ fun TrackMenuOverlay(
                 .widthIn(max = 520.dp)
                 .padding(16.dp)
                 .navigationBarsPadding()
-                .aurisGlass(RoundedCornerShape(24.dp))
+                .clip(RoundedCornerShape(24.dp))
+                .background(AurisColors.SurfaceElevated.copy(alpha = 1f), RoundedCornerShape(24.dp))
+                .border(1.dp, AurisColors.HairlineStrong, RoundedCornerShape(24.dp))
                 .clickable(enabled = false) {}
                 .padding(vertical = 18.dp),
         ) {
@@ -1315,7 +1317,9 @@ fun AddToPlaylistOverlay(
                 .widthIn(max = 520.dp)
                 .padding(16.dp)
                 .navigationBarsPadding()
-                .aurisGlass(RoundedCornerShape(24.dp))
+                .clip(RoundedCornerShape(24.dp))
+                .background(AurisColors.SurfaceElevated.copy(alpha = 1f), RoundedCornerShape(24.dp))
+                .border(1.dp, AurisColors.HairlineStrong, RoundedCornerShape(24.dp))
                 .clickable(enabled = false) {}
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),

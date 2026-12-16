@@ -35,7 +35,7 @@ data class AurisSettings(
     val addonBaseUrl: String = "",
     val cardMetallicSilver: Boolean = false,
     val spotifyLinks: List<SpotifyLinkedEntry> = emptyList(),
-    val themeId: String = "neon_midnight",
+    val themeId: String = "obsidian_blue",
     val fontStyleId: String = "modern",
     // Custom Wallpaper
     val wallpaperPath: String = "",
@@ -94,7 +94,9 @@ class SettingsStore(context: Context) {
         addonBaseUrl = prefs.getString("addon_url", "") ?: "",
         cardMetallicSilver = prefs.getBoolean("card_silver", false),
         spotifyLinks = decodeSpotifyLinks(prefs.getStringSet("spotify_links", emptySet()).orEmpty()),
-        themeId = prefs.getString("theme_id", "neon_midnight") ?: "neon_midnight",
+        themeId = prefs.getString("theme_id", "obsidian_blue")
+            ?.takeIf { it == "obsidian_blue" || it == "amoled_ghost" }
+            ?: "obsidian_blue",
         fontStyleId = prefs.getString("font_style_id", "modern") ?: "modern",
         wallpaperPath = prefs.getString("wallpaper_path", "") ?: "",
         wallpaperDim = prefs.getFloat("wallpaper_dim", 0.58f).coerceIn(0.20f, 0.88f),
@@ -107,8 +109,8 @@ class SettingsStore(context: Context) {
             ?.trim()
             ?.takeIf {
                 it.isNotBlank() &&
-                    !it.equals("debnathrahul18182112-lab/auris", ignoreCase = true) &&
-                    !it.equals("debnathrahul18182112-lab/akari", ignoreCase = true)
+                    !it.equals("eclipse-lab-dev/auris", ignoreCase = true) &&
+                    !it.equals("eclipse-lab-dev/akari", ignoreCase = true)
             }
             ?: BuildConfig.GITHUB_REPO,
         remoteConfigUrl = prefs.getString("remote_config_url", "") ?: "",

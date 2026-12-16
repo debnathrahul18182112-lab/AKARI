@@ -228,10 +228,10 @@ class YtSignInActivity : ComponentActivity() {
                     notice?.let { msg ->
                         Text(
                             text = msg,
-                            style = AurisType.TrackSubtitle.copy(color = Color(0xFFFF6B6B)),
+                            style = AurisType.TrackSubtitle.copy(color = AurisColors.WarningAmber),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(Color(0x22FF453A))
+                                .background(AurisColors.WarningContainer)
                                 .padding(horizontal = 18.dp, vertical = 8.dp),
                         )
                     }

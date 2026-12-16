@@ -416,9 +416,10 @@ fun CreatePlaylistDialog(
     var note by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = AurisColors.SurfaceElevated,
-        titleContentColor = AurisColors.Ink,
-        textContentColor = AurisColors.InkSecondary,
+        containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 0.dp,
+        titleContentColor = androidx.compose.material3.MaterialTheme.colorScheme.onSurface,
+        textContentColor = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
         title = { Text("New folio", style = AurisType.SectionEditorial) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -111,6 +111,7 @@ import com.example.ui.theme.AurisColors
 import com.example.ui.theme.AurisMotion
 import com.example.ui.theme.AurisType
 import com.example.ui.theme.LocalHapticsEnabled
+import com.example.update.InAppUpdater
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -169,9 +170,7 @@ fun AurisShell(vm: AurisViewModel) {
     val eqImported by vm.eqImported.collectAsStateWithLifecycle()
 
     val remoteConfig by vm.remoteConfig.collectAsStateWithLifecycle()
-    val updateDialogOpen by vm.updateDialogOpen.collectAsStateWithLifecycle()
-    val checkingUpdate by vm.checkingUpdate.collectAsStateWithLifecycle()
-    val updateStatusText by vm.updateStatusText.collectAsStateWithLifecycle()
+    val inAppUpdateState by InAppUpdater.state.collectAsStateWithLifecycle()
     val remoteFeaturedShelf by vm.remoteFeaturedShelf.collectAsStateWithLifecycle()
 
     val ytAccountCookies by vm.ytAccountCookies.collectAsStateWithLifecycle()
@@ -387,9 +386,7 @@ fun AurisShell(vm: AurisViewModel) {
                     settings = settings,
                     eqEnabled = eqEnabled,
                     eqActiveProfile = eqActiveProfile,
-                    remoteConfig = remoteConfig,
-                    checkingUpdate = checkingUpdate,
-                    updateStatusText = updateStatusText,
+                    inAppUpdateState = inAppUpdateState,
                     ytSignedIn = ytSignedIn,
                     ytAccountEmail = ytAccountEmail,
                     ytSyncing = ytSyncing,
@@ -405,7 +402,11 @@ fun AurisShell(vm: AurisViewModel) {
                     onPickWallpaper = pickWallpaper,
                     onClearWallpaper = vm::clearCustomWallpaper,
                     onToggleAutoMatchWallpaperTheme = vm::setAutoMatchWallpaperTheme,
-                    onCheckUpdates = { vm.refreshRemoteConfig(manual = true) },
+                    onCheckUpdates = {
+                        vm.refreshRemoteConfig(manual = true)
+                        InAppUpdater.checkForUpdates(context, force = true, manual = true)
+                    },
+                    onOpenUpdateSheet = { InAppUpdater.openUpdateSheet() },
                     onUpdateSettings = vm::updateSettings,
                     onClearHistory = vm::clearHistory,
                     onClearSearches = vm::clearRecentSearches,
@@ -714,12 +715,12 @@ fun AurisShell(vm: AurisViewModel) {
             )
         }
 
-        // In-App GitHub Update Available Overlay
-        val updatePayload = remoteConfig
-        if (updateDialogOpen && updatePayload != null && updatePayload.hasUpdate) {
+        // Silent In-App APK Downloader & Updater Bottom Sheet (Root Composable)
+        if (inAppUpdateState.dialogVisible && inAppUpdateState.availableUpdate != null) {
             UpdateAvailableOverlay(
-                payload = updatePayload,
-                onDismiss = vm::dismissUpdateDialog,
+                state = inAppUpdateState,
+                onUpdateNow = { InAppUpdater.startDownloadAndInstall(context) },
+                onDismiss = { InAppUpdater.dismissDialog() },
             )
         }
 

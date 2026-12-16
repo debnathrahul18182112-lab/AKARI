@@ -19,7 +19,7 @@ permissions:
   contents: write
 
 env:
-  PUBLIC_RELEASE_REPO: "debnathrahul18182112-lab/AKARI-RELEASE"
+  PUBLIC_RELEASE_REPO: "eclipse-lab-dev/AKARI-RELEASE"
   LATEST_APK_NAME: "AKARI-latest.apk"
 
 jobs:
@@ -170,6 +170,9 @@ jobs:
           if [ -f akari-remote.json ]; then
             ASSETS+=("akari-remote.json")
           fi
+          if [ -f remote.json ]; then
+            ASSETS+=("remote.json")
+          fi
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "${ASSETS[@]}" --clobber
@@ -229,10 +232,13 @@ jobs:
           if [ -f auris-remote.json ]; then
             ASSETS+=("auris-remote.json")
           fi
+          if [ -f remote.json ]; then
+            ASSETS+=("remote.json")
+          fi
 
-          # Push akari-remote.json / auris-remote.json into the public release repo first
+          # Push akari-remote.json / auris-remote.json / remote.json into the public release repo first
           # (also initializes the default branch if AKARI-RELEASE was created empty)
-          for REMOTE_FILE in akari-remote.json auris-remote.json; do
+          for REMOTE_FILE in akari-remote.json auris-remote.json remote.json; do
             if [ -f "$REMOTE_FILE" ]; then
               CONTENT_B64=$(base64 -w 0 "$REMOTE_FILE")
               EXISTING_SHA=$(gh api "repos/${PUBLIC_RELEASE_REPO}/contents/${REMOTE_FILE}" --jq '.sha' 2>/dev/null || true)

@@ -21,9 +21,9 @@ object EclipseRemoteManager {
     private const val APP_ID = "akari"
 
     private const val PRIMARY_API_URL =
-        "https://api.github.com/repos/debnathrahul18182112-lab/Hikari-Deck/contents/remote-control/apps-config.json"
+        "https://api.github.com/repos/eclipse-lab-dev/Hikari-Deck/contents/remote-control/apps-config.json"
     private const val FALLBACK_RAW_BASE_URL =
-        "https://raw.githubusercontent.com/debnathrahul18182112-lab/Hikari-Deck/main/remote-control/apps-config.json"
+        "https://raw.githubusercontent.com/eclipse-lab-dev/Hikari-Deck/main/remote-control/apps-config.json"
 
     private const val TIMEOUT_MS = 6000
     private const val MIN_REFRESH_INTERVAL_MS = 15_000L
@@ -101,6 +101,9 @@ object EclipseRemoteManager {
 
     fun getRemoteVar(key: String, default: String = ""): String =
         _config.value.getRemoteVar(key, default)
+
+    fun getVar(key: String, default: String = ""): String =
+        getRemoteVar(key, default)
 
     private suspend fun fetchLiveConfigJson(): String? = withContext(Dispatchers.IO) {
         val primary = httpGet(

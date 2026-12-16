@@ -31,8 +31,8 @@ data class RemoteConfigPayload(
 }
 
 /**
- * Fetches Live Remote Config (`akari-remote.json` / `auris-remote.json`) and GitHub Release metadata
- * from the public release repository (`debnathrahul18182112-lab/AKARI-RELEASE`) without reinstalling
+ * Fetches Live Remote Config (`akari-remote.json` / `auris-remote.json` / `remote.json`) and GitHub Release metadata
+ * from the public release repository (`eclipse-lab-dev/AKARI-RELEASE`) without reinstalling
  * the APK. Never downloads or executes code; updates simply direct the user to the permanent Direct
  * APK download link.
  */
@@ -56,6 +56,9 @@ class RemoteConfigClient(private val http: OkHttpClient) {
                 add("https://raw.githubusercontent.com/$normalizedRepo/master/akari-remote.json")
                 add("https://raw.githubusercontent.com/$normalizedRepo/main/auris-remote.json")
                 add("https://raw.githubusercontent.com/$normalizedRepo/master/auris-remote.json")
+                add("https://github.com/$normalizedRepo/releases/latest/download/remote.json")
+                add("https://raw.githubusercontent.com/$normalizedRepo/main/remote.json")
+                add("https://raw.githubusercontent.com/$normalizedRepo/master/remote.json")
             }
         }
 
@@ -64,10 +67,19 @@ class RemoteConfigClient(private val http: OkHttpClient) {
             val json = getJson(url)
             if (json != null) {
                 val rawDownload = json.optString("downloadUrl").trim()
+                    .ifBlank { json.optString("apkUrl").trim() }
+                val notesArray = json.optJSONArray("releaseNotes")
+                val parsedNotes = if (notesArray != null) {
+                    (0 until notesArray.length())
+                        .mapNotNull { idx -> notesArray.optString(idx, "").trim().takeIf { it.isNotBlank() } }
+                        .joinToString("\n")
+                } else {
+                    json.optString("releaseNotes", "").trim()
+                }
                 configPayload = RemoteConfigPayload(
                     latestVersion = json.optString("latestVersion", BuildConfig.VERSION_NAME).trim().ifBlank { BuildConfig.VERSION_NAME },
                     latestVersionCode = json.optInt("latestVersionCode", BuildConfig.VERSION_CODE),
-                    releaseNotes = json.optString("releaseNotes", "").trim(),
+                    releaseNotes = parsedNotes,
                     downloadUrl = rawDownload.ifBlank { permanentApkUrl },
                     noticeTitle = json.optString("noticeTitle", "").trim(),
                     noticeMessage = json.optString("noticeMessage", "").trim(),
@@ -148,14 +160,14 @@ class RemoteConfigClient(private val http: OkHttpClient) {
     }.getOrNull()
 
     companion object {
-        const val PUBLIC_RELEASE_REPO = "debnathrahul18182112-lab/AKARI-RELEASE"
+        const val PUBLIC_RELEASE_REPO = "eclipse-lab-dev/AKARI-RELEASE"
         const val PERMANENT_APK_NAME = "AKARI-latest.apk"
         const val DEFAULT_PERMANENT_DOWNLOAD_URL =
             "https://github.com/$PUBLIC_RELEASE_REPO/releases/latest/download/$PERMANENT_APK_NAME"
 
         private val LEGACY_PRIVATE_REPOS = setOf(
-            "debnathrahul18182112-lab/akari",
-            "debnathrahul18182112-lab/auris",
+            "eclipse-lab-dev/akari",
+            "eclipse-lab-dev/auris",
         )
 
         fun resolvePublicReleaseRepo(raw: String): String {

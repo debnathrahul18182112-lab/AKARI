@@ -939,8 +939,6 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
             val pixels = IntArray(w * h)
             bmp.getPixels(pixels, 0, w, 0, 0, w, h)
             val hsv = FloatArray(3)
-            val bucketWeights = FloatArray(12)
-            val bucketHueSum = FloatArray(12)
             var totalWeight = 0f
 
             for (px in pixels) {
@@ -948,33 +946,23 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
                 android.graphics.Color.colorToHSV(px, hsv)
                 val sat = hsv[1]
                 val value = hsv[2]
-                // Focus on vivid, colourful pixels rather than dark shadows or white background
                 if (sat < 0.22f || value < 0.18f || value > 0.97f) continue
-                val weight = sat * sat * value
-                val bucket = ((hsv[0] / 30f).toInt()).coerceIn(0, 11)
-                bucketWeights[bucket] += weight
-                bucketHueSum[bucket] += hsv[0] * weight
-                totalWeight += weight
+                totalWeight += sat * sat * value
             }
 
-            if (totalWeight <= 0.01f) {
-                return@runCatching com.example.ui.theme.AurisPaletteTheme.NEON_GLOW.id
-            }
+            val avgValue = pixels.takeIf { it.isNotEmpty() }?.let { arr ->
+                var sumV = 0f
+                for (px in arr) {
+                    android.graphics.Color.colorToHSV(px, hsv)
+                    sumV += hsv[2]
+                }
+                sumV / arr.size
+            } ?: 0.5f
 
-            var bestBucket = 0
-            for (i in 1 until 12) {
-                if (bucketWeights[i] > bucketWeights[bestBucket]) bestBucket = i
-            }
-            val dominantHue = (bucketHueSum[bestBucket] / bucketWeights[bestBucket]).coerceIn(0f, 360f)
-
-            when {
-                dominantHue >= 340f || dominantHue < 24f -> com.example.ui.theme.AurisPaletteTheme.SUNSET.id
-                dominantHue < 64f -> com.example.ui.theme.AurisPaletteTheme.SOLAR_HALO.id
-                dominantHue < 162f -> com.example.ui.theme.AurisPaletteTheme.EMERALD_GLOW.id
-                dominantHue < 206f -> com.example.ui.theme.AurisPaletteTheme.NEON_GLOW.id
-                dominantHue < 248f -> com.example.ui.theme.AurisPaletteTheme.OCEAN.id
-                dominantHue < 294f -> com.example.ui.theme.AurisPaletteTheme.COSMIC_AURA.id
-                else -> com.example.ui.theme.AurisPaletteTheme.HYPER_PINK.id
+            if (totalWeight <= 0.01f && avgValue < 0.28f) {
+                com.example.ui.theme.AurisPaletteTheme.AMOLED_GHOST.id
+            } else {
+                com.example.ui.theme.AurisPaletteTheme.OBSIDIAN_BLUE.id
             }
         } finally {
             bmp.recycle()

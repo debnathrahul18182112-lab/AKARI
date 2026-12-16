@@ -9,7 +9,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import com.example.BuildConfig
 import com.example.data.EqualiserStore
-import com.example.sources.RemoteConfigPayload
 import coil.compose.AsyncImage
 import java.io.File
 import androidx.compose.foundation.Canvas
@@ -45,18 +44,20 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.Wallpaper
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -95,6 +96,8 @@ import com.example.ui.theme.AurisColors
 import com.example.ui.theme.AurisFontStyle
 import com.example.ui.theme.AurisPaletteTheme
 import com.example.ui.theme.AurisType
+import com.example.update.InAppUpdateState
+import com.example.update.UpdateDownloadPhase
 import kotlin.math.log10
 import kotlin.math.pow
 
@@ -103,9 +106,7 @@ fun SettingsScreen(
     settings: AurisSettings,
     eqEnabled: Boolean,
     eqActiveProfile: EqProfile,
-    remoteConfig: RemoteConfigPayload? = null,
-    checkingUpdate: Boolean = false,
-    updateStatusText: String? = null,
+    inAppUpdateState: InAppUpdateState = InAppUpdateState(),
     ytSignedIn: Boolean = false,
     ytAccountEmail: String? = null,
     ytSyncing: Boolean = false,
@@ -122,6 +123,7 @@ fun SettingsScreen(
     onClearWallpaper: () -> Unit,
     onToggleAutoMatchWallpaperTheme: (Boolean) -> Unit,
     onCheckUpdates: () -> Unit,
+    onOpenUpdateSheet: () -> Unit = {},
     onUpdateSettings: ((AurisSettings) -> AurisSettings) -> Unit,
     onClearHistory: () -> Unit,
     onClearSearches: () -> Unit,
@@ -386,23 +388,12 @@ fun SettingsScreen(
             }
         }
 
-        // Live Remote Config & In-App GitHub Updates Section
+        // Instant In-App Updates Section
         item(key = "updates_group") {
             LiveUpdatesCard(
-                githubRepo = settings.githubRepo,
-                remoteConfig = remoteConfig,
-                checkingUpdate = checkingUpdate,
-                updateStatusText = updateStatusText,
-                onSaveRepo = { repo ->
-                    onUpdateSettings { it.copy(githubRepo = repo.trim()) }
-                    onCheckUpdates()
-                },
+                updateState = inAppUpdateState,
                 onCheckUpdates = onCheckUpdates,
-                onOpenDownload = { url ->
-                    runCatching {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                    }
-                },
+                onOpenUpdateSheet = onOpenUpdateSheet,
             )
         }
 
@@ -427,7 +418,7 @@ fun SettingsScreen(
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(text = "AKARI · Version ${BuildConfig.VERSION_NAME}", style = AurisType.TrackTitle)
                     Text(
-                        text = "Created by Rahul Debnath · @debnathrahul18182112-lab",
+                        text = "Built by Rahul Debnath • @eclipse-lab-dev",
                         style = AurisType.CapsuleCaps.copy(color = AurisColors.Accent),
                     )
                     Text(
@@ -1015,15 +1006,13 @@ private fun ArtworkTreatmentPickerRow(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ThemePickerRow(
     selectedThemeId: String,
     onSelectTheme: (String) -> Unit,
 ) {
     val active = AurisPaletteTheme.byId(selectedThemeId)
-    val classicThemes = remember { AurisPaletteTheme.entries.filterNot { it.isGlowy } }
-    val glowyThemes = remember { AurisPaletteTheme.entries.filter { it.isGlowy } }
+    val themes = AurisPaletteTheme.coreThemes
 
     Column(
         modifier = Modifier
@@ -1031,140 +1020,80 @@ private fun ThemePickerRow(
             .padding(horizontal = 18.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        Column {
+            Text(text = "App Theme", style = AurisType.TrackTitle)
+            Text(text = "${active.label} · ${active.tagline}", style = AurisType.TrackSubtitle)
+        }
+
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(text = "Colour & Glowy Themes", style = AurisType.TrackTitle)
-                Text(text = "${active.label} · ${active.tagline}", style = AurisType.TrackSubtitle)
-            }
-            Box(
-                modifier = Modifier
-                    .size(26.dp)
-                    .clip(CircleShape)
-                    .background(active.palette.canvas)
-                    .border(2.dp, active.palette.accent, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(10.dp)
-                        .clip(CircleShape)
-                        .background(
-                            Brush.radialGradient(
-                                listOf(active.palette.accent, active.palette.glowSecondary),
-                            ),
-                        ),
-                )
-            }
-        }
-
-        // New Glowy Themes section
-        Text(
-            text = "GLOWY THEMES · LUMINOUS HALO",
-            style = AurisType.MicroCaps.copy(color = AurisColors.Accent),
-        )
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            glowyThemes.forEach { entry ->
-                ThemePillChip(
-                    entry = entry,
-                    isSelected = entry.id == active.id,
+            themes.forEach { entry ->
+                val isSelected = entry.id == active.id
+                Surface(
                     onClick = { onSelectTheme(entry.id) },
-                )
-            }
-        }
-
-        // Classic Themes section
-        Text(
-            text = "CLASSIC PALETTES",
-            style = AurisType.MicroCaps,
-        )
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            classicThemes.forEach { entry ->
-                ThemePillChip(
-                    entry = entry,
-                    isSelected = entry.id == active.id,
-                    onClick = { onSelectTheme(entry.id) },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ThemePillChip(
-    entry: AurisPaletteTheme,
-    isSelected: Boolean,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .testTag("theme_pill_${entry.id}")
-            .clip(CircleShape)
-            .background(
-                when {
-                    isSelected && entry.isGlowy -> Brush.horizontalGradient(
-                        listOf(
-                            entry.palette.accent.copy(alpha = 0.30f),
-                            entry.palette.glowSecondary.copy(alpha = 0.24f),
-                        ),
-                    )
-                    isSelected -> SolidColor(entry.palette.accent.copy(alpha = 0.22f))
-                    entry.isGlowy -> Brush.horizontalGradient(
-                        listOf(
-                            entry.palette.canvas.copy(alpha = 0.90f),
-                            entry.palette.accent.copy(alpha = 0.14f),
-                        ),
-                    )
-                    else -> SolidColor(AurisColors.SurfaceElevated.copy(alpha = 0.65f))
-                },
-            )
-            .border(
-                width = if (isSelected) 1.5.dp else if (entry.isGlowy) 1.dp else 0.75.dp,
-                color = if (isSelected) entry.palette.accent else if (entry.isGlowy) entry.palette.accent.copy(alpha = 0.55f) else AurisColors.HairlineStrong,
-                shape = CircleShape,
-            )
-            .clickable(onClick = onClick)
-            .padding(start = 8.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .size(18.dp)
-                .clip(CircleShape)
-                .background(entry.palette.canvas)
-                .border(1.5.dp, entry.palette.accent, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(if (entry.isGlowy) 9.dp else 7.dp)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.radialGradient(
-                            listOf(entry.palette.accent, entry.palette.glowSecondary),
-                        ),
+                    shape = RoundedCornerShape(16.dp),
+                    color = entry.palette.surface,
+                    border = BorderStroke(
+                        width = if (isSelected) 1.5.dp else 1.dp,
+                        color = if (isSelected) entry.palette.accent else entry.palette.hairline,
                     ),
-            )
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("theme_pill_${entry.id}"),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .clip(CircleShape)
+                                        .background(entry.palette.canvas)
+                                        .border(1.dp, entry.palette.hairline, CircleShape),
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .clip(CircleShape)
+                                        .background(entry.palette.accent),
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .clip(CircleShape)
+                                        .background(entry.palette.glowSecondary)
+                                        .border(1.dp, entry.palette.hairline, CircleShape),
+                                )
+                            }
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = "Selected",
+                                    tint = entry.palette.accent,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                        Text(
+                            text = entry.label,
+                            style = AurisType.TrackTitle.copy(
+                                fontSize = 14.sp,
+                                color = entry.palette.primary,
+                            ),
+                        )
+                    }
+                }
+            }
         }
-        Text(
-            text = entry.label,
-            style = AurisType.CapsuleCaps.copy(
-                fontSize = 11.sp,
-                color = if (isSelected) AurisColors.Ink else AurisColors.InkSecondary,
-            ),
-        )
     }
 }
 
@@ -1332,62 +1261,38 @@ private fun CustomWallpaperRow(
 
 @Composable
 private fun LiveUpdatesCard(
-    githubRepo: String,
-    remoteConfig: RemoteConfigPayload?,
-    checkingUpdate: Boolean,
-    updateStatusText: String?,
-    onSaveRepo: (String) -> Unit,
+    updateState: InAppUpdateState,
     onCheckUpdates: () -> Unit,
-    onOpenDownload: (String) -> Unit,
+    onOpenUpdateSheet: () -> Unit,
 ) {
-    var repoDraft by remember(githubRepo) { mutableStateOf(githubRepo) }
-    val resolvedDownloadUrl = remoteConfig?.downloadUrl?.ifBlank {
-        "https://github.com/${repoDraft.ifBlank { BuildConfig.GITHUB_REPO }}/releases/latest"
-    } ?: "https://github.com/${repoDraft.ifBlank { BuildConfig.GITHUB_REPO }}/releases/latest"
+    val checking = updateState.phase == UpdateDownloadPhase.CHECKING
+    val hasUpdate = updateState.availableUpdate != null
+    val statusText = updateState.errorMessage ?: updateState.statusMessage
+    val statusColor = when {
+        updateState.errorMessage != null || updateState.phase == UpdateDownloadPhase.ERROR -> AurisColors.WarningAmber
+        hasUpdate -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
 
-    SettingsCardGroup(title = "LIVE UPDATES & REMOTE CONFIG") {
+    SettingsCardGroup(title = "IN-APP UPDATES") {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(text = "GitHub Live Sync & In-App Updater", style = AurisType.TrackTitle)
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(text = "Automatic App Updates", style = AurisType.TrackTitle)
                 Text(
-                    text = "Updates notices, featured drops & checks new GitHub APK releases automatically without reinstalling.",
+                    text = "Installed: v${BuildConfig.VERSION_NAME} · Silent verified APK updates from @eclipse-lab-dev.",
                     style = AurisType.TrackSubtitle,
                 )
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(AurisColors.SurfaceElevated.copy(alpha = 0.72f))
-                    .border(0.75.dp, AurisColors.HairlineStrong, RoundedCornerShape(14.dp))
-                    .padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                BasicTextField(
-                    value = repoDraft,
-                    onValueChange = { repoDraft = it },
-                    singleLine = true,
-                    textStyle = AurisType.MonoData.copy(color = AurisColors.Ink, fontSize = 12.sp),
-                    cursorBrush = SolidColor(AurisColors.Accent),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("settings_github_repo_input"),
-                )
-            }
-
-            if (!updateStatusText.isNullOrBlank()) {
+            if (!statusText.isNullOrBlank()) {
                 Text(
-                    text = updateStatusText,
-                    style = AurisType.MonoData.copy(
-                        color = if (remoteConfig?.hasUpdate == true) AurisColors.Accent else AurisColors.InkSecondary,
-                    ),
+                    text = statusText,
+                    style = AurisType.MonoData.copy(color = statusColor),
                 )
             }
 
@@ -1396,27 +1301,23 @@ private fun LiveUpdatesCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 GlassPillButton(
-                    text = if (checkingUpdate) "Checking…" else "Check Updates",
+                    text = if (checking) "Checking…" else "Check for Updates",
                     leadingIcon = Icons.Rounded.Refresh,
-                    filled = remoteConfig?.hasUpdate != true,
-                    onClick = {
-                        if (repoDraft.trim() != githubRepo) {
-                            onSaveRepo(repoDraft.trim())
-                        } else {
-                            onCheckUpdates()
-                        }
-                    },
+                    filled = !hasUpdate,
+                    onClick = { if (!checking) onCheckUpdates() },
                     testTag = "settings_check_updates_button",
                     modifier = Modifier.weight(1f),
                 )
-                GlassPillButton(
-                    text = if (remoteConfig?.hasUpdate == true) "Download v${remoteConfig.latestVersion}" else "GitHub Link",
-                    leadingIcon = Icons.Rounded.OpenInNew,
-                    filled = remoteConfig?.hasUpdate == true,
-                    onClick = { onOpenDownload(resolvedDownloadUrl) },
-                    testTag = "settings_github_link_button",
-                    modifier = Modifier.weight(1f),
-                )
+                if (hasUpdate) {
+                    val ver = updateState.availableUpdate?.latestVersion.orEmpty()
+                    GlassPillButton(
+                        text = "Update v$ver",
+                        filled = true,
+                        onClick = onOpenUpdateSheet,
+                        testTag = "settings_update_now_button",
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
     }

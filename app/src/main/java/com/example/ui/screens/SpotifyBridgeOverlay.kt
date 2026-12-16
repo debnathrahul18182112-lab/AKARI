@@ -88,7 +88,9 @@ fun SpotifyBridgeOverlay(
                 .imePadding()
                 .navigationBarsPadding()
                 .padding(horizontal = 14.dp, vertical = 14.dp)
-                .aurisGlass(RoundedCornerShape(28.dp))
+                .clip(RoundedCornerShape(28.dp))
+                .background(AurisColors.SurfaceElevated.copy(alpha = 1f), RoundedCornerShape(28.dp))
+                .border(1.dp, AurisColors.HairlineStrong, RoundedCornerShape(28.dp))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,

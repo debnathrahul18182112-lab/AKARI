@@ -323,7 +323,10 @@ fun ProfileScreen(
         var draft by remember { mutableStateOf(listenerName) }
         AlertDialog(
             onDismissRequest = { editingName = false },
-            containerColor = AurisColors.SurfaceElevated,
+            containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 0.dp,
+            titleContentColor = androidx.compose.material3.MaterialTheme.colorScheme.onSurface,
+            textContentColor = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
             title = { Text("Cardholder name", style = AurisType.SectionEditorial) },
             text = {
                 OutlinedTextField(
