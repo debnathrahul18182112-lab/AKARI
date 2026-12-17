@@ -992,8 +992,8 @@ class PlaybackController(
             val s = settingsStore.state.value
             val dataSaver = s.dataSaver
             val audioQuality = effectiveAudioQuality(dataSaver, s.audioQuality)
-            // Strictly bounded 10s resolution budget so NO song ever stalls loading
-            val stream = withTimeoutOrNull(10_000L) {
+            // Bounded resolution budget covering YT waterfall + strict cross-source verification
+            val stream = withTimeoutOrNull(14_000L) {
                 resolveStreamWithCrossFallback(
                     track = track,
                     dataSaver = dataSaver,
@@ -1060,7 +1060,8 @@ class PlaybackController(
     suspend fun resolveStreamForDownload(track: Track): PlayableStream? {
         val s = settingsStore.state.value
         val quality = effectiveAudioQuality(s.dataSaver, s.audioQuality)
-        val primary = withTimeoutOrNull(12_000L) {
+        val isExternal = com.example.sources.MultiSourceClient.isExternalCatalogId(track.id)
+        val primary = withTimeoutOrNull(15_000L) {
             resolveStreamWithCrossFallback(
                 track = track,
                 dataSaver = s.dataSaver,
@@ -1072,29 +1073,29 @@ class PlaybackController(
         if (primary != null && primary.manifest == StreamManifest.NONE && primary.url.isNotBlank()) {
             return primary
         }
-        // Fallback to direct progressive Saavn or YouTube audio stream
+        // If primary returned HLS (not directly downloadable), re-resolve progressive direct stream in strict order
+        if (track.source == SourceOrigin.YTMUSIC && !isExternal) {
+            val ytDirect = withTimeoutOrNull(8_000L) {
+                runCatching {
+                    ytStreamResolver.resolve(track.id, s.dataSaver, bypassCache = true, audioQuality = quality)
+                }.getOrNull()
+            }
+            if (ytDirect != null && ytDirect.manifest == StreamManifest.NONE) return ytDirect
+        }
         val saavnFallback = withTimeoutOrNull(5_000L) {
             runCatching {
                 saavnClient.resolveByQuery(
-                    track.title,
-                    track.artistText,
-                    track.durationMs,
+                    title = track.title,
+                    artist = track.artistText,
+                    durationMs = track.durationMs,
                     dataSaver = s.dataSaver,
                     bypassCache = false,
                     audioQuality = quality,
+                    targetAlbum = track.albumTitle,
                 )
             }.getOrNull()
         }
         if (saavnFallback != null && saavnFallback.manifest == StreamManifest.NONE) return saavnFallback
-
-        if (track.source == SourceOrigin.YTMUSIC) {
-            val ytFallback = withTimeoutOrNull(6_000L) {
-                runCatching {
-                    ytStreamResolver.resolve(track.id, s.dataSaver, bypassCache = false, audioQuality = quality)
-                }.getOrNull()
-            }
-            if (ytFallback != null && ytFallback.manifest == StreamManifest.NONE) return ytFallback
-        }
         return null
     }
 
@@ -1215,12 +1216,14 @@ class PlaybackController(
     }
 
     /**
-     * Alya Beat / AKARI JioSaavn-First Ultra-Fast Stream Resolver with timestamped cache:
-     * 1. Returns fresh pre-resolved stream from timestamped cache instantly (unless [bypassCache]).
-     * 2. Resolves audio playback streams from JioSaavn CDN FIRST (320/160/96 kbps)
-     *    using [SaavnClient] + [com.example.sources.OriginalTrackMatcher].
-     * 3. Uses [YtStreamResolver] (ANDROID_VR -> IOS -> TVHTML5_SIMPLY_EMBEDDED_PLAYER)
-     *    as fallback or primary YT target when JioSaavn returns no match or fails recovery.
+     * Alya Beat / AKARI Source-Exact Stream Resolver with timestamped cache:
+     * 1. YouTube / YouTube Music tracks (`videoId`): ALWAYS resolves the exact YouTube `videoId`
+     *    stream FIRST via [YtStreamResolver] (`ANDROID_VR` -> `IOS` -> `TVHTML5` -> Piped/Invidious).
+     *    Only if ALL YouTube resolvers fail for that `videoId`, falls back to strict
+     *    [SaavnClient.resolveByQuery] + [com.example.sources.OriginalTrackMatcher] verification.
+     * 2. Deezer (`dz:`) / Apple Music (`am:`) external catalog tracks: resolves YouTube Music
+     *    (`"<title> <artist> official audio"` / Topic) IN PARALLEL with strict JioSaavn verification.
+     * 3. JioSaavn tracks: resolves direct JioSaavn track stream FIRST, falling back to strict YT search.
      */
     private suspend fun resolveStreamWithCrossFallback(
         track: Track,
@@ -1237,38 +1240,164 @@ class PlaybackController(
 
         val isExternal = com.example.sources.MultiSourceClient.isExternalCatalogId(track.id)
 
-        // Step 1: JioSaavn-First (unless explicitly recovering to alternate source)
-        if (!preferAlternateSource) {
-            val saavnStream = withTimeoutOrNull(3_800L) {
-                runCatching {
-                    if (track.source == SourceOrigin.SAAVN) {
+        fun tag(stream: PlayableStream, defaultOrigin: SourceOrigin): PlayableStream =
+            if (stream.resolvedSource == null) stream.copy(resolvedSource = defaultOrigin) else stream
+
+        if (isExternal) {
+            // Deezer (dz:) / Apple Music (am:): race YouTube Official Audio + strict JioSaavn in parallel
+            val winner = kotlinx.coroutines.CompletableDeferred<PlayableStream?>()
+            val remaining = java.util.concurrent.atomic.AtomicInteger(2)
+
+            val ytJob = launch(Dispatchers.IO) {
+                val res = withTimeoutOrNull(8_500L) {
+                    runCatching {
+                        resolveViaYoutubeQuery(
+                            title = track.title,
+                            artist = track.artistText,
+                            durationMs = track.durationMs,
+                            dataSaver = dataSaver,
+                            audioQuality = audioQuality,
+                            preferOfficialAudio = true,
+                            targetAlbum = track.albumTitle,
+                            bypassCache = bypassCache,
+                        )
+                    }.getOrNull()
+                }?.let { tag(it, SourceOrigin.YTMUSIC) }
+                if (res != null) {
+                    winner.complete(res)
+                } else if (remaining.decrementAndGet() == 0) {
+                    winner.complete(null)
+                }
+            }
+
+            val saavnJob = launch(Dispatchers.IO) {
+                val res = withTimeoutOrNull(6_000L) {
+                    runCatching {
+                        saavnClient.resolveByQuery(
+                            title = track.title,
+                            artist = track.artistText,
+                            durationMs = track.durationMs,
+                            dataSaver = dataSaver,
+                            bypassCache = bypassCache,
+                            audioQuality = audioQuality,
+                            targetAlbum = track.albumTitle,
+                        )
+                    }.getOrNull()
+                }?.let { tag(it, SourceOrigin.SAAVN) }
+                if (res != null) {
+                    winner.complete(res)
+                } else if (remaining.decrementAndGet() == 0) {
+                    winner.complete(null)
+                }
+            }
+
+            val resolved = winner.await()
+            ytJob.cancel()
+            saavnJob.cancel()
+            if (resolved != null) {
+                cacheResolvedStream(track.id, resolved, dataSaver, audioQuality)
+                return@coroutineScope resolved
+            }
+            return@coroutineScope null
+        }
+
+        if (track.source == SourceOrigin.SAAVN) {
+            if (!preferAlternateSource) {
+                val saavnDirect = withTimeoutOrNull(5_000L) {
+                    runCatching {
                         saavnClient.resolveStream(track.id, dataSaver, bypassCache = bypassCache, audioQuality = audioQuality)
-                            ?: saavnClient.resolveByQuery(track.title, track.artistText, track.durationMs, dataSaver, bypassCache = bypassCache, audioQuality = audioQuality)
-                    } else {
-                        saavnClient.resolveByQuery(track.title, track.artistText, track.durationMs, dataSaver, bypassCache = bypassCache, audioQuality = audioQuality)
-                    }
+                    }.getOrNull()
+                }
+                if (saavnDirect != null) {
+                    val tagged = tag(saavnDirect, SourceOrigin.SAAVN)
+                    cacheResolvedStream(track.id, tagged, dataSaver, audioQuality)
+                    return@coroutineScope tagged
+                }
+            }
+
+            val ytAlt = withTimeoutOrNull(8_500L) {
+                runCatching {
+                    resolveViaYoutubeQuery(
+                        title = track.title,
+                        artist = track.artistText,
+                        durationMs = track.durationMs,
+                        dataSaver = dataSaver,
+                        audioQuality = audioQuality,
+                        preferOfficialAudio = true,
+                        targetAlbum = track.albumTitle,
+                        bypassCache = bypassCache,
+                    )
                 }.getOrNull()
             }
-            if (saavnStream != null) {
-                val tagged = if (saavnStream.resolvedSource == null) saavnStream.copy(resolvedSource = SourceOrigin.SAAVN) else saavnStream
+            if (ytAlt != null) {
+                val tagged = tag(ytAlt, SourceOrigin.YTMUSIC)
                 cacheResolvedStream(track.id, tagged, dataSaver, audioQuality)
                 return@coroutineScope tagged
             }
+
+            if (preferAlternateSource) {
+                val saavnRetry = withTimeoutOrNull(5_000L) {
+                    runCatching {
+                        saavnClient.resolveStream(track.id, dataSaver, bypassCache = true, audioQuality = audioQuality)
+                    }.getOrNull()
+                }
+                if (saavnRetry != null) {
+                    val tagged = tag(saavnRetry, SourceOrigin.SAAVN)
+                    cacheResolvedStream(track.id, tagged, dataSaver, audioQuality)
+                    return@coroutineScope tagged
+                }
+            }
+            return@coroutineScope null
         }
 
-        // Step 2: Fast Cipher-Free YouTube Music Fallback (ANDROID_VR -> IOS -> TVHTML5_SIMPLY_EMBEDDED_PLAYER)
-        if (track.source == SourceOrigin.YTMUSIC && !isExternal) {
-            val ytDirect = withTimeoutOrNull(4_500L) {
-                runCatching { ytStreamResolver.resolve(track.id, dataSaver, bypassCache = bypassCache, audioQuality = audioQuality) }.getOrNull()
+        // YouTube / YouTube Music track (exact videoId): ALWAYS resolve direct videoId stream FIRST
+        if (!preferAlternateSource) {
+            val ytDirect = withTimeoutOrNull(10_500L) {
+                runCatching {
+                    ytStreamResolver.resolve(track.id, dataSaver, bypassCache = bypassCache, audioQuality = audioQuality)
+                }.getOrNull()
             }
             if (ytDirect != null) {
-                val tagged = if (ytDirect.resolvedSource == null) ytDirect.copy(resolvedSource = SourceOrigin.YTMUSIC) else ytDirect
+                val tagged = tag(ytDirect, SourceOrigin.YTMUSIC)
+                cacheResolvedStream(track.id, tagged, dataSaver, audioQuality)
+                return@coroutineScope tagged
+            }
+        } else {
+            // During error recovery (`preferAlternateSource = true`): try another verified client/alternate YT upload or strict JioSaavn
+            val ytRecovered = withTimeoutOrNull(6_500L) {
+                runCatching {
+                    ytStreamResolver.resolve(track.id, dataSaver, bypassCache = true, audioQuality = audioQuality)
+                }.getOrNull()
+            }
+            if (ytRecovered != null) {
+                val tagged = tag(ytRecovered, SourceOrigin.YTMUSIC)
                 cacheResolvedStream(track.id, tagged, dataSaver, audioQuality)
                 return@coroutineScope tagged
             }
         }
 
-        val ytByQuery = withTimeoutOrNull(4_500L) {
+        // ALL YouTube videoId resolvers failed -> fall back ONLY to strictly verified original-vocal JioSaavn match
+        val saavnStrict = withTimeoutOrNull(4_500L) {
+            runCatching {
+                saavnClient.resolveByQuery(
+                    title = track.title,
+                    artist = track.artistText,
+                    durationMs = track.durationMs,
+                    dataSaver = dataSaver,
+                    bypassCache = bypassCache,
+                    audioQuality = audioQuality,
+                    targetAlbum = track.albumTitle,
+                )
+            }.getOrNull()
+        }
+        if (saavnStrict != null) {
+            val tagged = tag(saavnStrict, SourceOrigin.SAAVN)
+            cacheResolvedStream(track.id, tagged, dataSaver, audioQuality)
+            return@coroutineScope tagged
+        }
+
+        // Optional alternate official YouTube Music upload of the exact same verified original track
+        val ytByQuery = withTimeoutOrNull(6_500L) {
             runCatching {
                 resolveViaYoutubeQuery(
                     title = track.title,
@@ -1276,33 +1405,17 @@ class PlaybackController(
                     durationMs = track.durationMs,
                     dataSaver = dataSaver,
                     audioQuality = audioQuality,
-                    excludeId = if (track.source == SourceOrigin.YTMUSIC && !isExternal) track.id else null,
+                    excludeId = track.id,
+                    preferOfficialAudio = true,
+                    targetAlbum = track.albumTitle,
                     bypassCache = bypassCache,
                 )
             }.getOrNull()
         }
         if (ytByQuery != null) {
-            val tagged = if (ytByQuery.resolvedSource == null) ytByQuery.copy(resolvedSource = SourceOrigin.YTMUSIC) else ytByQuery
+            val tagged = tag(ytByQuery, SourceOrigin.YTMUSIC)
             cacheResolvedStream(track.id, tagged, dataSaver, audioQuality)
             return@coroutineScope tagged
-        }
-
-        // Last-resort JioSaavn retry if preferAlternateSource skipped it and YouTube also failed
-        if (preferAlternateSource) {
-            val saavnRetry = withTimeoutOrNull(3_500L) {
-                runCatching {
-                    if (track.source == SourceOrigin.SAAVN) {
-                        saavnClient.resolveStream(track.id, dataSaver, bypassCache = bypassCache, audioQuality = audioQuality)
-                    } else {
-                        saavnClient.resolveByQuery(track.title, track.artistText, track.durationMs, dataSaver, bypassCache = bypassCache, audioQuality = audioQuality)
-                    }
-                }.getOrNull()
-            }
-            if (saavnRetry != null) {
-                val tagged = if (saavnRetry.resolvedSource == null) saavnRetry.copy(resolvedSource = SourceOrigin.SAAVN) else saavnRetry
-                cacheResolvedStream(track.id, tagged, dataSaver, audioQuality)
-                return@coroutineScope tagged
-            }
         }
 
         null
@@ -1315,30 +1428,44 @@ class PlaybackController(
         dataSaver: Boolean,
         audioQuality: String,
         excludeId: String? = null,
+        preferOfficialAudio: Boolean = false,
+        targetAlbum: String? = null,
         bypassCache: Boolean = false,
     ): PlayableStream? = coroutineScope {
         val cleanTitle = com.example.sources.OriginalTrackMatcher.normalizeTitle(title).ifBlank { title.trim() }
         val primaryArtist = com.example.sources.OriginalTrackMatcher.extractPrimaryArtist(artist)
-        val query = listOf(cleanTitle, primaryArtist)
+        val baseQuery = listOf(cleanTitle, primaryArtist)
             .filter { it.isNotBlank() && !it.equals("Unknown Artist", ignoreCase = true) && !it.equals("YouTube", ignoreCase = true) }
             .joinToString(" ")
             .trim()
             .ifBlank { title.trim() }
-        if (query.isBlank()) return@coroutineScope null
+        if (baseQuery.isBlank()) return@coroutineScope null
 
         val triedIds = HashSet<String>().apply { if (excludeId != null) add(excludeId) }
+        val ytmQuery = if (preferOfficialAudio) "$baseQuery official audio" else baseQuery
+        val webQuery = if (preferOfficialAudio) "$baseQuery official audio" else "$baseQuery audio"
 
         val ytmDeferred = async(Dispatchers.IO) {
-            ytMusicClient.search(query, SearchFilter.SONGS)
+            ytMusicClient.search(baseQuery, SearchFilter.SONGS)
                 .shelves.flatMap { it.items }
                 .filterIsInstance<ShelfItem.SongItem>()
                 .map { it.track }
         }
+        val ytmOfficialDeferred = async(Dispatchers.IO) {
+            if (preferOfficialAudio && ytmQuery != baseQuery) {
+                ytMusicClient.search(ytmQuery, SearchFilter.SONGS)
+                    .shelves.flatMap { it.items }
+                    .filterIsInstance<ShelfItem.SongItem>()
+                    .map { it.track }
+            } else {
+                emptyList()
+            }
+        }
         val ytWebDeferred = async(Dispatchers.IO) {
-            ytMusicClient.youtubeSearch("$query audio", limit = 6)
+            ytMusicClient.youtubeSearch(webQuery, limit = 8)
         }
 
-        val combined = (ytmDeferred.await() + ytWebDeferred.await())
+        val combined = (ytmDeferred.await() + ytmOfficialDeferred.await() + ytWebDeferred.await())
             .filter { triedIds.add(it.id) }
 
         val ranked = com.example.sources.OriginalTrackMatcher.rankOriginals(
@@ -1346,13 +1473,12 @@ class PlaybackController(
             targetTitle = title,
             targetArtist = artist,
             targetDurationMs = durationMs,
+            targetAlbum = targetAlbum,
         )
-        val topCandidates = ranked.ifEmpty {
-            combined.filterNot { com.example.sources.OriginalTrackMatcher.isUnwantedVariant(it.title, it.artistText, title) }
-        }.take(2)
 
-        for (cand in topCandidates) {
-            withTimeoutOrNull(4_000L) {
+        // Never fall back to unverified artist/duration mismatches or instrumental/BGM variants
+        for (cand in ranked.take(3)) {
+            withTimeoutOrNull(6_000L) {
                 ytStreamResolver.resolve(cand.id, dataSaver, bypassCache = bypassCache, audioQuality = audioQuality)
             }?.let { return@coroutineScope it }
         }

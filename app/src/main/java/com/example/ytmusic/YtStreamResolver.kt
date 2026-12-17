@@ -67,9 +67,16 @@ class YtStreamResolver(
     )
 
     private val fastClient: OkHttpClient = http.newBuilder()
-        .connectTimeout(4_000, TimeUnit.MILLISECONDS)
-        .readTimeout(4_000, TimeUnit.MILLISECONDS)
-        .callTimeout(4_000, TimeUnit.MILLISECONDS)
+        .connectTimeout(3_500, TimeUnit.MILLISECONDS)
+        .readTimeout(3_500, TimeUnit.MILLISECONDS)
+        .callTimeout(3_500, TimeUnit.MILLISECONDS)
+        .followRedirects(true)
+        .build()
+
+    private val poolClient: OkHttpClient = http.newBuilder()
+        .connectTimeout(2_500, TimeUnit.MILLISECONDS)
+        .readTimeout(3_000, TimeUnit.MILLISECONDS)
+        .callTimeout(3_500, TimeUnit.MILLISECONDS)
         .followRedirects(true)
         .build()
 
@@ -135,37 +142,14 @@ class YtStreamResolver(
             val session = YtWebSession.parse(accountStore?.cookies?.value)
             val fallbacks = java.util.Collections.synchronizedList(mutableListOf<FallbackCandidate>())
 
-            // Wave 1: ANDROID_VR -> IOS -> TVHTML5_SIMPLY_EMBEDDED_PLAYER
-            val orderedWave1 = buildList {
-                val sticky = lastWorkingClient
-                val stickyApp = if (failedKeys.isEmpty()) WAVE1_APPS.firstOrNull { it.name == sticky } else null
-                if (stickyApp != null) add(stickyApp)
-                WAVE1_APPS.forEach { if (it != stickyApp) add(it) }
-            }
-            val wave1 = withTimeoutOrNull(4_500L) {
-                if (failedKeys.isNotEmpty()) {
-                    // Explicit cascading client fallback on recovery/error
-                    var picked: PlayableStream? = null
-                    for (app in orderedWave1) {
-                        val candidate = runCatching {
-                            tryClient(
-                                app = app,
-                                videoId = videoId,
-                                quality = quality,
-                                cacheKey = cacheKey,
-                                failedKeys = failedKeys,
-                                session = if (app.allowAuthCookies) session else null,
-                                fallbacks = fallbacks,
-                            )
-                        }.getOrNull()
-                        if (candidate != null) {
-                            picked = candidate
-                            break
-                        }
-                    }
-                    picked
-                } else {
-                    raceFirstNonNull(orderedWave1) { app ->
+            // Explicit priority waterfall:
+            // 1) ANDROID_VR (direct audio-only m4a/opus adaptiveFormats matching user quality)
+            // 2) IOS client fallback
+            // 3) TVHTML5_SIMPLY_EMBEDDED_PLAYER (with thirdParty.embedUrl)
+            for ((idx, app) in WAVE1_APPS.withIndex()) {
+                val stepTimeoutMs = if (idx == 0) 2_800L else 2_500L
+                val candidate = withTimeoutOrNull(stepTimeoutMs) {
+                    runCatching {
                         tryClient(
                             app = app,
                             videoId = videoId,
@@ -175,22 +159,22 @@ class YtStreamResolver(
                             session = if (app.allowAuthCookies) session else null,
                             fallbacks = fallbacks,
                         )
-                    }
+                    }.getOrNull()
                 }
+                if (candidate != null) return@withContext candidate
             }
-            if (wave1 != null) return@withContext wave1
 
-            // Quick check: did Wave 1 return any HLS or muxed fallback? Try it before Wave 2!
+            // Quick check: did Wave 1 return any verified HLS or muxed fallback?
             resolveFromFallbacks(fallbacks, videoId, cacheKey, failedKeys, verifiedOnly = true)?.let {
                 return@withContext it
             }
 
-            // Wave 2: Race secondary InnerTube clients (+ signed-in WEB_REMIX if available) in parallel (max 4s)
+            // Wave 2: Race secondary InnerTube clients (+ signed-in WEB_REMIX if available) in parallel (max 3.2s)
             val wave2Apps = buildList {
                 addAll(WAVE2_APPS)
                 if (session != null) addAll(AUTH_APPS)
             }
-            val wave2 = withTimeoutOrNull(4_000L) {
+            val wave2 = withTimeoutOrNull(3_200L) {
                 raceFirstNonNull(wave2Apps) { app ->
                     tryClient(
                         app = app,
@@ -210,13 +194,21 @@ class YtStreamResolver(
                 return@withContext it
             }
 
-            // Wave 3: Race public Piped audio API mirrors in parallel (bypasses mobile CGNAT bot-checks, max 4s)
-            val piped = withTimeoutOrNull(4_000L) {
-                raceFirstNonNull(PIPED_INSTANCES) { base ->
-                    resolveViaPiped(base, videoId, quality, cacheKey, failedKeys)
+            // 4) Fresh Piped & Invidious API fallback pool in parallel (short timeouts, max 3.8s)
+            val poolTargets = buildList {
+                PIPED_INSTANCES.forEach { add(true to it) }
+                INVIDIOUS_INSTANCES.forEach { add(false to it) }
+            }
+            val poolHit = withTimeoutOrNull(3_800L) {
+                raceFirstNonNull(poolTargets) { (isPiped, base) ->
+                    if (isPiped) {
+                        resolveViaPiped(base, videoId, quality, cacheKey, failedKeys)
+                    } else {
+                        resolveViaInvidious(base, videoId, quality, cacheKey, failedKeys)
+                    }
                 }
             }
-            if (piped != null) return@withContext piped
+            if (poolHit != null) return@withContext poolHit
 
             // Final last-resort: return best unprobed OK direct/HLS stream if mobile probe timed out
             resolveFromFallbacks(fallbacks, videoId, cacheKey, failedKeys, verifiedOnly = false)?.let {
@@ -345,7 +337,7 @@ class YtStreamResolver(
             .header("Accept", "application/json")
             .get()
             .build()
-        val root = fastClient.newCall(req).execute().use { resp ->
+        val root = poolClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) return@use null
             val raw = resp.body?.string().orEmpty().trim()
             if (raw.startsWith("{")) JSONObject(raw) else null
@@ -371,8 +363,11 @@ class YtStreamResolver(
                     .thenBy { kotlin.math.abs(it.optInt("bitrate", 160_000) - 160_000) },
             )
             else -> candidates.sortedWith(
-                compareByDescending<JSONObject> { it.optString("mimeType").contains("mp4", true) || it.optString("codec").contains("opus", true) }
-                    .thenByDescending { it.optInt("bitrate", 0) },
+                compareByDescending<JSONObject> {
+                    val mime = it.optString("mimeType")
+                    val codec = it.optString("codec")
+                    mime.contains("mp4", true) || mime.contains("webm", true) || codec.contains("opus", true)
+                }.thenByDescending { it.optInt("bitrate", 0) },
             )
         }
 
@@ -412,6 +407,107 @@ class YtStreamResolver(
                 isLocal = false,
                 manifest = StreamManifest.HLS,
                 cacheKey = "ytm:$videoId:piped_hls",
+                resolvedSource = SourceOrigin.YTMUSIC,
+            )
+            resolved[cacheKey] = stream
+            servedVia[cacheKey] = tag
+            return@runCatching stream
+        }
+        null
+    }.getOrNull()
+
+    private fun resolveViaInvidious(
+        baseUrl: String,
+        videoId: String,
+        quality: String,
+        cacheKey: String,
+        failedKeys: Set<String>,
+    ): PlayableStream? = runCatching {
+        val tag = "INVIDIOUS:$baseUrl"
+        if (tag in failedKeys) return@runCatching null
+        val req = Request.Builder()
+            .url("$baseUrl/api/v1/videos/$videoId?fields=adaptiveFormats,hlsUrl")
+            .header("User-Agent", WEB_UA)
+            .header("Accept", "application/json")
+            .get()
+            .build()
+        val root = poolClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return@use null
+            val raw = resp.body?.string().orEmpty().trim()
+            if (raw.startsWith("{")) JSONObject(raw) else null
+        } ?: return@runCatching null
+
+        val audioArr = root.optJSONArray("adaptiveFormats")
+        val candidates = mutableListOf<Pair<JSONObject, Int>>()
+        if (audioArr != null) {
+            for (i in 0 until audioArr.length()) {
+                val obj = audioArr.optJSONObject(i) ?: continue
+                val type = obj.optString("type")
+                val url = obj.optString("url")
+                if (!type.startsWith("audio/", ignoreCase = true) || !url.startsWith("http")) continue
+                val br = obj.optString("bitrate").toIntOrNull() ?: obj.optInt("bitrate", 0)
+                candidates.add(obj to br)
+            }
+        }
+
+        val ranked = when (quality) {
+            "low" -> candidates.sortedWith(
+                compareBy<Pair<JSONObject, Int>> { it.second < 48_000 }
+                    .thenBy { kotlin.math.abs(it.second - 96_000) },
+            )
+            "balanced" -> candidates.sortedWith(
+                compareBy<Pair<JSONObject, Int>> { it.second !in 110_000..210_000 }
+                    .thenBy { kotlin.math.abs(it.second - 160_000) },
+            )
+            else -> candidates.sortedWith(
+                compareByDescending<Pair<JSONObject, Int>> {
+                    val t = it.first.optString("type")
+                    t.contains("opus", true) || t.contains("mp4", true)
+                }.thenByDescending { it.second },
+            )
+        }
+
+        for ((item, br) in ranked.take(2)) {
+            val url = item.optString("url")
+            if (serves(url, WEB_UA)) {
+                val fullType = item.optString("type")
+                val mime = fullType.substringBefore(";").ifBlank { "audio/mp4" }
+                val codec = item.optString("encoding").ifBlank {
+                    fullType.substringAfter("codecs=\"", "").substringBefore('"').ifBlank { null }
+                }
+                val clen = item.optString("clen").toLongOrNull()
+                    ?: item.optLong("contentLength", -1L).takeIf { it > 0L }
+                val stream = PlayableStream(
+                    url = url,
+                    mimeType = mime,
+                    codec = codec,
+                    bitrateBps = if (br > 0) br else 128_000,
+                    sampleRateHz = item.optString("audioSampleRate").toIntOrNull() ?: 48_000,
+                    contentLength = clen,
+                    headers = mapOf("User-Agent" to WEB_UA),
+                    expiresAtMs = capCacheExpiry(now() + 3_600_000L),
+                    isLocal = false,
+                    manifest = StreamManifest.NONE,
+                    cacheKey = "ytm:$videoId:invidious",
+                    resolvedSource = SourceOrigin.YTMUSIC,
+                )
+                resolved[cacheKey] = stream
+                servedVia[cacheKey] = tag
+                return@runCatching stream
+            }
+        }
+
+        val hls = root.optString("hlsUrl").takeIf { it.startsWith("http") }
+        if (hls != null && probeHls(hls, WEB_UA)) {
+            val stream = PlayableStream(
+                url = hls,
+                mimeType = "application/x-mpegURL",
+                codec = "HLS",
+                headers = mapOf("User-Agent" to WEB_UA),
+                expiresAtMs = capCacheExpiry(now() + 3_600_000L),
+                isLocal = false,
+                manifest = StreamManifest.HLS,
+                cacheKey = "ytm:$videoId:invidious_hls",
                 resolvedSource = SourceOrigin.YTMUSIC,
             )
             resolved[cacheKey] = stream
@@ -603,8 +699,10 @@ class YtStreamResolver(
             }
             else -> {
                 formats.sortedWith(
-                    compareByDescending<JSONObject> { it.optString("mimeType").contains("opus", ignoreCase = true) }
-                        .thenByDescending { it.optInt("bitrate", 0) },
+                    compareByDescending<JSONObject> {
+                        val m = it.optString("mimeType")
+                        m.contains("opus", ignoreCase = true) || m.contains("mp4a", ignoreCase = true)
+                    }.thenByDescending { it.optInt("bitrate", 0) },
                 )
             }
         }
@@ -917,6 +1015,13 @@ class YtStreamResolver(
             "https://api.piped.private.coffee",
             "https://pipedapi.adminforge.de",
             "https://pipedapi.leptons.xyz",
+        )
+
+        val INVIDIOUS_INSTANCES = listOf(
+            "https://inv.nadeko.net",
+            "https://invidious.nerdvpn.de",
+            "https://yewtu.be",
+            "https://invidious.privacyredirect.com",
         )
     }
 }

@@ -1,10 +1,10 @@
 {
-  "latestVersion": "4.S.E",
-  "latestVersionCode": 3810025,
+  "latestVersion": "4.1.0",
+  "latestVersionCode": 3810026,
   "releaseNotes": [
-    "Special Edition (v4.S.E) Alya Twilight Frost sapphire-blue, frost-silver, and sakura gradient canvas across every screen",
-    "Unified capsule Liquid Glass surfaces across Home, Discover, My Music, Profile, Settings, Mini-Player, Floating Dock, and Now Playing",
-    "100% solid opaque #18203D modal sheets and dialogs accented with luminous frost-silver & sakura top rim borders"
+    "Fixed missing songs in Search by querying YouTube Music Songs, Videos, and YouTube general music alongside JioSaavn while ranking official vocal releases at the top",
+    "Direct YouTube-first playback waterfall (ANDROID_VR, IOS, TVHTML5, Piped & Invidious) resolves exact tapped tracks before any cross-source fallback",
+    "Strict original-vocal verification rejects instrumental, BGM, karaoke, cover, slowed/reverb, and mismatched duration tracks across cross-source resolution"
   ],
   "apkUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk",
   "downloadUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk"

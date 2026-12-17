@@ -48,25 +48,53 @@ object OriginalTrackMatcher {
     private val ARTIST_SPLIT = Regex("""(?:\s*(?:,|&|·|•|\||/|\+|;)\s*|\s+(?:feat\.?|ft\.?|featuring|x|with)\s+)""", RegexOption.IGNORE_CASE)
 
     private val UNWANTED_VARIANT_REGEXES = listOf(
+        Regex("""\binstrumentals?\b""", RegexOption.IGNORE_CASE),
         Regex("""\bkaraoke\b""", RegexOption.IGNORE_CASE),
-        Regex("""\btribute\b""", RegexOption.IGNORE_CASE),
-        Regex("""\bnightcore\b""", RegexOption.IGNORE_CASE),
-        Regex("""\b8d(?:\s+audio)?\b""", RegexOption.IGNORE_CASE),
-        Regex("""\bslowed(?:\s*(?:\+|&|and)?\s*reverb)?\b""", RegexOption.IGNORE_CASE),
-        Regex("""\breverb\b""", RegexOption.IGNORE_CASE),
-        Regex("""\blo[\s-]?fi\b""", RegexOption.IGNORE_CASE),
-        Regex("""\bsped\s+up\b""", RegexOption.IGNORE_CASE),
-        Regex("""\bringtone\b""", RegexOption.IGNORE_CASE),
-        Regex("""\bremix\b""", RegexOption.IGNORE_CASE),
-        Regex("""\bmashup\b""", RegexOption.IGNORE_CASE),
-        Regex("""\bdj\s+mix\b""", RegexOption.IGNORE_CASE),
-        Regex("""\binstrumental\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bbgm\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bbackground\s+music\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bminus\s+one\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bno\s+vocals?\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bwithout\s+vocals?\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bbacking\s+track\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bpiano\s+version\b""", RegexOption.IGNORE_CASE),
         Regex("""\b(?:piano|guitar|violin|flute|acoustic|unplugged|female|male|instrumental)\s+cover\b""", RegexOption.IGNORE_CASE),
         Regex("""\bcover\s+(?:by|version|song)\b""", RegexOption.IGNORE_CASE),
         Regex("""\bcover\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bmusic\s+box\b""", RegexOption.IGNORE_CASE),
+        Regex("""\blullab(?:y|ies)\b""", RegexOption.IGNORE_CASE),
+        Regex("""\b8[\s-]?bit\b""", RegexOption.IGNORE_CASE),
+        Regex("""\borchestr(?:a|al)\b""", RegexOption.IGNORE_CASE),
+        Regex("""\btype\s+beat\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bringtone\b""", RegexOption.IGNORE_CASE),
+        Regex("""\btribute\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bin\s+the\s+style\s+of\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bmade\s+famous\s+by\b""", RegexOption.IGNORE_CASE),
+        Regex("""\boriginally\s+performed\s+by\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bslowed(?:\s*(?:\+|&|and)?\s*reverb)?\b""", RegexOption.IGNORE_CASE),
+        Regex("""\breverb\b""", RegexOption.IGNORE_CASE),
+        Regex("""\b8d(?:\s+audio)?\b""", RegexOption.IGNORE_CASE),
+        Regex("""\blo[\s-]?fi\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bstatus\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bdialogue\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bnightcore\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bsped\s+up\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bremix\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bmashup\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bdj\s+mix\b""", RegexOption.IGNORE_CASE),
         Regex("""\bparody\b""", RegexOption.IGNORE_CASE),
         Regex("""\bchipmunk\b""", RegexOption.IGNORE_CASE),
         Regex("""\bbass\s+boosted\b""", RegexOption.IGNORE_CASE),
+    )
+
+    private val SOUNDTRACK_HINT_REGEX = Regex(
+        """\(?\bfrom\s+["']?([^)"'\[\]\-|]+)["']?\)?""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val ALBUM_STOP_WORDS = setOf(
+        "the", "and", "from", "original", "motion", "picture", "soundtrack", "ost",
+        "deluxe", "edition", "single", "album", "version", "hindi", "tamil",
+        "telugu", "bengali", "punjabi", "malayalam", "kannada", "music",
     )
 
     private val GENERIC_ARTIST_NAMES = setOf(
@@ -227,17 +255,59 @@ object OriginalTrackMatcher {
         .filter { it.length >= 2 && it !in STOP_ARTIST_TOKENS }
         .toSet()
 
-    fun isUnwantedVariant(candidateTitle: String, candidateArtist: String, targetTitle: String): Boolean {
-        val candCombined = "${candidateTitle.lowercase()} ${candidateArtist.lowercase()}"
+    fun isUnwantedVariant(
+        candidateTitle: String,
+        candidateArtist: String,
+        targetTitle: String,
+        candidateAlbum: String? = null,
+        candidateSubtitle: String? = null,
+    ): Boolean {
+        val candCombined = listOf(
+            candidateTitle,
+            candidateArtist,
+            candidateAlbum.orEmpty(),
+            candidateSubtitle.orEmpty(),
+        )
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+            .lowercase()
         val targetLower = targetTitle.lowercase()
         return UNWANTED_VARIANT_REGEXES.any { regex ->
             regex.containsMatchIn(candCombined) && !regex.containsMatchIn(targetLower)
         }
     }
 
+    private fun extractSoundtrackTokens(rawTitle: String, rawAlbum: String?): Set<String> {
+        val parts = mutableListOf<String>()
+        if (!rawAlbum.isNullOrBlank()) parts.add(rawAlbum)
+        SOUNDTRACK_HINT_REGEX.find(rawTitle)?.groupValues?.getOrNull(1)?.let { parts.add(it) }
+        return parts.flatMap { part ->
+            foldDiacritics(part)
+                .lowercase()
+                .replace(APOSTROPHES, "")
+                .replace(NON_ALNUM, " ")
+                .split(WHITESPACE)
+                .map { it.trim() }
+                .filter { it.length >= 3 && it !in ALBUM_STOP_WORDS }
+        }.toSet()
+    }
+
+    private fun hasVerifiedAlbumMatch(
+        targetTitle: String,
+        targetAlbum: String?,
+        candidate: Track,
+    ): Boolean {
+        val targetAlbumTokens = extractSoundtrackTokens(targetTitle, targetAlbum)
+        val candAlbumTokens = extractSoundtrackTokens(candidate.title, candidate.albumTitle)
+        if (targetAlbumTokens.isEmpty() || candAlbumTokens.isEmpty()) return false
+        val matched = targetAlbumTokens.intersect(candAlbumTokens).size
+        return matched >= 2 || (matched >= 1 && (targetAlbumTokens.size == 1 || candAlbumTokens.size == 1))
+    }
+
     /**
-     * Returns a positive match score (>= 45 means verified original artist & song),
-     * or Int.MIN_VALUE when the candidate is a cover, karaoke, 8D, slowed+reverb, lofi, or different artist.
+     * Returns a positive match score (>= 62 means verified original artist & song),
+     * or Int.MIN_VALUE when the candidate is an unwanted variant (instrumental/BGM/karaoke/cover/
+     * 8D/slowed+reverb/lofi/status/dialogue), fails artist/album verification, or drifts > ±25s.
      */
     fun scoreCandidate(
         candidate: Track,
@@ -245,8 +315,9 @@ object OriginalTrackMatcher {
         targetArtist: String,
         targetDurationMs: Long = 0L,
         allowRelaxedArtist: Boolean = false,
+        targetAlbum: String? = null,
     ): Int {
-        if (isUnwantedVariant(candidate.title, candidate.artistText, targetTitle)) {
+        if (isUnwantedVariant(candidate.title, candidate.artistText, targetTitle, candidate.albumTitle)) {
             return Int.MIN_VALUE
         }
 
@@ -254,102 +325,147 @@ object OriginalTrackMatcher {
         val normCandTitle = normalizeTitle(candidate.title)
         if (normTargetTitle.isBlank() || normCandTitle.isBlank()) return Int.MIN_VALUE
 
-        val targetTitleWords = normTargetTitle.split(' ').filter { it.length >= 2 }.toSet()
-        val candTitleWords = normCandTitle.split(' ').filter { it.length >= 2 }.toSet()
+        val targetTitleWords = normTargetTitle.split(' ').filter { it.length >= 2 }.ifEmpty {
+            normTargetTitle.split(' ').filter { it.isNotBlank() }
+        }.toSet()
+        val candTitleWords = normCandTitle.split(' ').filter { it.length >= 2 }.ifEmpty {
+            normCandTitle.split(' ').filter { it.isNotBlank() }
+        }.toSet()
+        if (targetTitleWords.isEmpty() || candTitleWords.isEmpty()) return Int.MIN_VALUE
+
+        val matchedWords = targetTitleWords.intersect(candTitleWords).size
+        if (matchedWords == 0) return Int.MIN_VALUE
+        val overlapTarget = matchedWords.toFloat() / targetTitleWords.size
+        val overlapCand = matchedWords.toFloat() / candTitleWords.size
 
         val titleScore = when {
             normCandTitle == normTargetTitle -> 72
-            normCandTitle.startsWith(normTargetTitle) || normTargetTitle.startsWith(normCandTitle) -> 60
-            normCandTitle.contains(normTargetTitle) || normTargetTitle.contains(normCandTitle) -> 50
-            targetTitleWords.isNotEmpty() && candTitleWords.isNotEmpty() -> {
-                val matched = targetTitleWords.intersect(candTitleWords).size
-                val overlapTarget = matched.toFloat() / targetTitleWords.size
-                val overlapCand = matched.toFloat() / candTitleWords.size
-                val bestOverlap = maxOf(overlapTarget, overlapCand)
-                when {
-                    overlapTarget >= 0.75f -> 46
-                    overlapTarget >= 0.55f || bestOverlap >= 0.75f -> 34
-                    overlapTarget >= 0.45f && matched >= 2 -> 24
-                    else -> return Int.MIN_VALUE
-                }
-            }
+            (normCandTitle.startsWith(normTargetTitle) || normTargetTitle.startsWith(normCandTitle)) &&
+                (overlapTarget >= 0.75f || overlapCand >= 0.65f) -> 60
+            (normCandTitle.contains(normTargetTitle) || normTargetTitle.contains(normCandTitle)) &&
+                (overlapTarget >= 0.75f || overlapCand >= 0.55f) -> 50
+            overlapTarget >= 0.75f && overlapCand >= 0.45f -> 46
+            overlapTarget >= 0.55f && matchedWords >= 2 -> 36
             else -> return Int.MIN_VALUE
         }
 
-        val primaryTargetTokens = primaryArtistTokens(targetArtist)
-        val targetArtistTokens = extractArtistTokens(targetArtist)
-        val candArtistTokens = extractArtistTokens(candidate.artistText)
-        val candTitleAndArtistTokens = candArtistTokens + extractArtistTokens(candidate.title)
-
-        val artistScore = if (targetArtistTokens.isEmpty() || candArtistTokens.isEmpty()) {
-            28
-        } else {
-            val primaryOverlap = primaryTargetTokens.intersect(candArtistTokens).size
-            val exactArtistOverlap = targetArtistTokens.intersect(candArtistTokens).size
-            val looseOverlap = targetArtistTokens.intersect(candTitleAndArtistTokens).size
-            when {
-                primaryTargetTokens.isNotEmpty() && primaryOverlap == primaryTargetTokens.size -> 60
-                exactArtistOverlap == targetArtistTokens.size -> 60
-                primaryOverlap > 0 -> 50
-                exactArtistOverlap > 0 -> 44
-                looseOverlap > 0 -> 30
-                allowRelaxedArtist && titleScore >= 46 -> 16
-                else -> return Int.MIN_VALUE
-            }
-        }
-
         var durationScore = 0
-        if (targetDurationMs > 20_000L && candidate.durationMs > 20_000L) {
+        val bothDurationsKnown = targetDurationMs > 20_000L && candidate.durationMs > 20_000L
+        if (bothDurationsKnown) {
             val diffSec = abs(targetDurationMs - candidate.durationMs) / 1000L
+            if (diffSec > 25L) return Int.MIN_VALUE
             durationScore = when {
-                diffSec <= 8L -> 25
-                diffSec <= 25L -> 18
-                diffSec <= 45L -> 5
-                diffSec <= 75L -> -10
-                else -> -45
+                diffSec <= 6L -> 25
+                diffSec <= 15L -> 20
+                else -> 12
             }
         } else if (candidate.durationMs in 1L..55_999L && targetDurationMs >= 90_000L) {
             // Reject short previews/ringtones for full songs
             return Int.MIN_VALUE
         }
 
+        val primaryTargetTokens = primaryArtistTokens(targetArtist)
+        val targetArtistTokens = extractArtistTokens(targetArtist)
+        val candArtistTokens = extractArtistTokens(candidate.artistText)
+        val candTitleAndArtistTokens = candArtistTokens + extractArtistTokens(candidate.title)
+        val albumMatched = hasVerifiedAlbumMatch(targetTitle, targetAlbum, candidate)
+
+        val artistScore = when {
+            targetArtistTokens.isEmpty() -> {
+                // Target is a YouTube uploader/label without a named singer; require strong title + optional album/duration
+                if (albumMatched) 52 else if (titleScore >= 60) 32 else return Int.MIN_VALUE
+            }
+            candArtistTokens.isEmpty() -> {
+                // Candidate only has a record label; allow only with verified album/soundtrack match OR known-duration exact title match
+                when {
+                    albumMatched -> 50
+                    bothDurationsKnown && titleScore >= 60 -> 36
+                    allowRelaxedArtist && titleScore >= 60 -> 24
+                    else -> return Int.MIN_VALUE
+                }
+            }
+            else -> {
+                val primaryOverlap = primaryTargetTokens.intersect(candArtistTokens).size
+                val exactArtistOverlap = targetArtistTokens.intersect(candArtistTokens).size
+                val looseOverlap = targetArtistTokens.intersect(candTitleAndArtistTokens).size
+                when {
+                    primaryTargetTokens.isNotEmpty() && primaryOverlap == primaryTargetTokens.size -> 60
+                    exactArtistOverlap == targetArtistTokens.size -> 60
+                    primaryOverlap > 0 -> 50
+                    exactArtistOverlap > 0 -> 44
+                    looseOverlap > 0 -> 34
+                    albumMatched && titleScore >= 50 -> 40
+                    else -> return Int.MIN_VALUE
+                }
+            }
+        }
+
         val total = titleScore + artistScore + durationScore
-        val threshold = if (allowRelaxedArtist) 48 else 56
+        val threshold = 62
         return if (total >= threshold) total else Int.MIN_VALUE
     }
 
     /**
-     * Ranks verified candidates from best to worst:
-     * 1) Clean title + primary artist studio originals first (zero covers/karaoke/8D/slowed+reverb/lofi).
-     * 2) If none matched (e.g., film label vs singer credit mismatch), relaxes only the artist
-     *    credit check while STILL strictly blocking covers, karaoke, 8D, slowed+reverb, and lofi.
+     * Ranks strictly verified original-vocal studio releases from best to worst.
+     * Never falls back to unverified artist mismatches, duration drift > ±25s,
+     * or instrumental/BGM/karaoke/cover/slowed/reverb/lofi variants.
      */
     fun rankOriginals(
         candidates: List<Track>,
         targetTitle: String,
         targetArtist: String,
         targetDurationMs: Long = 0L,
-    ): List<Track> {
-        val strict = candidates
-            .map { it to scoreCandidate(it, targetTitle, targetArtist, targetDurationMs, allowRelaxedArtist = false) }
-            .filter { it.second > Int.MIN_VALUE }
-            .sortedByDescending { it.second }
-            .map { it.first }
-        if (strict.isNotEmpty()) return strict
-
-        return candidates
-            .map { it to scoreCandidate(it, targetTitle, targetArtist, targetDurationMs, allowRelaxedArtist = true) }
-            .filter { it.second > Int.MIN_VALUE }
-            .sortedByDescending { it.second }
-            .map { it.first }
-    }
+        targetAlbum: String? = null,
+    ): List<Track> = candidates
+        .map {
+            it to scoreCandidate(
+                candidate = it,
+                targetTitle = targetTitle,
+                targetArtist = targetArtist,
+                targetDurationMs = targetDurationMs,
+                allowRelaxedArtist = false,
+                targetAlbum = targetAlbum,
+            )
+        }
+        .filter { it.second > Int.MIN_VALUE }
+        .sortedByDescending { it.second }
+        .map { it.first }
 
     fun pickBestOriginal(
         candidates: List<Track>,
         targetTitle: String,
         targetArtist: String,
         targetDurationMs: Long = 0L,
-    ): Track? = rankOriginals(candidates, targetTitle, targetArtist, targetDurationMs).firstOrNull()
+        targetAlbum: String? = null,
+    ): Track? = rankOriginals(candidates, targetTitle, targetArtist, targetDurationMs, targetAlbum).firstOrNull()
+
+    /**
+     * Scores official vocal releases (`- Topic`, `VEVO`, `Official Audio`, `Official Music Video`,
+     * and verified artist channels with `UC...` channel IDs) so search results surface genuine originals first.
+     */
+    fun officialVocalPriority(track: Track, query: String): Int {
+        if (isUnwantedVariant(track.title, track.artistText, query, track.albumTitle)) {
+            return Int.MIN_VALUE
+        }
+        val titleLower = track.title.lowercase()
+        val artistLower = track.artistText.lowercase()
+        var score = 0
+        if (artistLower.contains(" - topic")) score += 90
+        if (artistLower.contains("vevo")) score += 80
+        if (track.artists.any { it.id?.startsWith("UC") == true }) score += 55
+        if (titleLower.contains("official audio") || titleLower.contains("official lyric")) score += 75
+        if (titleLower.contains("official music video") || titleLower.contains("official video")) score += 65
+        if (titleLower.contains("full audio") || titleLower.contains("full song")) score += 30
+        if (track.source == SourceOrigin.SAAVN) score += 40
+
+        val qWords = normalizeTitle(query).split(' ').filter { it.length >= 2 }.toSet()
+        val tWords = normalizeTitle(track.title).split(' ').filter { it.length >= 2 }.toSet()
+        if (qWords.isNotEmpty() && tWords.isNotEmpty()) {
+            val hitRatio = qWords.intersect(tWords).size.toFloat() / qWords.size
+            score += (hitRatio * 40f).toInt()
+        }
+        return score
+    }
 
     fun dedupeKey(track: Track): String {
         val t = normalizeTitle(track.title)
@@ -473,8 +589,9 @@ class MultiSourceClient(private val http: OkHttpClient) {
                             val title = obj.optString("title").trim()
                             if (id.isBlank() || title.isBlank()) continue
                             val artistName = obj.optJSONObject("artist")?.optString("name")?.trim().orEmpty().ifBlank { "Unknown Artist" }
-                            if (OriginalTrackMatcher.isUnwantedVariant(title, artistName, trimmed)) continue
                             val albumObj = obj.optJSONObject("album")
+                            val albumTitle = albumObj?.optString("title")?.trim()
+                            if (OriginalTrackMatcher.isUnwantedVariant(title, artistName, trimmed, albumTitle)) continue
                             val art = (albumObj?.optString("cover_xl")?.ifBlank { null }
                                 ?: albumObj?.optString("cover_big")?.ifBlank { null })
                                 ?.replace("http://", "https://")
@@ -483,7 +600,7 @@ class MultiSourceClient(private val http: OkHttpClient) {
                                     id = "${DEEZER_PREFIX}$id",
                                     title = title,
                                     artists = listOf(ArtistRef(id = null, name = artistName)),
-                                    albumTitle = albumObj?.optString("title")?.trim(),
+                                    albumTitle = albumTitle,
                                     durationMs = obj.optLong("duration", 0L) * 1000L,
                                     artworkUrl = art,
                                     source = SourceOrigin.YTMUSIC,
@@ -506,7 +623,8 @@ class MultiSourceClient(private val http: OkHttpClient) {
                             val title = obj.optString("trackName").trim()
                             if (id.isBlank() || title.isBlank()) continue
                             val artistName = obj.optString("artistName").trim().ifBlank { "Unknown Artist" }
-                            if (OriginalTrackMatcher.isUnwantedVariant(title, artistName, trimmed)) continue
+                            val albumTitle = obj.optString("collectionName").trim().ifBlank { null }
+                            if (OriginalTrackMatcher.isUnwantedVariant(title, artistName, trimmed, albumTitle)) continue
                             val art = obj.optString("artworkUrl100")
                                 .trim()
                                 .replace("100x100bb", "600x600bb")
@@ -517,7 +635,7 @@ class MultiSourceClient(private val http: OkHttpClient) {
                                     id = "${APPLE_PREFIX}$id",
                                     title = title,
                                     artists = listOf(ArtistRef(id = null, name = artistName)),
-                                    albumTitle = obj.optString("collectionName").trim().ifBlank { null },
+                                    albumTitle = albumTitle,
                                     durationMs = obj.optLong("trackTimeMillis", 0L),
                                     artworkUrl = art,
                                     source = SourceOrigin.YTMUSIC,

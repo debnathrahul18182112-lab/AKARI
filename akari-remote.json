@@ -1,9 +1,9 @@
 {
   "githubOwner": "eclipse-lab-dev",
   "githubRepo": "eclipse-lab-dev/AKARI",
-  "latestVersion": "4.S.E",
-  "latestVersionCode": 3810025,
-  "releaseNotes": "Alya Beat v4.S.E (Special Edition): Alya Twilight Frost sapphire-sakura palette, unified capsule Liquid Glass surfaces, high-opacity capsule Mini-Player & Dock, and opaque #18203D sheets with luminous top rims.",
+  "latestVersion": "4.1.0",
+  "latestVersionCode": 3810026,
+  "releaseNotes": "Alya Beat v4.1.0: Full YouTube Music & YouTube Search coverage with official vocal ranking, direct YouTube-first stream waterfall (ANDROID_VR, IOS, TVHTML5, Piped & Invidious), and strict original-vocal verification.",
   "apkUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk",
   "downloadUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk",
   "noticeTitle": "",

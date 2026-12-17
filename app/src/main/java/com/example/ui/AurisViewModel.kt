@@ -599,28 +599,71 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
                 val remote = bundle.remote ?: SearchResults(query = trimmed)
                 val seenTrackIds = HashSet<String>()
                 val seenKeys = HashSet<String>()
+                fun isWantedVocal(t: Track): Boolean =
+                    !com.example.sources.OriginalTrackMatcher.isUnwantedVariant(
+                        candidateTitle = t.title,
+                        candidateArtist = t.artistText,
+                        targetTitle = trimmed,
+                        candidateAlbum = t.albumTitle,
+                    )
+
                 val cleanedYtShelves = remote.shelves.mapNotNull { shelf ->
                     val deduped = shelf.items.filter { item ->
                         if (item is ShelfItem.SongItem) {
-                            seenKeys.add(com.example.sources.OriginalTrackMatcher.dedupeKey(item.track))
-                            seenTrackIds.add(item.track.id)
+                            isWantedVocal(item.track) &&
+                                seenTrackIds.add(item.track.id).also { added ->
+                                    if (added) {
+                                        seenKeys.add(com.example.sources.OriginalTrackMatcher.dedupeKey(item.track))
+                                    }
+                                }
                         } else {
                             true
                         }
                     }
-                    if (deduped.isEmpty()) null else shelf.copy(items = deduped)
+                    val rankedItems = if (
+                        deduped.isNotEmpty() &&
+                        deduped.all { it is ShelfItem.SongItem } &&
+                        !shelf.title.equals("Top result", ignoreCase = true)
+                    ) {
+                        deduped
+                            .filterIsInstance<ShelfItem.SongItem>()
+                            .sortedByDescending {
+                                com.example.sources.OriginalTrackMatcher.officialVocalPriority(it.track, trimmed)
+                            }
+                    } else {
+                        deduped
+                    }
+                    if (rankedItems.isEmpty()) null else shelf.copy(items = rankedItems)
                 }
 
                 val extraYtSongs = bundle.ytSongs
-                    .filter { seenTrackIds.add(it.id) }
+                    .filter { isWantedVocal(it) && seenTrackIds.add(it.id) }
+                    .sortedByDescending {
+                        com.example.sources.OriginalTrackMatcher.officialVocalPriority(it, trimmed)
+                    }
                     .onEach { seenKeys.add(com.example.sources.OriginalTrackMatcher.dedupeKey(it)) }
                 val uniqueSaavnSongs = bundle.saavnSongs
-                    .filter { seenTrackIds.add(it.id) && seenKeys.add(com.example.sources.OriginalTrackMatcher.dedupeKey(it)) }
+                    .filter {
+                        isWantedVocal(it) &&
+                            seenTrackIds.add(it.id) &&
+                            seenKeys.add(com.example.sources.OriginalTrackMatcher.dedupeKey(it))
+                    }
+                val seenVideoKeys = HashSet<String>()
                 val extraYtVideos = (bundle.ytVideos + bundle.ytWeb)
-                    .filter { seenTrackIds.add(it.id) }
+                    .filter {
+                        isWantedVocal(it) &&
+                            seenTrackIds.add(it.id) &&
+                            seenVideoKeys.add(com.example.sources.OriginalTrackMatcher.dedupeKey(it))
+                    }
+                    .sortedByDescending {
+                        com.example.sources.OriginalTrackMatcher.officialVocalPriority(it, trimmed)
+                    }
                     .take(18)
                 val uniqueGlobal = bundle.globalSongs
-                    .filter { seenKeys.add(com.example.sources.OriginalTrackMatcher.dedupeKey(it)) }
+                    .filter {
+                        isWantedVocal(it) &&
+                            seenKeys.add(com.example.sources.OriginalTrackMatcher.dedupeKey(it))
+                    }
 
                 val mergedShelves = buildList {
                     addAll(cleanedYtShelves)

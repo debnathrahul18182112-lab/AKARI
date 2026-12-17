@@ -77,27 +77,39 @@ class SaavnClient(private val http: OkHttpClient) {
         val trimmed = query.trim()
         if (trimmed.isBlank()) return@withContext emptyList()
         runCatching {
-            val direct = fetchSaavnSearch(trimmed, limit)
+            val direct = fetchSaavnSearchWithSubtitle(trimmed, limit)
             val parsed = if (direct.isNotEmpty()) {
                 direct
             } else {
                 val cleaned = OriginalTrackMatcher.normalizeTitle(trimmed)
                 if (cleaned.isNotBlank() && !cleaned.equals(trimmed, ignoreCase = true)) {
-                    fetchSaavnSearch(cleaned, limit)
+                    fetchSaavnSearchWithSubtitle(cleaned, limit)
                 } else {
                     emptyList()
                 }
             }
-            val originals = parsed.filterNot { OriginalTrackMatcher.isUnwantedVariant(it.title, it.artistText, trimmed) }
-            originals.ifEmpty { parsed }
+            parsed
+                .filterNot { (track, subtitle) ->
+                    OriginalTrackMatcher.isUnwantedVariant(
+                        candidateTitle = track.title,
+                        candidateArtist = track.artistText,
+                        targetTitle = trimmed,
+                        candidateAlbum = track.albumTitle,
+                        candidateSubtitle = subtitle,
+                    )
+                }
+                .map { it.first }
         }.getOrDefault(emptyList())
     }
 
-    private fun fetchSaavnSearch(q: String, limit: Int): List<Track> {
+    private fun fetchSaavnSearch(q: String, limit: Int): List<Track> =
+        fetchSaavnSearchWithSubtitle(q, limit).map { it.first }
+
+    private fun fetchSaavnSearchWithSubtitle(q: String, limit: Int): List<Pair<Track, String>> {
         val encoded = URLEncoder.encode(q, "UTF-8")
         val url = "$BASE?__call=search.getResults&_format=json&_marker=0&api_version=4&ctx=web6dot0&n=$limit&p=1&q=$encoded"
         val root = getJson(url) ?: return emptyList()
-        return parseSongArray(root.optJSONArray("results"))
+        return parseSongArrayWithSubtitle(root.optJSONArray("results"))
     }
 
     suspend fun trendingShelves(): List<Shelf> = withContext(Dispatchers.IO) {
@@ -200,10 +212,10 @@ class SaavnClient(private val http: OkHttpClient) {
         }
 
     /**
-     * Smart cross-platform lookup: resolves 320kbps/160kbps/96kbps direct CDN streams from JioSaavn
-     * using clean title + primary artist token matching (and a title-only retry when combined
-     * query yields no ranked original match), while still rejecting covers, karaoke, 8D,
-     * slowed+reverb, and lofi edits.
+     * Strict cross-platform lookup: resolves 320kbps/160kbps/96kbps direct CDN streams from JioSaavn
+     * ONLY when a candidate passes strict original-vocal verification (no instrumental/BGM/karaoke/
+     * cover/slowed/reverb/lofi/status/dialogue, meaningful title overlap, primary artist or verified
+     * album/soundtrack match, and duration within ±25s when known). Returns null otherwise.
      */
     suspend fun resolveByQuery(
         title: String,
@@ -212,6 +224,7 @@ class SaavnClient(private val http: OkHttpClient) {
         dataSaver: Boolean = false,
         bypassCache: Boolean = false,
         audioQuality: String = "high",
+        targetAlbum: String? = null,
     ): PlayableStream? = withContext(Dispatchers.IO) {
         val quality = effectiveQuality(dataSaver, audioQuality)
         val qKey = queryCacheKey(title, artist, quality)
@@ -231,24 +244,46 @@ class SaavnClient(private val http: OkHttpClient) {
             .trim()
         if (queryWithArtist.isBlank()) return@withContext null
 
-        val primaryHits = fetchSaavnSearch(queryWithArtist, limit = 15)
+        val primaryHits = fetchSaavnSearchWithSubtitle(queryWithArtist, limit = 15)
+            .filterNot { (cand, sub) ->
+                OriginalTrackMatcher.isUnwantedVariant(
+                    candidateTitle = cand.title,
+                    candidateArtist = cand.artistText,
+                    targetTitle = title,
+                    candidateAlbum = cand.albumTitle,
+                    candidateSubtitle = sub,
+                )
+            }
+            .map { it.first }
         var ranked = OriginalTrackMatcher.rankOriginals(
             candidates = primaryHits,
             targetTitle = title,
             targetArtist = artist,
             targetDurationMs = durationMs,
+            targetAlbum = targetAlbum,
         )
 
-        // If title + primaryArtist returned no verified original match (e.g., film credit or romanization mismatch),
-        // retry with clean title alone so songs available on JioSaavn still hit fast CDN!
+        // If title + primaryArtist had zero verified hits (e.g., film/romanization spelling difference),
+        // also inspect clean title hits — STILL subject to strict OriginalTrackMatcher verification.
         if (ranked.isEmpty() && cleanTitle.isNotBlank() && !cleanTitle.equals(queryWithArtist, ignoreCase = true)) {
-            val titleHits = fetchSaavnSearch(cleanTitle, limit = 15)
+            val titleHits = fetchSaavnSearchWithSubtitle(cleanTitle, limit = 15)
+                .filterNot { (cand, sub) ->
+                    OriginalTrackMatcher.isUnwantedVariant(
+                        candidateTitle = cand.title,
+                        candidateArtist = cand.artistText,
+                        targetTitle = title,
+                        candidateAlbum = cand.albumTitle,
+                        candidateSubtitle = sub,
+                    )
+                }
+                .map { it.first }
             val combined = (primaryHits + titleHits).distinctBy { it.id }
             ranked = OriginalTrackMatcher.rankOriginals(
                 candidates = combined,
                 targetTitle = title,
                 targetArtist = artist,
                 targetDurationMs = durationMs,
+                targetAlbum = targetAlbum,
             )
         }
 
@@ -282,12 +317,22 @@ class SaavnClient(private val http: OkHttpClient) {
         enc
     }.getOrNull()
 
-    private fun parseSongArray(arr: JSONArray?): List<Track> {
+    private fun parseSongArray(arr: JSONArray?): List<Track> =
+        parseSongArrayWithSubtitle(arr).map { it.first }
+
+    private fun parseSongArrayWithSubtitle(arr: JSONArray?): List<Pair<Track, String>> {
         if (arr == null) return emptyList()
-        val out = mutableListOf<Track>()
+        val out = mutableListOf<Pair<Track, String>>()
         for (i in 0 until arr.length()) {
             val obj = arr.optJSONObject(i) ?: continue
-            parseSong(obj)?.let { out.add(it) }
+            parseSong(obj)?.let { track ->
+                val more = obj.optJSONObject("more_info")
+                val sub = unescapeHtml(
+                    obj.optString("subtitle")
+                        .ifBlank { more?.optString("label").orEmpty() },
+                )
+                out.add(track to sub)
+            }
         }
         return out
     }

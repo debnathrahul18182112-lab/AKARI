@@ -22,6 +22,7 @@ import com.example.model.ShelfItem
 import com.example.model.ShelfStyle
 import com.example.model.SourceOrigin
 import com.example.model.Track
+import com.example.sources.OriginalTrackMatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -359,15 +360,20 @@ class YtMusicClient(
                     if (raw.isBlank()) null else JSONObject(raw)
                 } ?: return@withContext emptyList()
 
-                val out = LinkedHashMap<String, Track>()
-                collectYoutubeVideoRenderers(root, out, limit)
-                out.values.toList()
+                val rawLimit = maxOf(limit * 2, 32)
+                val scored = LinkedHashMap<String, Pair<Track, Int>>()
+                collectYoutubeVideoRenderers(root, trimmed, scored, rawLimit)
+                scored.values
+                    .sortedByDescending { it.second }
+                    .map { it.first }
+                    .take(limit)
             }.getOrDefault(emptyList())
         }
 
     private fun collectYoutubeVideoRenderers(
         node: Any?,
-        out: LinkedHashMap<String, Track>,
+        query: String,
+        out: LinkedHashMap<String, Pair<Track, Int>>,
         limit: Int,
     ) {
         if (out.size >= limit) return
@@ -384,36 +390,56 @@ class YtMusicClient(
                         title.isNotBlank() &&
                         durationMs in 45_000L..1_500_000L
                     ) {
-                        val channel = runsText(vr.optJSONObject("ownerText"))
+                        val ownerObj = vr.optJSONObject("ownerText") ?: vr.optJSONObject("longBylineText")
+                        val rawChannel = runsText(ownerObj)
                             .ifBlank { runsText(vr.optJSONObject("longBylineText")) }
-                            .replace(" - Topic", "")
                             .trim()
-                            .ifBlank { "YouTube" }
-                        val thumb = bestThumbnail(vr.optJSONObject("thumbnail"))
-                            ?: "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
-                        out.putIfAbsent(
-                            videoId,
-                            Track(
+                        if (!OriginalTrackMatcher.isUnwantedVariant(title, rawChannel, query)) {
+                            val ownerRun = ownerObj?.optJSONArray("runs")?.optJSONObject(0)
+                            val ownerBrowseId = ownerRun?.optJSONObject("navigationEndpoint")
+                                ?.optJSONObject("browseEndpoint")
+                                ?.optString("browseId")
+                                ?.takeIf { it.startsWith("UC") }
+                            val badgesJson = vr.optJSONArray("ownerBadges")?.toString().orEmpty()
+                            val isOfficialArtist = badgesJson.contains("VERIFIED_ARTIST", ignoreCase = true) ||
+                                badgesJson.contains("Official Artist Channel", ignoreCase = true)
+                            val isVerified = isOfficialArtist ||
+                                badgesJson.contains("BADGE_STYLE_TYPE_VERIFIED", ignoreCase = true)
+
+                            val cleanChannel = rawChannel
+                                .replace(" - Topic", "", ignoreCase = true)
+                                .trim()
+                                .ifBlank { "YouTube" }
+                            val thumb = bestThumbnail(vr.optJSONObject("thumbnail"))
+                                ?: "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+
+                            val track = Track(
                                 id = videoId,
                                 title = title,
-                                artists = listOf(ArtistRef(null, channel)),
+                                artists = listOf(ArtistRef(ownerBrowseId, cleanChannel)),
                                 artworkUrl = thumb,
                                 durationMs = durationMs,
                                 source = SourceOrigin.YTMUSIC,
-                            ),
-                        )
+                            )
+
+                            var officialScore = OriginalTrackMatcher.officialVocalPriority(track, query)
+                            if (rawChannel.endsWith(" - Topic", ignoreCase = true)) officialScore += 100
+                            if (isOfficialArtist) officialScore += 90 else if (isVerified) officialScore += 45
+
+                            out.putIfAbsent(videoId, track to officialScore)
+                        }
                     }
                     return
                 }
                 val keys = node.keys()
                 while (keys.hasNext() && out.size < limit) {
-                    collectYoutubeVideoRenderers(node.opt(keys.next()), out, limit)
+                    collectYoutubeVideoRenderers(node.opt(keys.next()), query, out, limit)
                 }
             }
             is JSONArray -> {
                 for (i in 0 until node.length()) {
                     if (out.size >= limit) break
-                    collectYoutubeVideoRenderers(node.opt(i), out, limit)
+                    collectYoutubeVideoRenderers(node.opt(i), query, out, limit)
                 }
             }
         }

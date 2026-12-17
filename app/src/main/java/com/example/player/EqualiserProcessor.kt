@@ -397,7 +397,9 @@ class EqualiserProcessor : BaseAudioProcessor() {
         val preGain = chain.preGain
         val width = chain.stereoWidth
         val applyStereo = chCount == 2 && width > 0.02
-        val sideGain = 1.0 + width * 0.55
+        // Center-channel vocals (mid = (l + r) * 0.5) stay at exact 1.0x unity gain & phase;
+        // only subtle stereo ambience side signal is widened, zero vocal cancellation.
+        val sideGain = (1.0 + width * 0.55).coerceIn(1.0, 1.55)
 
         when (inputAudioFormat.encoding) {
             C.ENCODING_PCM_FLOAT -> {
