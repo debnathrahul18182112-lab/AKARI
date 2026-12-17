@@ -200,7 +200,7 @@ class EqualiserStore(private val context: Context, scope: CoroutineScope) {
                 id = DEFAULT_FEATURED_ID,
                 name = "Universal Headphones (Featured)",
                 brand = "Default",
-                by = "AKARI Studio",
+                by = "Alya Beat Studio",
                 note = "Featured balanced curve · crisp vocals, tight sub-bass & smooth highs for any headphone",
                 kind = EqKind.HEADPHONE,
                 filters = listOf(
@@ -215,7 +215,7 @@ class EqualiserStore(private val context: Context, scope: CoroutineScope) {
                 id = "hp:default:tws_earbuds",
                 name = "TWS Earbuds Balanced",
                 brand = "Default",
-                by = "AKARI Studio",
+                by = "Alya Beat Studio",
                 note = "Tuned for Bluetooth buds · punchy clean bass without bloating voices",
                 kind = EqKind.HEADPHONE,
                 filters = listOf(
@@ -230,7 +230,7 @@ class EqualiserStore(private val context: Context, scope: CoroutineScope) {
                 id = "hp:default:phone_speaker",
                 name = "Phone Speaker Clarity",
                 brand = "Default",
-                by = "AKARI Studio",
+                by = "Alya Beat Studio",
                 note = "Clearer voice & fuller warmth on built-in phone speakers with zero rattle",
                 kind = EqKind.HEADPHONE,
                 filters = listOf(
@@ -244,7 +244,7 @@ class EqualiserStore(private val context: Context, scope: CoroutineScope) {
                 id = "hp:default:wired_studio",
                 name = "Wired IEM & Studio Reference",
                 brand = "Default",
-                by = "AKARI Studio",
+                by = "Alya Beat Studio",
                 note = "Transparent audiophile neutrality with gentle sub-bass extension",
                 kind = EqKind.HEADPHONE,
                 filters = listOf(

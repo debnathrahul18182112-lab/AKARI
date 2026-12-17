@@ -25,7 +25,7 @@ data class DynamicLabModule(
 
 data class EclipseRemoteConfig(
     val maintenanceMode: Boolean = false,
-    val maintenanceMessage: String = "AKARI is currently undergoing scheduled maintenance. Please check back shortly.",
+    val maintenanceMessage: String = "Alya Beat is currently undergoing scheduled maintenance. Please check back shortly.",
     val banner: RemoteBanner? = null,
     val featureFlags: Map<String, Boolean> = emptyMap(),
     val remoteVars: Map<String, String> = emptyMap(),
@@ -43,7 +43,7 @@ data class EclipseRemoteConfig(
 
     companion object {
         private const val DEFAULT_MAINTENANCE_MSG =
-            "AKARI is currently undergoing scheduled maintenance. Please check back shortly."
+            "Alya Beat is currently undergoing scheduled maintenance. Please check back shortly."
 
         fun parseAppConfig(rawJson: String, appId: String, timestampMs: Long = System.currentTimeMillis()): EclipseRemoteConfig? {
             if (rawJson.isBlank()) return null

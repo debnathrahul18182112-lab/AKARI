@@ -131,7 +131,7 @@ fun HomeScreen(
             ) {
                 LightCross(size = 18.dp, tint = AurisColors.Accent, glow = false)
                 Text(
-                    text = "AKARI",
+                    text = "Alya Beat",
                     style = AurisType.WordmarkScript.copy(
                         fontSize = 26.sp,
                         fontWeight = FontWeight.ExtraBold,
@@ -221,7 +221,7 @@ fun HomeScreen(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Text(
-                            text = remoteConfig.noticeTitle.ifBlank { "AKARI Update" },
+                            text = remoteConfig.noticeTitle.ifBlank { "Alya Beat Update" },
                             style = AurisType.TrackTitle.copy(
                                 fontWeight = FontWeight.Bold,
                                 color = AurisColors.Accent,

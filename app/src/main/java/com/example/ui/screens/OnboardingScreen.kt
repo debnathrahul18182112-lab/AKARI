@@ -99,7 +99,7 @@ fun OnboardingScreen(
                 Spacer(Modifier.height(18.dp))
 
                 Text(
-                    text = "AKARI",
+                    text = "Alya Beat",
                     fontFamily = PlusJakartaSans,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 26.sp,

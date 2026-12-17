@@ -133,7 +133,7 @@ fun UpdateAvailableOverlay(
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "AKARI Update Ready",
+                        text = "Alya Beat Update Ready",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,

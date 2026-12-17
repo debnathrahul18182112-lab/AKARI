@@ -226,7 +226,7 @@ object InAppUpdater {
                             _state.value = _state.value.copy(
                                 phase = UpdateDownloadPhase.ERROR,
                                 downloadedApkPath = null,
-                                errorMessage = "Security check failed: the downloaded APK signature does not match your installed AKARI app. Installation aborted.",
+                                errorMessage = "Security check failed: the downloaded APK signature does not match your installed Alya Beat app. Installation aborted.",
                                 statusMessage = "Signature verification failed.",
                             )
                         }
@@ -355,7 +355,7 @@ object InAppUpdater {
                     _state.value = _state.value.copy(
                         phase = UpdateDownloadPhase.ERROR,
                         downloadedApkPath = null,
-                        errorMessage = "Security check failed: the downloaded APK signature does not match your installed AKARI app. Installation aborted.",
+                        errorMessage = "Security check failed: the downloaded APK signature does not match your installed Alya Beat app. Installation aborted.",
                         statusMessage = "Signature verification failed.",
                     )
                     return@launch
@@ -387,7 +387,7 @@ object InAppUpdater {
             _state.value = _state.value.copy(
                 phase = UpdateDownloadPhase.PERMISSION_REQUIRED,
                 downloadedApkPath = apkFile.absolutePath,
-                statusMessage = "Allow AKARI to install updates in Settings, then tap Install Now.",
+                statusMessage = "Allow Alya Beat to install updates in Settings, then tap Install Now.",
                 errorMessage = null,
             )
             runCatching {
@@ -401,7 +401,7 @@ object InAppUpdater {
             }.onFailure {
                 _state.value = _state.value.copy(
                     phase = UpdateDownloadPhase.ERROR,
-                    errorMessage = "Please enable \"Install unknown apps\" for AKARI in Android Settings.",
+                    errorMessage = "Please enable \"Install unknown apps\" for Alya Beat in Android Settings.",
                 )
             }
             return@withContext

@@ -42,6 +42,7 @@ import com.example.model.ShelfItem
 import com.example.model.SourceOrigin
 import com.example.model.StreamManifest
 import com.example.model.Track
+import com.example.remote.EclipseRemoteManager
 import com.example.sources.SaavnClient
 import com.example.ytmusic.YtMusicClient
 import com.example.ytmusic.YtStreamResolver
@@ -91,9 +92,14 @@ class PlaybackController(
         val stream: PlayableStream,
         val resolvedAtMs: Long,
         val dataSaver: Boolean,
+        val audioQuality: String,
     )
 
     private val resolvedStreamCache = ConcurrentHashMap<String, CachedResolution>()
+
+    fun clearResolvedStreamCache() {
+        resolvedStreamCache.clear()
+    }
 
     @Volatile
     private var exoPlayer: ExoPlayer? = null
@@ -248,6 +254,7 @@ class PlaybackController(
                 val resumeMs = player?.currentPosition?.coerceAtLeast(0L) ?: _state.value.positionMs
                 val resumePlay = player?.playWhenReady ?: true
                 val expiredHttp = isExpiredOrForbiddenHttpError(error)
+                val recoverable = isRecoverableStreamError(error)
 
                 // Drop any pre-staged next item that could have triggered a pre-buffer exception
                 if (stagedId != null) {
@@ -255,29 +262,19 @@ class PlaybackController(
                     clearStagedNextState()
                 }
 
-                if (attempts < MAX_RECOVERIES) {
+                if (recoverable && attempts < MAX_RECOVERIES) {
                     recoveryState = Triple(track.id, attempts + 1, now)
                     interruptedByNetwork = true
                     networkResumePositionMs = resumeMs
                     bufferingStallMs = 0L
-                    Log.w(TAG, "Playback error (${error.errorCodeName}) for ${track.id}; auto-recovering #${attempts + 1} at ${resumeMs}ms", error)
+                    Log.w(TAG, "Playback error (${error.errorCodeName}) for ${track.id}; silent retry #${attempts + 1}/$MAX_RECOVERIES at ${resumeMs}ms", error)
                     evictStreamCache(track)
                     scope.launch {
-                        // Near-instant force-refresh for 403/410 expired URLs; progressive backoff for network drops
-                        val backoffMs = when {
-                            attempts == 0 && expiredHttp -> 60L
-                            attempts == 0 -> 220L
-                            attempts == 1 -> 900L
-                            attempts == 2 -> 2000L
-                            else -> 3500L
-                        }
+                        // Retry 1: immediate fallback client on same/primary resolver; Retry 2: cross-source JioSaavn <-> YT Music
+                        val backoffMs = if (attempts == 0 && expiredHttp) 60L else if (attempts == 0) 180L else 450L
                         delay(backoffMs)
                         if (_state.value.currentTrack?.id == track.id) {
-                            val tryAlternate = when {
-                                attempts == 0 && expiredHttp -> false // First force-refresh same fast source with brand-new URL
-                                attempts == 0 -> false
-                                else -> attempts % 2 == 1
-                            }
+                            val tryAlternate = attempts >= 1
                             loadCurrentTrack(
                                 autoPlay = resumePlay,
                                 startPositionMs = resumeMs,
@@ -293,13 +290,6 @@ class PlaybackController(
                 // Mark for instant auto-resume once mobile/Wi-Fi signal returns
                 interruptedByNetwork = true
                 networkResumePositionMs = resumeMs
-
-                val st = _state.value
-                if (st.queue.size > 1 && (st.currentIndex + 1 < st.queue.size || st.repeatMode == RepeatMode.ALL)) {
-                    Log.w(TAG, "Skipping unrecoverable track ${track.id} to keep music playing")
-                    skipNext(allowRadioFallback = true)
-                    return
-                }
             }
 
             _state.update {
@@ -944,12 +934,15 @@ class PlaybackController(
                 return@launch
             }
 
-            val dataSaver = settingsStore.state.value.dataSaver
+            val s = settingsStore.state.value
+            val dataSaver = s.dataSaver
+            val audioQuality = effectiveAudioQuality(dataSaver, s.audioQuality)
             // Strictly bounded 10s resolution budget so NO song ever stalls loading
             val stream = withTimeoutOrNull(10_000L) {
                 resolveStreamWithCrossFallback(
                     track = track,
                     dataSaver = dataSaver,
+                    audioQuality = audioQuality,
                     preferAlternateSource = preferAlternateSource,
                     bypassCache = bypassCache,
                 )
@@ -1042,9 +1035,12 @@ class PlaybackController(
         return ageOk && expiryOk
     }
 
-    private fun getFreshCachedStream(trackId: String, dataSaver: Boolean): PlayableStream? {
+    private fun effectiveAudioQuality(dataSaver: Boolean, audioQuality: String): String =
+        if (dataSaver) "low" else audioQuality
+
+    private fun getFreshCachedStream(trackId: String, dataSaver: Boolean, audioQuality: String): PlayableStream? {
         val cached = resolvedStreamCache[trackId] ?: return null
-        if (cached.dataSaver != dataSaver) return null
+        if (cached.dataSaver != dataSaver || cached.audioQuality != audioQuality) return null
         val nowMs = System.currentTimeMillis()
         return if (isStreamFresh(cached.stream, nowMs, cached.resolvedAtMs)) {
             cached.stream
@@ -1054,20 +1050,24 @@ class PlaybackController(
         }
     }
 
-    private fun cacheResolvedStream(trackId: String, stream: PlayableStream, dataSaver: Boolean) {
+    private fun cacheResolvedStream(
+        trackId: String,
+        stream: PlayableStream,
+        dataSaver: Boolean,
+        audioQuality: String,
+    ) {
         resolvedStreamCache[trackId] = CachedResolution(
             stream = stream,
             resolvedAtMs = System.currentTimeMillis(),
             dataSaver = dataSaver,
+            audioQuality = audioQuality,
         )
     }
 
     private fun evictStreamCache(track: Track) {
         resolvedStreamCache.remove(track.id)
         saavnClient.invalidateCachedStream(track.id, track.title, track.artistText)
-        if (track.source == SourceOrigin.YTMUSIC) {
-            ytStreamResolver.forget(track.id)
-        }
+        ytStreamResolver.invalidate(track.id)
     }
 
     private fun isExpiredOrForbiddenHttpError(error: PlaybackException): Boolean {
@@ -1083,22 +1083,35 @@ class PlaybackController(
         return false
     }
 
+    private fun isRecoverableStreamError(error: PlaybackException): Boolean {
+        if (isExpiredOrForbiddenHttpError(error)) return true
+        return when (error.errorCode) {
+            PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+            PlaybackException.ERROR_CODE_IO_UNSPECIFIED -> true
+            else -> true
+        }
+    }
+
     /**
-     * AKARI v2.8.1 JioSaavn-First Ultra-Fast Stream Resolver with timestamped cache:
+     * Alya Beat / AKARI JioSaavn-First Ultra-Fast Stream Resolver with timestamped cache:
      * 1. Returns fresh pre-resolved stream from timestamped cache instantly (unless [bypassCache]).
-     * 2. Always resolves audio playback streams from JioSaavn CDN FIRST (320/160 kbps)
+     * 2. Resolves audio playback streams from JioSaavn CDN FIRST (320/160/96 kbps)
      *    using [SaavnClient] + [com.example.sources.OriginalTrackMatcher].
-     * 3. Uses [YtStreamResolver] (YouTube Music, cipher-free ANDROID_VR & IOS first, 4s timeout)
-     *    STRICTLY as a fallback when JioSaavn returns no verified original match or fails recovery.
+     * 3. Uses [YtStreamResolver] (ANDROID_VR -> IOS -> TVHTML5_SIMPLY_EMBEDDED_PLAYER)
+     *    as fallback or primary YT target when JioSaavn returns no match or fails recovery.
      */
     private suspend fun resolveStreamWithCrossFallback(
         track: Track,
         dataSaver: Boolean,
+        audioQuality: String,
         preferAlternateSource: Boolean,
         bypassCache: Boolean = false,
     ): PlayableStream? = coroutineScope {
         if (!bypassCache && !preferAlternateSource) {
-            getFreshCachedStream(track.id, dataSaver)?.let { return@coroutineScope it }
+            getFreshCachedStream(track.id, dataSaver, audioQuality)?.let { return@coroutineScope it }
         } else if (bypassCache) {
             resolvedStreamCache.remove(track.id)
         }
@@ -1110,28 +1123,28 @@ class PlaybackController(
             val saavnStream = withTimeoutOrNull(3_800L) {
                 runCatching {
                     if (track.source == SourceOrigin.SAAVN) {
-                        saavnClient.resolveStream(track.id, dataSaver, bypassCache = bypassCache)
-                            ?: saavnClient.resolveByQuery(track.title, track.artistText, track.durationMs, dataSaver, bypassCache = bypassCache)
+                        saavnClient.resolveStream(track.id, dataSaver, bypassCache = bypassCache, audioQuality = audioQuality)
+                            ?: saavnClient.resolveByQuery(track.title, track.artistText, track.durationMs, dataSaver, bypassCache = bypassCache, audioQuality = audioQuality)
                     } else {
-                        saavnClient.resolveByQuery(track.title, track.artistText, track.durationMs, dataSaver, bypassCache = bypassCache)
+                        saavnClient.resolveByQuery(track.title, track.artistText, track.durationMs, dataSaver, bypassCache = bypassCache, audioQuality = audioQuality)
                     }
                 }.getOrNull()
             }
             if (saavnStream != null) {
                 val tagged = if (saavnStream.resolvedSource == null) saavnStream.copy(resolvedSource = SourceOrigin.SAAVN) else saavnStream
-                cacheResolvedStream(track.id, tagged, dataSaver)
+                cacheResolvedStream(track.id, tagged, dataSaver, audioQuality)
                 return@coroutineScope tagged
             }
         }
 
-        // Step 2: Fast Cipher-Free YouTube Music Fallback (ANDROID_VR / IOS prioritized, 4s timeout)
+        // Step 2: Fast Cipher-Free YouTube Music Fallback (ANDROID_VR -> IOS -> TVHTML5_SIMPLY_EMBEDDED_PLAYER)
         if (track.source == SourceOrigin.YTMUSIC && !isExternal) {
-            val ytDirect = withTimeoutOrNull(4_200L) {
-                runCatching { ytStreamResolver.resolve(track.id, dataSaver, bypassCache = bypassCache) }.getOrNull()
+            val ytDirect = withTimeoutOrNull(4_500L) {
+                runCatching { ytStreamResolver.resolve(track.id, dataSaver, bypassCache = bypassCache, audioQuality = audioQuality) }.getOrNull()
             }
             if (ytDirect != null) {
                 val tagged = if (ytDirect.resolvedSource == null) ytDirect.copy(resolvedSource = SourceOrigin.YTMUSIC) else ytDirect
-                cacheResolvedStream(track.id, tagged, dataSaver)
+                cacheResolvedStream(track.id, tagged, dataSaver, audioQuality)
                 return@coroutineScope tagged
             }
         }
@@ -1143,6 +1156,7 @@ class PlaybackController(
                     artist = track.artistText,
                     durationMs = track.durationMs,
                     dataSaver = dataSaver,
+                    audioQuality = audioQuality,
                     excludeId = if (track.source == SourceOrigin.YTMUSIC && !isExternal) track.id else null,
                     bypassCache = bypassCache,
                 )
@@ -1150,7 +1164,7 @@ class PlaybackController(
         }
         if (ytByQuery != null) {
             val tagged = if (ytByQuery.resolvedSource == null) ytByQuery.copy(resolvedSource = SourceOrigin.YTMUSIC) else ytByQuery
-            cacheResolvedStream(track.id, tagged, dataSaver)
+            cacheResolvedStream(track.id, tagged, dataSaver, audioQuality)
             return@coroutineScope tagged
         }
 
@@ -1159,15 +1173,15 @@ class PlaybackController(
             val saavnRetry = withTimeoutOrNull(3_500L) {
                 runCatching {
                     if (track.source == SourceOrigin.SAAVN) {
-                        saavnClient.resolveStream(track.id, dataSaver, bypassCache = bypassCache)
+                        saavnClient.resolveStream(track.id, dataSaver, bypassCache = bypassCache, audioQuality = audioQuality)
                     } else {
-                        saavnClient.resolveByQuery(track.title, track.artistText, track.durationMs, dataSaver, bypassCache = bypassCache)
+                        saavnClient.resolveByQuery(track.title, track.artistText, track.durationMs, dataSaver, bypassCache = bypassCache, audioQuality = audioQuality)
                     }
                 }.getOrNull()
             }
             if (saavnRetry != null) {
                 val tagged = if (saavnRetry.resolvedSource == null) saavnRetry.copy(resolvedSource = SourceOrigin.SAAVN) else saavnRetry
-                cacheResolvedStream(track.id, tagged, dataSaver)
+                cacheResolvedStream(track.id, tagged, dataSaver, audioQuality)
                 return@coroutineScope tagged
             }
         }
@@ -1180,6 +1194,7 @@ class PlaybackController(
         artist: String,
         durationMs: Long,
         dataSaver: Boolean,
+        audioQuality: String,
         excludeId: String? = null,
         bypassCache: Boolean = false,
     ): PlayableStream? = coroutineScope {
@@ -1219,7 +1234,7 @@ class PlaybackController(
 
         for (cand in topCandidates) {
             withTimeoutOrNull(4_000L) {
-                ytStreamResolver.resolve(cand.id, dataSaver, bypassCache = bypassCache)
+                ytStreamResolver.resolve(cand.id, dataSaver, bypassCache = bypassCache, audioQuality = audioQuality)
             }?.let { return@coroutineScope it }
         }
         null
@@ -1268,17 +1283,22 @@ class PlaybackController(
             }
             StreamManifest.NONE -> {
                 // Disk-backed CacheDataSource absorbs 5G/4G signal dropouts and makes replays instant!
-                val cacheFactory = CacheDataSource.Factory()
-                    .setCache(audioCache)
-                    .setUpstreamDataSourceFactory(upstreamFactory)
-                    .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+                val cacheEnabled = EclipseRemoteManager.isFeatureEnabled("audio_cache_enabled", true)
+                val dataFactory = if (cacheEnabled) {
+                    CacheDataSource.Factory()
+                        .setCache(audioCache)
+                        .setUpstreamDataSourceFactory(upstreamFactory)
+                        .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+                } else {
+                    upstreamFactory
+                }
                 val itemBuilder = MediaItem.Builder()
                     .setMediaId(mediaId)
                     .setUri(stream.url)
                     .setMediaMetadata(metadata)
                 stream.cacheKey?.let { itemBuilder.setCustomCacheKey(it) }
                 val extractors = DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)
-                ProgressiveMediaSource.Factory(cacheFactory, extractors)
+                ProgressiveMediaSource.Factory(dataFactory, extractors)
                     .setLoadErrorHandlingPolicy(loadErrorPolicy)
                     .createMediaSource(itemBuilder.build())
             }
@@ -1289,11 +1309,13 @@ class PlaybackController(
         val cause = error.cause
         return when {
             cause is HttpDataSource.InvalidResponseCodeException ->
-                "Stream temporarily unavailable (${cause.responseCode}). Tap play to retry."
+                "Stream unavailable (HTTP ${cause.responseCode}). Tap play to retry."
             error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
                 error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ->
-                "Weak signal — will auto-resume when network returns."
-            else -> "Couldn't play this track right now. Tap play to retry."
+                "Weak connection. Check your network or tap play to retry."
+            error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ->
+                "Audio format not supported for this stream. Tap play to try another source."
+            else -> "Unable to play this track right now. Tap play to retry."
         }
     }
 
@@ -1529,15 +1551,18 @@ class PlaybackController(
         stageNextJob?.cancel()
         stageNextJob = scope.launch(Dispatchers.IO) {
             try {
-                val dataSaver = settingsStore.state.value.dataSaver
+                val s = settingsStore.state.value
+                val dataSaver = s.dataSaver
+                val audioQuality = effectiveAudioQuality(dataSaver, s.audioQuality)
                 val resolvedStream = if (nextTrack.source == SourceOrigin.LOCAL) {
                     null
                 } else {
-                    getFreshCachedStream(nextTrack.id, dataSaver)
+                    getFreshCachedStream(nextTrack.id, dataSaver, audioQuality)
                         ?: withTimeoutOrNull(8_000L) {
                             resolveStreamWithCrossFallback(
                                 track = nextTrack,
                                 dataSaver = dataSaver,
+                                audioQuality = audioQuality,
                                 preferAlternateSource = false,
                                 bypassCache = false,
                             )
@@ -1659,13 +1684,16 @@ class PlaybackController(
 
         prefetchJob?.cancel()
         prefetchJob = scope.launch(Dispatchers.IO) {
-            val dataSaver = settingsStore.state.value.dataSaver
+            val s = settingsStore.state.value
+            val dataSaver = s.dataSaver
+            val audioQuality = effectiveAudioQuality(dataSaver, s.audioQuality)
             upcomingRemote.forEachIndexed { idx, nextTrack ->
                 runCatching {
                     withTimeoutOrNull(7_000L) {
                         resolveStreamWithCrossFallback(
                             track = nextTrack,
                             dataSaver = dataSaver,
+                            audioQuality = audioQuality,
                             preferAlternateSource = false,
                             bypassCache = false,
                         )
@@ -1691,7 +1719,7 @@ class PlaybackController(
 
     private companion object {
         const val TAG = "PlaybackController"
-        const val MAX_RECOVERIES = 6
+        const val MAX_RECOVERIES = 2
         const val MAX_CONSECUTIVE_SKIPS = 3
         const val RECOVERY_WINDOW_MS = 180_000L
         const val ZERO_GAP_LEAD_MS = 35_000L

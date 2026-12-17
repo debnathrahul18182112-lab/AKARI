@@ -1,9 +1,9 @@
 {
   "githubOwner": "eclipse-lab-dev",
   "githubRepo": "eclipse-lab-dev/AKARI",
-  "latestVersion": "3.1.7",
-  "latestVersionCode": 3810016,
-  "releaseNotes": "AKARI v3.1.7: Phase 7 Pure Black & White AMOLED Ghost default theme, zero-flash pure #000000 cold start, and 60fps 3D App Open launch animation.",
+  "latestVersion": "3.1.8",
+  "latestVersionCode": 3810017,
+  "releaseNotes": "Alya Beat v3.1.8: Display rebrand, streamlined Google Account Profile & Settings, multi-client YouTube fallback with silent retries, 300 MB audio disk cache, and Audio Quality selector.",
   "apkUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk",
   "downloadUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk",
   "noticeTitle": "",

@@ -124,7 +124,7 @@ object GoogleAccountSyncHelper {
 
     fun deriveDisplayNameFromEmail(email: String): String {
         val local = email.substringBefore('@').trim()
-        if (local.isBlank()) return "AKARI Listener"
+        if (local.isBlank()) return "Alya Beat Listener"
         return local
             .split('.', '_', '-')
             .filter { it.isNotBlank() }

@@ -23,6 +23,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSourceBitmapLoader
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -167,7 +168,15 @@ class PlaybackService : MediaSessionService() {
 
         val okHttpFactory = OkHttpDataSource.Factory(app.httpClient)
         val dataSourceFactory = DefaultDataSource.Factory(this, okHttpFactory)
-        val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
+        val playbackDataSourceFactory = if (app.isAudioCacheEnabled()) {
+            CacheDataSource.Factory()
+                .setCache(app.audioCache)
+                .setUpstreamDataSourceFactory(dataSourceFactory)
+                .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        } else {
+            dataSourceFactory
+        }
+        val mediaSourceFactory = DefaultMediaSourceFactory(playbackDataSourceFactory)
 
         val exo = ExoPlayer.Builder(this, renderersFactory)
             .setMediaSourceFactory(mediaSourceFactory)

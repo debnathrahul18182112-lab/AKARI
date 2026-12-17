@@ -1,10 +1,10 @@
 {
-  "latestVersion": "3.1.7",
-  "latestVersionCode": 3810016,
+  "latestVersion": "3.1.8",
+  "latestVersionCode": 3810017,
   "releaseNotes": [
-    "Made AMOLED Ghost (100% Pure Black & White monochrome) the default theme with #000000 OLED black, #0A0A0C/#121216 cards, #222228 borders, and crisp #FFFFFF accents with #000000 onPrimary icons",
-    "Added a non-blocking 60fps 3D launch splash animation matching AKARI's icon, typography, and active theme with zero white flash on cold start",
-    "Added App Open Animation toggle in Settings -> Theme & Appearance alongside Eclipse Core splash controls"
+    "Rebranded display name to Alya Beat while keeping in-place updates and Eclipse Core compatibility",
+    "Unified Profile with Google Account and streamlined Settings Account & Stats with solid opaque dialogs",
+    "Upgraded Playback Reliability Engine with multi-client YouTube stream fallback, silent retries, 300 MB audio disk cache, and Audio Quality selector"
   ],
   "apkUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk",
   "downloadUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk"

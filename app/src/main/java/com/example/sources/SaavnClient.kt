@@ -45,23 +45,29 @@ class SaavnClient(private val http: OkHttpClient) {
         val rawId = trackId.removePrefix(ID_PREFIX)
         encryptedUrlCache.remove(rawId)
         synchronized(streamLruCache) {
-            streamLruCache.remove("id:$rawId:false")
-            streamLruCache.remove("id:$rawId:true")
+            listOf("low", "balanced", "high", "false", "true").forEach { q ->
+                streamLruCache.remove("id:$rawId:$q")
+            }
         }
         if (!title.isNullOrBlank()) {
-            val qFalse = queryCacheKey(title, artist.orEmpty(), dataSaver = false)
-            val qTrue = queryCacheKey(title, artist.orEmpty(), dataSaver = true)
             synchronized(queryStreamLruCache) {
-                queryStreamLruCache.remove(qFalse)
-                queryStreamLruCache.remove(qTrue)
+                listOf("low", "balanced", "high", "false", "true").forEach { q ->
+                    queryStreamLruCache.remove(queryCacheKey(title, artist.orEmpty(), q))
+                }
             }
         }
     }
 
-    private fun queryCacheKey(title: String, artist: String, dataSaver: Boolean): String {
+    private fun effectiveQuality(dataSaver: Boolean, audioQuality: String): String =
+        if (dataSaver) "low" else when (audioQuality.trim().lowercase()) {
+            "low", "balanced", "high" -> audioQuality.trim().lowercase()
+            else -> "high"
+        }
+
+    private fun queryCacheKey(title: String, artist: String, quality: String): String {
         val cleanTitle = OriginalTrackMatcher.normalizeTitle(title).ifBlank { title.trim().lowercase() }
         val primaryArtist = OriginalTrackMatcher.extractPrimaryArtist(artist).lowercase()
-        return "q:$cleanTitle|$primaryArtist|$dataSaver"
+        return "q:$cleanTitle|$primaryArtist|$quality"
     }
 
     private fun isFresh(stream: PlayableStream): Boolean =
@@ -156,10 +162,12 @@ class SaavnClient(private val http: OkHttpClient) {
         trackId: String,
         dataSaver: Boolean = false,
         bypassCache: Boolean = false,
+        audioQuality: String = "high",
     ): PlayableStream? =
         withContext(Dispatchers.IO) {
             val rawId = trackId.removePrefix(ID_PREFIX)
-            val cacheKey = "id:$rawId:$dataSaver"
+            val quality = effectiveQuality(dataSaver, audioQuality)
+            val cacheKey = "id:$rawId:$quality"
             if (bypassCache) {
                 encryptedUrlCache.remove(rawId)
                 synchronized(streamLruCache) { streamLruCache.remove(cacheKey) }
@@ -173,7 +181,7 @@ class SaavnClient(private val http: OkHttpClient) {
                 ?: fetchEncryptedMediaUrl(rawId)
                 ?: return@withContext null
             val has320 = has320Cache[rawId] ?: true
-            val resolved = decryptAndVerifyMediaUrl(encrypted, dataSaver, has320) ?: return@withContext null
+            val resolved = decryptAndVerifyMediaUrl(encrypted, quality, has320) ?: return@withContext null
             val (streamUrl, kbps) = resolved
             PlayableStream(
                 url = streamUrl,
@@ -192,7 +200,7 @@ class SaavnClient(private val http: OkHttpClient) {
         }
 
     /**
-     * Smart cross-platform lookup: resolves 320kbps/160kbps direct CDN streams from JioSaavn
+     * Smart cross-platform lookup: resolves 320kbps/160kbps/96kbps direct CDN streams from JioSaavn
      * using clean title + primary artist token matching (and a title-only retry when combined
      * query yields no ranked original match), while still rejecting covers, karaoke, 8D,
      * slowed+reverb, and lofi edits.
@@ -203,8 +211,10 @@ class SaavnClient(private val http: OkHttpClient) {
         durationMs: Long = 0L,
         dataSaver: Boolean = false,
         bypassCache: Boolean = false,
+        audioQuality: String = "high",
     ): PlayableStream? = withContext(Dispatchers.IO) {
-        val qKey = queryCacheKey(title, artist, dataSaver)
+        val quality = effectiveQuality(dataSaver, audioQuality)
+        val qKey = queryCacheKey(title, artist, quality)
         if (bypassCache) {
             synchronized(queryStreamLruCache) { queryStreamLruCache.remove(qKey) }
         } else {
@@ -243,7 +253,12 @@ class SaavnClient(private val http: OkHttpClient) {
         }
 
         for (candidate in ranked.take(3)) {
-            resolveStream(candidate.id, dataSaver = dataSaver, bypassCache = bypassCache)?.let { stream ->
+            resolveStream(
+                trackId = candidate.id,
+                dataSaver = dataSaver,
+                bypassCache = bypassCache,
+                audioQuality = quality,
+            )?.let { stream ->
                 synchronized(queryStreamLruCache) { queryStreamLruCache.put(qKey, stream) }
                 return@withContext stream
             }
@@ -346,7 +361,7 @@ class SaavnClient(private val http: OkHttpClient) {
 
     private fun decryptAndVerifyMediaUrl(
         encrypted: String,
-        dataSaver: Boolean,
+        quality: String,
         has320: Boolean,
     ): Pair<String, Int>? = runCatching {
         val keySpec = SecretKeySpec(DES_KEY.toByteArray(Charsets.UTF_8), "DES")
@@ -365,10 +380,25 @@ class SaavnClient(private val http: OkHttpClient) {
             .replace("_320.mp4", suffix)
 
         val candidates = buildList {
-            if (!dataSaver && has320) add(withSuffix("_320.mp4") to 320)
-            add(withSuffix("_160.mp4") to 160)
-            add(withSuffix("_96.mp4") to 96)
-            add(plain to 96)
+            when (quality) {
+                "low" -> {
+                    add(withSuffix("_96.mp4") to 96)
+                    add(withSuffix("_160.mp4") to 160)
+                    add(plain to 96)
+                }
+                "balanced" -> {
+                    add(withSuffix("_160.mp4") to 160)
+                    add(withSuffix("_96.mp4") to 96)
+                    if (has320) add(withSuffix("_320.mp4") to 320)
+                    add(plain to 160)
+                }
+                else -> {
+                    if (has320) add(withSuffix("_320.mp4") to 320)
+                    add(withSuffix("_160.mp4") to 160)
+                    add(withSuffix("_96.mp4") to 96)
+                    add(plain to 96)
+                }
+            }
         }.distinctBy { it.first }
 
         for (cand in candidates) {

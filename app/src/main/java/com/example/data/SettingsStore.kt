@@ -5,6 +5,7 @@ import androidx.compose.runtime.Immutable
 import com.example.BuildConfig
 import com.example.model.ArtworkTreatment
 import com.example.model.LyricsStyle
+import com.example.remote.EclipseRemoteManager
 import com.example.ui.theme.AurisPaletteTheme
 import com.example.ui.theme.AurisWallpaperPreset
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -61,6 +62,8 @@ data class AurisSettings(
     val googleEmail: String = "",
     val googleDisplayName: String = "",
     val googlePhotoUrl: String = "",
+    // Phase 8 Audio Quality ("low", "balanced", "high")
+    val audioQuality: String = "high",
 ) {
     companion object {
         val DEFAULT_LYRIC_PROVIDERS = setOf(
@@ -82,6 +85,16 @@ data class AurisSettings(
 
         fun normalizeLibrarySort(id: String?): String =
             if (id != null && id in VALID_LIBRARY_SORTS) id else "title"
+
+        val VALID_AUDIO_QUALITIES = setOf("low", "balanced", "high")
+
+        fun normalizeAudioQuality(id: String?, fallback: String = "high"): String {
+            val clean = id?.trim()?.lowercase()
+            return if (clean != null && clean in VALID_AUDIO_QUALITIES) clean else {
+                val fb = fallback.trim().lowercase()
+                if (fb in VALID_AUDIO_QUALITIES) fb else "high"
+            }
+        }
     }
 }
 
@@ -91,10 +104,24 @@ class SettingsStore(context: Context) {
     private val _state = MutableStateFlow(load())
     val state: StateFlow<AurisSettings> = _state.asStateFlow()
 
-    private fun load(): AurisSettings = AurisSettings(
+    private fun load(): AurisSettings {
+        val savedDataSaver = prefs.getBoolean("data_saver", false)
+        val remoteDefaultQuality = AurisSettings.normalizeAudioQuality(
+            EclipseRemoteManager.getVar("default_audio_quality", "high"),
+            fallback = "high",
+        )
+        val savedAudioQuality = prefs.getString("audio_quality", null)
+        val resolvedAudioQuality = if (savedAudioQuality != null) {
+            AurisSettings.normalizeAudioQuality(savedAudioQuality, remoteDefaultQuality)
+        } else if (savedDataSaver) {
+            "low"
+        } else {
+            remoteDefaultQuality
+        }
+        return AurisSettings(
         welcomeDone = prefs.getBoolean("welcome_done", false),
         listenerName = prefs.getString("listener_name", "Rahul Debnath") ?: "Rahul Debnath",
-        dataSaver = prefs.getBoolean("data_saver", false),
+        dataSaver = savedDataSaver,
         crossfadeSeconds = prefs.getInt("crossfade_s", 0).coerceIn(0, 12),
         hapticsEnabled = prefs.getBoolean("haptics", true),
         reduceMotion = prefs.getBoolean("reduce_motion", false),
@@ -143,12 +170,15 @@ class SettingsStore(context: Context) {
         googleEmail = prefs.getString("google_email", "") ?: "",
         googleDisplayName = prefs.getString("google_display_name", "") ?: "",
         googlePhotoUrl = prefs.getString("google_photo_url", "") ?: "",
+        audioQuality = resolvedAudioQuality,
     )
+    }
 
     fun update(transform: (AurisSettings) -> AurisSettings) {
         val transformed = transform(_state.value)
         val updated = transformed.copy(
             librarySortOrder = AurisSettings.normalizeLibrarySort(transformed.librarySortOrder),
+            audioQuality = AurisSettings.normalizeAudioQuality(transformed.audioQuality),
         )
         _state.value = updated
         prefs.edit()
@@ -188,6 +218,7 @@ class SettingsStore(context: Context) {
             .putString("google_email", updated.googleEmail)
             .putString("google_display_name", updated.googleDisplayName)
             .putString("google_photo_url", updated.googlePhotoUrl)
+            .putString("audio_quality", updated.audioQuality)
             .apply()
     }
 

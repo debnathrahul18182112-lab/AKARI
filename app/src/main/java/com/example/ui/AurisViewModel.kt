@@ -255,6 +255,9 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
     private var localPlaylistJob: Job? = null
     private var lastLyricsTrackId: String? = null
 
+    private val _audioCacheSizeBytes = MutableStateFlow(0L)
+    val audioCacheSizeBytes: StateFlow<Long> = _audioCacheSizeBytes.asStateFlow()
+
     init {
         app.playbackController.ensureConnected()
         loadHome()
@@ -262,6 +265,7 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
         refreshLocalAudio()
         observeTrackForLyrics()
         refreshRemoteConfig(manual = false)
+        refreshAudioCacheSize()
     }
 
     private fun observeTrackForLyrics() {
@@ -875,6 +879,23 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearHistory() {
         viewModelScope.launch { app.libraryRepository.clearHistory() }
+    }
+
+    fun resetListeningStats() {
+        viewModelScope.launch { app.libraryRepository.clearHistory() }
+    }
+
+    fun refreshAudioCacheSize() {
+        viewModelScope.launch(Dispatchers.IO) {
+            _audioCacheSizeBytes.value = app.getAudioCacheBytes()
+        }
+    }
+
+    fun clearAudioCache() {
+        viewModelScope.launch(Dispatchers.IO) {
+            app.clearAudioCache()
+            _audioCacheSizeBytes.value = app.getAudioCacheBytes()
+        }
     }
 
     // Settings & EQ

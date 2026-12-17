@@ -1764,7 +1764,7 @@ private fun LocalPermissionBanner(onRequestAudioPermission: () -> Unit) {
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "Allow audio library access so AKARI can organize your local FLAC, WAV, AAC, and MP3 tracks.",
+            text = "Allow audio library access so Alya Beat can organize your local FLAC, WAV, AAC, and MP3 tracks.",
             style = AurisType.EditorialBody.copy(fontSize = 13.sp, color = AurisColors.InkSecondary),
         )
         Spacer(Modifier.height(14.dp))

@@ -163,7 +163,7 @@ class YtSignInActivity : ComponentActivity() {
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "AKARI · YOUTUBE MUSIC",
+                                text = "ALYA BEAT · YOUTUBE MUSIC",
                                 style = AurisType.MicroCaps,
                             )
                             Text(

@@ -16,6 +16,7 @@ import com.example.lyrics.LyricsRepository
 import com.example.player.EqualiserProcessor
 import com.example.player.PlaybackController
 import com.example.player.StudioAudioConfig
+import com.example.remote.EclipseRemoteManager
 import com.example.sources.LocalAudioSource
 import com.example.sources.MultiSourceClient
 import com.example.sources.RemoteConfigClient
@@ -111,11 +112,13 @@ class AurisApp : Application() {
             .followRedirects(true)
             .build()
 
-        // 128 MB on-device Media3 audio cache: absorbs cellular tower handoffs & weak signal drops
-        val cacheDir = File(cacheDir, "akari_audio_cache").apply { mkdirs() }
+        EclipseRemoteManager.init(this)
+
+        // 300 MB on-device Media3 SimpleCache in cacheDir/audio_cache
+        val audioCacheDir = File(cacheDir, "audio_cache").apply { mkdirs() }
         audioCache = SimpleCache(
-            cacheDir,
-            LeastRecentlyUsedCacheEvictor(128L * 1024L * 1024L),
+            audioCacheDir,
+            LeastRecentlyUsedCacheEvictor(300L * 1024L * 1024L),
             StandaloneDatabaseProvider(this),
         )
 
@@ -171,6 +174,29 @@ class AurisApp : Application() {
                     ),
                 )
             }
+        }
+    }
+
+    fun isAudioCacheEnabled(): Boolean =
+        EclipseRemoteManager.isFeatureEnabled("audio_cache_enabled", default = true)
+
+    fun getAudioCacheBytes(): Long {
+        val dir = File(cacheDir, "audio_cache")
+        if (!dir.exists()) return 0L
+        return runCatching {
+            val indexed = audioCache.cacheSpace
+            if (indexed > 0L) indexed
+            else dir.walkTopDown().filter { it.isFile && !it.name.endsWith(".uid") }.sumOf { it.length() }
+        }.getOrDefault(0L)
+    }
+
+    fun clearAudioCache() {
+        runCatching {
+            val keys = audioCache.keys.toList()
+            keys.forEach { key -> audioCache.removeResource(key) }
+        }
+        runCatching {
+            playbackController.clearResolvedStreamCache()
         }
     }
 }

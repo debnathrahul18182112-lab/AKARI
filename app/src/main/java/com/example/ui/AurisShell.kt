@@ -192,6 +192,7 @@ fun AurisShell(vm: AurisViewModel) {
     val ytSyncStatus by vm.ytSyncStatus.collectAsStateWithLifecycle()
     val ytSyncToast by vm.ytSyncToast.collectAsStateWithLifecycle()
     val ytSignedIn = !ytAccountCookies.isNullOrBlank()
+    val audioCacheSizeBytes by vm.audioCacheSizeBytes.collectAsStateWithLifecycle()
 
     val audioPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -458,6 +459,10 @@ fun AurisShell(vm: AurisViewModel) {
                     onUpdateSettings = vm::updateSettings,
                     onClearHistory = vm::clearHistory,
                     onClearSearches = vm::clearRecentSearches,
+                    audioCacheSizeBytes = audioCacheSizeBytes,
+                    onClearAudioCache = vm::clearAudioCache,
+                    onRefreshAudioCacheSize = vm::refreshAudioCacheSize,
+                    onResetListeningStats = vm::resetListeningStats,
                 )
                 DetailRoute.Theme -> ThemeScreen(
                     settings = settings,
@@ -577,16 +582,10 @@ fun AurisShell(vm: AurisViewModel) {
                     onTrackMore = vm::openTrackMenu,
                 )
                 RoomTab.PROFILE -> ProfileScreen(
-                    listenerName = settings.listenerName,
+                    settings = settings,
                     stats = listeningStats,
                     currentTrackId = currentTrackId,
-                    ytSignedIn = ytSignedIn,
-                    ytSyncing = ytSyncing,
-                    ytSyncStatus = ytSyncStatus,
-                    onSignInYouTubeMusic = launchYtSignIn,
-                    onSyncYouTubeMusic = vm::syncYouTubeMusicHistory,
-                    onRenameListener = { name -> vm.updateSettings { it.copy(listenerName = name) } },
-                    onOpenMemberCard = { vm.setMemberCardOpen(true) },
+                    onUpdateSettings = vm::updateSettings,
                     onOpenArtist = { id, name -> vm.openDetail(DetailRoute.Artist(id, name)) },
                     onPlayTrack = vm::playTrack,
                     onTrackMore = vm::openTrackMenu,

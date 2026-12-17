@@ -931,7 +931,7 @@ fun AurisColophon(modifier: Modifier = Modifier) {
         LightCross(size = 18.dp, tint = AurisColors.Accent)
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "AKARI",
+            text = "Alya Beat",
             style = AurisType.WordmarkScript.copy(fontSize = 26.sp, lineHeight = 32.sp),
         )
         Text(

@@ -193,7 +193,7 @@ fun SplashOverlay(
                 ) {
                     Image(
                         painter = painterResource(R.drawable.ic_auris_logo),
-                        contentDescription = "AKARI logo",
+                        contentDescription = "Alya Beat logo",
                         contentScale = ContentScale.Fit,
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -210,7 +210,7 @@ fun SplashOverlay(
                 },
             ) {
                 Text(
-                    text = "AKARI",
+                    text = "Alya Beat",
                     fontFamily = PlusJakartaSans,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 28.sp,

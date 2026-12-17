@@ -25,7 +25,7 @@ enum class AurisFontStyle(
     val label: String,
     val tagline: String,
 ) {
-    MODERN("modern", "Plus Jakarta Sans", "Clean geometric typography across AKARI");
+    MODERN("modern", "Plus Jakarta Sans", "Clean geometric typography across Alya Beat");
 
     companion object {
         fun byId(@Suppress("UNUSED_PARAMETER") id: String?): AurisFontStyle = MODERN

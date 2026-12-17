@@ -63,9 +63,7 @@ import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Link
@@ -77,6 +75,7 @@ import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.Wallpaper
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -84,9 +83,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -177,6 +178,10 @@ fun SettingsScreen(
     onUpdateSettings: ((AurisSettings) -> AurisSettings) -> Unit,
     onClearHistory: () -> Unit,
     onClearSearches: () -> Unit,
+    audioCacheSizeBytes: Long = 0L,
+    onClearAudioCache: () -> Unit = {},
+    onRefreshAudioCacheSize: () -> Unit = {},
+    onResetListeningStats: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val eclipseRemoteConfig by EclipseRemoteManager.config.collectAsState()
@@ -281,6 +286,12 @@ fun SettingsScreen(
                         settings = settings,
                         eqEnabled = eqEnabled,
                         eqActiveProfile = eqActiveProfile,
+                        audioCacheSizeBytes = audioCacheSizeBytes,
+                        onRefreshAudioCacheSize = onRefreshAudioCacheSize,
+                        onClearAudioCache = {
+                            onClearAudioCache()
+                            Toast.makeText(context, "Audio cache cleared", Toast.LENGTH_SHORT).show()
+                        },
                         onOpenEqualiser = onOpenEqualiser,
                         onUpdateSettings = onUpdateSettings,
                         onOpenBatterySettings = {
@@ -294,17 +305,20 @@ fun SettingsScreen(
                     )
                     SettingsDestination.AccountStats -> SettingsAccountSubScreen(
                         innerPadding = innerPadding,
-                        listenerName = settings.listenerName,
+                        settings = settings,
                         stats = listeningStats,
                         ytSignedIn = ytSignedIn,
                         ytAccountEmail = ytAccountEmail,
                         ytSyncing = ytSyncing,
                         ytSyncStatus = ytSyncStatus,
+                        onUpdateSettings = onUpdateSettings,
                         onSignInYouTubeMusic = onSignInYouTubeMusic,
                         onSyncYouTubeMusic = onSyncYouTubeMusic,
                         onSignOutYouTubeMusic = onSignOutYouTubeMusic,
-                        onRenameListener = onRenameListener,
-                        onOpenMemberCard = onOpenMemberCard,
+                        onResetListeningStats = {
+                            onResetListeningStats()
+                            Toast.makeText(context, "Listening stats reset", Toast.LENGTH_SHORT).show()
+                        },
                     )
                     SettingsDestination.LibraryPrivacy -> SettingsLibrarySubScreen(
                         innerPadding = innerPadding,
@@ -372,7 +386,7 @@ private fun SettingsRootMenu(
             SettingsCategoryCard(
                 icon = Icons.Rounded.Equalizer,
                 title = "Audio & Playback",
-                subtitle = "Equalizer, Studio Voice DSP & playback",
+                subtitle = "Quality, cache, equalizer & Studio Voice DSP",
                 onClick = { onSelectCategory(SettingsDestination.AudioPlayback) },
                 testTag = "settings_category_audio",
             )
@@ -381,7 +395,7 @@ private fun SettingsRootMenu(
             SettingsCategoryCard(
                 icon = Icons.Rounded.AccountCircle,
                 title = "Account & Stats",
-                subtitle = "YouTube Music sync, Member Card & stats",
+                subtitle = "Google account, YT Music sync & listening data",
                 onClick = { onSelectCategory(SettingsDestination.AccountStats) },
                 testTag = "settings_category_account",
             )
@@ -865,18 +879,139 @@ private fun SettingsAudioSubScreen(
     settings: AurisSettings,
     eqEnabled: Boolean,
     eqActiveProfile: EqProfile,
+    audioCacheSizeBytes: Long,
+    onRefreshAudioCacheSize: () -> Unit,
+    onClearAudioCache: () -> Unit,
     onOpenEqualiser: () -> Unit,
     onUpdateSettings: ((AurisSettings) -> AurisSettings) -> Unit,
     onOpenBatterySettings: () -> Unit,
 ) {
+    LaunchedEffect(Unit) {
+        onRefreshAudioCacheSize()
+    }
+
+    val effectiveQuality = if (settings.dataSaver) "low" else settings.audioQuality
+    val qualityOptions = listOf(
+        "low" to "Low\n96 kbps",
+        "balanced" to "Balanced\n160 kbps",
+        "high" to "High\n320 kbps",
+    )
+    val cacheEnabled = EclipseRemoteManager.isFeatureEnabled("audio_cache_enabled", true)
+    val cacheMb = audioCacheSizeBytes / (1024.0 * 1024.0)
+    val cacheLabel = if (cacheEnabled) {
+        "Audio Cache • ${"%.1f".format(cacheMb)} MB"
+    } else {
+        "Audio Cache • Off"
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .padding(innerPadding)
             .testTag("settings_audio_list"),
-        contentPadding = PaddingValues(vertical = 18.dp),
+        contentPadding = PaddingValues(top = 18.dp, bottom = 48.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
+        item(key = "quality_cache_group") {
+            SettingsCardGroup(title = "STREAMING QUALITY & CACHE") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Column {
+                        Text(text = "Audio Quality", style = AurisType.TrackTitle)
+                        Text(
+                            text = when (effectiveQuality) {
+                                "low" -> "Low (96 kbps) · Saves mobile data"
+                                "balanced" -> "Balanced (160 kbps) · Crisp everyday streaming"
+                                else -> "High (320 kbps) · Best available clarity"
+                            },
+                            style = AurisType.TrackSubtitle,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        qualityOptions.forEach { (id, label) ->
+                            val selected = effectiveQuality == id
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 52.dp)
+                                    .testTag("audio_quality_$id")
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .then(
+                                        if (selected) {
+                                            Modifier.background(AurisColors.Accent, RoundedCornerShape(14.dp))
+                                        } else {
+                                            Modifier
+                                                .background(AurisColors.SurfaceElevated, RoundedCornerShape(14.dp))
+                                                .border(0.75.dp, AurisColors.HairlineStrong, RoundedCornerShape(14.dp))
+                                        },
+                                    )
+                                    .clickable {
+                                        onUpdateSettings { s ->
+                                            s.copy(
+                                                audioQuality = id,
+                                                dataSaver = if (id != "low") false else s.dataSaver,
+                                            )
+                                        }
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = AurisType.TrackSubtitle.copy(
+                                        fontSize = 12.sp,
+                                        lineHeight = 15.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) MaterialTheme.colorScheme.onPrimary else AurisColors.Ink,
+                                    ),
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
+                        }
+                    }
+                }
+                HorizontalDivider(color = AurisColors.Hairline)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 12.dp),
+                    ) {
+                        Text(
+                            text = cacheLabel,
+                            style = AurisType.TrackTitle,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "Smart 300 MB offline buffer for instant replay and fewer drops",
+                            style = AurisType.TrackSubtitle,
+                        )
+                    }
+                    GlassPillButton(
+                        text = "Clear Cache",
+                        filled = false,
+                        onClick = onClearAudioCache,
+                        testTag = "settings_clear_audio_cache_button",
+                    )
+                }
+            }
+        }
+
         item(key = "eq_dsp_group") {
             SettingsCardGroup(title = "EQUALIZER & STUDIO VOICE DSP") {
                 SettingsNavRow(
@@ -952,9 +1087,16 @@ private fun SettingsAudioSubScreen(
                 HorizontalDivider(color = AurisColors.Hairline)
                 SettingsToggleRow(
                     title = "Data saver",
-                    subtitle = "Prefer lighter audio bitrates on mobile data",
+                    subtitle = "Prefer lighter 96 kbps audio streams on mobile data",
                     checked = settings.dataSaver,
-                    onCheckedChange = { v -> onUpdateSettings { it.copy(dataSaver = v) } },
+                    onCheckedChange = { v ->
+                        onUpdateSettings {
+                            it.copy(
+                                dataSaver = v,
+                                audioQuality = if (v) "low" else it.audioQuality,
+                            )
+                        }
+                    },
                 )
                 HorizontalDivider(color = AurisColors.Hairline)
                 SettingsToggleRow(
@@ -986,19 +1128,49 @@ private fun SettingsAudioSubScreen(
 @Composable
 private fun SettingsAccountSubScreen(
     innerPadding: PaddingValues,
-    listenerName: String,
+    settings: AurisSettings,
     stats: ListeningStats,
     ytSignedIn: Boolean,
     ytAccountEmail: String?,
     ytSyncing: Boolean,
     ytSyncStatus: String?,
+    onUpdateSettings: ((AurisSettings) -> AurisSettings) -> Unit,
     onSignInYouTubeMusic: () -> Unit,
     onSyncYouTubeMusic: () -> Unit,
     onSignOutYouTubeMusic: () -> Unit,
-    onRenameListener: (String) -> Unit,
-    onOpenMemberCard: () -> Unit,
+    onResetListeningStats: () -> Unit,
 ) {
-    var editingName by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var confirmResetStats by remember { mutableStateOf(false) }
+    var isGoogleBusy by remember { mutableStateOf(false) }
+
+    val accountPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        isGoogleBusy = false
+        if (result.resultCode == Activity.RESULT_OK) {
+            val pickedEmail = GoogleAccountSyncHelper.extractPickedAccountEmail(result.data)
+            if (!pickedEmail.isNullOrBlank()) {
+                val derivedName = GoogleAccountSyncHelper.deriveDisplayNameFromEmail(pickedEmail)
+                onUpdateSettings {
+                    it.copy(
+                        googleEmail = pickedEmail,
+                        googleDisplayName = derivedName,
+                        googlePhotoUrl = "",
+                    )
+                }
+                Toast.makeText(context, "Signed in as $pickedEmail", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    val isGoogleSignedIn = settings.googleEmail.isNotBlank()
+    val googleName = settings.googleDisplayName.ifBlank {
+        if (isGoogleSignedIn) GoogleAccountSyncHelper.deriveDisplayNameFromEmail(settings.googleEmail)
+        else "Not signed in"
+    }
+    val initialChar = (googleName.firstOrNull() ?: settings.googleEmail.firstOrNull() ?: 'G').uppercaseChar()
 
     LazyColumn(
         modifier = Modifier
@@ -1008,20 +1180,8 @@ private fun SettingsAccountSubScreen(
         contentPadding = PaddingValues(top = 18.dp, bottom = 48.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        item(key = "yt_account_group") {
-            YouTubeMusicAccountCard(
-                signedIn = ytSignedIn,
-                accountEmail = ytAccountEmail,
-                syncing = ytSyncing,
-                syncStatus = ytSyncStatus,
-                onSignIn = onSignInYouTubeMusic,
-                onSyncNow = onSyncYouTubeMusic,
-                onSignOut = onSignOutYouTubeMusic,
-            )
-        }
-
-        item(key = "member_card_group") {
-            SettingsCardGroup(title = "MEMBER CARD") {
+        item(key = "google_account_status_group") {
+            SettingsCardGroup(title = "GOOGLE ACCOUNT") {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1031,69 +1191,275 @@ private fun SettingsAccountSubScreen(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(CircleShape)
+                                .background(AurisColors.SurfaceElevated, CircleShape)
+                                .border(1.dp, AurisColors.HairlineStrong, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = initialChar.toString(),
+                                style = AurisType.TrackTitle.copy(
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = AurisColors.Accent,
+                                ),
+                            )
+                            if (isGoogleSignedIn && settings.googlePhotoUrl.isNotBlank()) {
+                                AsyncImage(
+                                    model = settings.googlePhotoUrl,
+                                    contentDescription = "Google account photo",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clip(CircleShape),
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = listenerName,
+                                text = googleName,
                                 style = AurisType.TrackTitle.copy(fontWeight = FontWeight.Bold),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            Spacer(Modifier.height(2.dp))
                             Text(
-                                text = "${stats.totalPlays} plays logged on this device",
+                                text = if (isGoogleSignedIn) settings.googleEmail else "Sign in from Settings or Profile",
                                 style = AurisType.TrackSubtitle.copy(color = AurisColors.InkSecondary),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        GlassCircleButton(
-                            icon = Icons.Rounded.Edit,
-                            contentDescription = "Edit cardholder name",
-                            onClick = { editingName = true },
-                            size = 44.dp,
-                            iconSize = 18.dp,
+                    }
+
+                    if (!isGoogleSignedIn) {
+                        GlassPillButton(
+                            text = if (isGoogleBusy) "Signing in…" else "Sign in with Google",
+                            leadingIcon = Icons.AutoMirrored.Rounded.Login,
+                            filled = true,
+                            onClick = {
+                                if (isGoogleBusy) return@GlassPillButton
+                                isGoogleBusy = true
+                                scope.launch {
+                                    when (val outcome = GoogleAccountSyncHelper.signInWithCredentialManager(context)) {
+                                        is GoogleSignInOutcome.Success -> {
+                                            onUpdateSettings {
+                                                it.copy(
+                                                    googleEmail = outcome.email,
+                                                    googleDisplayName = outcome.displayName,
+                                                    googlePhotoUrl = outcome.photoUrl,
+                                                )
+                                            }
+                                            isGoogleBusy = false
+                                            Toast.makeText(context, "Signed in as ${outcome.email}", Toast.LENGTH_SHORT).show()
+                                        }
+                                        GoogleSignInOutcome.Cancelled -> {
+                                            isGoogleBusy = false
+                                        }
+                                        is GoogleSignInOutcome.FallbackRequired -> {
+                                            runCatching {
+                                                accountPickerLauncher.launch(
+                                                    GoogleAccountSyncHelper.createNativeAccountPickerIntent(),
+                                                )
+                                            }.onFailure {
+                                                isGoogleBusy = false
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    } else {
+                        GlassPillButton(
+                            text = if (isGoogleBusy) "Signing out…" else "Sign Out",
+                            leadingIcon = Icons.AutoMirrored.Rounded.Logout,
+                            filled = false,
+                            onClick = {
+                                if (isGoogleBusy) return@GlassPillButton
+                                isGoogleBusy = true
+                                scope.launch {
+                                    GoogleAccountSyncHelper.clearCredentialState(context)
+                                    onUpdateSettings {
+                                        it.copy(
+                                            googleEmail = "",
+                                            googleDisplayName = "",
+                                            googlePhotoUrl = "",
+                                        )
+                                    }
+                                    isGoogleBusy = false
+                                    Toast.makeText(context, "Signed out of Google Account", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+        }
+
+        item(key = "yt_sync_compact_group") {
+            SettingsCardGroup(title = "YOUTUBE MUSIC HISTORY SYNC") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "YouTube Music History Sync",
+                            style = AurisType.TrackTitle.copy(fontWeight = FontWeight.Bold),
+                        )
+                        Text(
+                            text = when {
+                                ytSignedIn && !ytAccountEmail.isNullOrBlank() -> "Connected as $ytAccountEmail"
+                                ytSignedIn -> "Connected · Optional history & liked songs sync"
+                                else -> "Optional sync for your YouTube Music history & likes"
+                            },
+                            style = AurisType.TrackSubtitle.copy(color = AurisColors.InkSecondary),
+                        )
+                    }
+
+                    if (!ytSyncStatus.isNullOrBlank()) {
+                        Text(
+                            text = ytSyncStatus,
+                            style = AurisType.MonoData.copy(
+                                color = if (ytSignedIn) AurisColors.Accent else AurisColors.InkSecondary,
+                            ),
+                        )
+                    }
+
+                    if (ytSignedIn) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            GlassPillButton(
+                                text = if (ytSyncing) "Syncing…" else "Sync Now",
+                                leadingIcon = Icons.Rounded.Sync,
+                                filled = true,
+                                onClick = { if (!ytSyncing) onSyncYouTubeMusic() },
+                                testTag = "settings_yt_sync_button",
+                                modifier = Modifier.weight(1.25f),
+                            )
+                            GlassPillButton(
+                                text = "Disconnect",
+                                leadingIcon = Icons.AutoMirrored.Rounded.Logout,
+                                filled = false,
+                                onClick = onSignOutYouTubeMusic,
+                                testTag = "settings_yt_signout_button",
+                                modifier = Modifier.weight(0.95f),
+                            )
+                        }
+                    } else {
+                        GlassPillButton(
+                            text = "Connect YouTube Music",
+                            leadingIcon = Icons.Rounded.Sync,
+                            filled = false,
+                            onClick = onSignInYouTubeMusic,
+                            testTag = "settings_yt_signin_button",
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+        }
+
+        item(key = "reset_stats_group") {
+            SettingsCardGroup(title = "LISTENING DATA") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Listening Stats",
+                            style = AurisType.TrackTitle.copy(fontWeight = FontWeight.Bold),
+                        )
+                        Text(
+                            text = "${stats.totalPlays} plays recorded on this device. Your playlists and liked tracks are never touched.",
+                            style = AurisType.TrackSubtitle.copy(color = AurisColors.InkSecondary),
                         )
                     }
                     GlassPillButton(
-                        text = "Open Member Card",
-                        leadingIcon = Icons.Rounded.CreditCard,
-                        filled = true,
-                        onClick = onOpenMemberCard,
-                        testTag = "settings_member_card_button",
+                        text = "Reset Listening Stats",
+                        leadingIcon = Icons.Rounded.DeleteOutline,
+                        filled = false,
+                        onClick = { confirmResetStats = true },
+                        testTag = "settings_reset_stats_button",
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
         }
-
-        item(key = "stats_grid_group") {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = "LISTENING STATS",
-                    style = AurisType.MicroCaps,
-                    modifier = Modifier.padding(horizontal = 26.dp),
-                )
-                ListeningStatsGridCard(stats = stats)
-            }
-        }
-
-        item(key = "stats_gauges_group") {
-            ListeningGaugesRow(stats = stats)
-        }
-
-        item(key = "stats_clock_group") {
-            ListeningClockCard(stats = stats)
-        }
     }
 
-    if (editingName) {
-        CardholderNameDialog(
-            initialName = listenerName,
-            onDismiss = { editingName = false },
-            onSave = { name ->
-                onRenameListener(name)
-                editingName = false
+    if (confirmResetStats) {
+        AlertDialog(
+            onDismissRequest = { confirmResetStats = false },
+            containerColor = AurisColors.SurfaceElevated,
+            tonalElevation = 0.dp,
+            titleContentColor = AurisColors.Ink,
+            textContentColor = AurisColors.InkSecondary,
+            title = {
+                Text(
+                    text = "Reset Listening Stats?",
+                    style = AurisType.SectionEditorial.copy(
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                )
+            },
+            text = {
+                Text(
+                    text = "This clears your play counts, Top Artists, and Top Tracks history. Your playlists, liked songs, and Google account stay safe.",
+                    style = AurisType.TrackSubtitle.copy(
+                        fontSize = 13.sp,
+                        color = AurisColors.InkSecondary,
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmResetStats = false
+                        onResetListeningStats()
+                    },
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("confirm_reset_stats_button"),
+                ) {
+                    Text(
+                        text = "Reset",
+                        style = AurisType.TrackTitle.copy(
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = AurisColors.Accent,
+                        ),
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { confirmResetStats = false },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text(
+                        text = "Cancel",
+                        style = AurisType.TrackTitle.copy(
+                            fontSize = 14.sp,
+                            color = AurisColors.InkSecondary,
+                        ),
+                    )
+                }
             },
         )
     }
@@ -1187,10 +1553,10 @@ private fun SettingsUpdatesAboutSubScreen(
         }
 
         item(key = "about_group") {
-            SettingsCardGroup(title = "ABOUT AKARI") {
+            SettingsCardGroup(title = "ABOUT ALYA BEAT") {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = "AKARI • Version ${BuildConfig.VERSION_NAME}",
+                        text = "Alya Beat • Version ${BuildConfig.VERSION_NAME}",
                         style = AurisType.TrackTitle.copy(fontWeight = FontWeight.Bold),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1203,7 +1569,7 @@ private fun SettingsUpdatesAboutSubScreen(
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = "Clean multi-platform music player with Studio Voice DSP, YouTube Music sync, and verified GitHub APK updates.",
+                        text = "Clean multi-platform music player with Studio Voice DSP, smart audio caching, and verified GitHub APK updates.",
                         style = AurisType.TrackSubtitle.copy(color = AurisColors.InkSecondary),
                     )
                 }
@@ -1999,7 +2365,7 @@ private fun CustomWallpaperRow(
                 text = if (hasWallpaper) {
                     "Gallery wallpaper active · auto-adapts theme to photo"
                 } else {
-                    "Pick any photo from your phone gallery as AKARI app backdrop"
+                    "Pick any photo from your phone gallery as Alya Beat app backdrop"
                 },
                 style = AurisType.TrackSubtitle,
             )
@@ -2147,115 +2513,7 @@ private fun LiveUpdatesCard(
     }
 }
 
-@Composable
-private fun YouTubeMusicAccountCard(
-    signedIn: Boolean,
-    accountEmail: String?,
-    syncing: Boolean,
-    syncStatus: String?,
-    onSignIn: () -> Unit,
-    onSyncNow: () -> Unit,
-    onSignOut: () -> Unit,
-) {
-    SettingsCardGroup(title = "YOUTUBE MUSIC ACCOUNT & TASTE SYNC") {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = when {
-                            signedIn && !accountEmail.isNullOrBlank() -> accountEmail
-                            signedIn -> "YouTube Music Connected"
-                            else -> "Personalize AKARI with YouTube Music"
-                        },
-                        style = AurisType.TrackTitle,
-                    )
-                    Text(
-                        text = if (signedIn) {
-                            "Personalized Home feed, Listening History & Liked Songs sync active. Session encrypted on-device."
-                        } else {
-                            "Choose your phone's Google account to import Listening History, Liked Songs & personalized Home recommendations."
-                        },
-                        style = AurisType.TrackSubtitle,
-                    )
-                }
-                Spacer(Modifier.width(10.dp))
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(
-                            if (signedIn) AurisColors.Accent.copy(alpha = 0.20f)
-                            else AurisColors.SurfaceElevated,
-                        )
-                        .border(
-                            0.75.dp,
-                            if (signedIn) AurisColors.Accent.copy(alpha = 0.65f) else AurisColors.HairlineStrong,
-                            CircleShape,
-                        )
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                ) {
-                    Text(
-                        text = if (signedIn) "CONNECTED" else "GUEST",
-                        style = AurisType.MicroCaps.copy(
-                            color = if (signedIn) AurisColors.Accent else AurisColors.InkSecondary,
-                            fontSize = 12.sp,
-                        ),
-                    )
-                }
-            }
 
-            if (!syncStatus.isNullOrBlank()) {
-                Text(
-                    text = syncStatus,
-                    style = AurisType.MonoData.copy(
-                        color = if (signedIn) AurisColors.Accent else AurisColors.InkSecondary,
-                    ),
-                )
-            }
-
-            if (signedIn) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    GlassPillButton(
-                        text = if (syncing) "Syncing…" else "Sync History Now",
-                        leadingIcon = Icons.Rounded.Sync,
-                        filled = true,
-                        onClick = { if (!syncing) onSyncNow() },
-                        testTag = "settings_yt_sync_button",
-                        modifier = Modifier.weight(1.25f),
-                    )
-                    GlassPillButton(
-                        text = "Sign Out",
-                        leadingIcon = Icons.AutoMirrored.Rounded.Logout,
-                        filled = false,
-                        onClick = onSignOut,
-                        testTag = "settings_yt_signout_button",
-                        modifier = Modifier.weight(0.85f),
-                    )
-                }
-            } else {
-                GlassPillButton(
-                    text = "Sign in with YouTube Music",
-                    leadingIcon = Icons.AutoMirrored.Rounded.Login,
-                    filled = true,
-                    onClick = onSignIn,
-                    testTag = "settings_yt_signin_button",
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
-    }
-}
 
 
 

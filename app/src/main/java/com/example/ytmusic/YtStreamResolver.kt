@@ -102,13 +102,24 @@ class YtStreamResolver(
         }
     }
 
+    private fun normalizeQuality(dataSaver: Boolean, audioQuality: String): String =
+        if (dataSaver) "low" else when (audioQuality.trim().lowercase()) {
+            "low", "balanced", "high" -> audioQuality.trim().lowercase()
+            else -> "high"
+        }
+
+    private fun capCacheExpiry(rawExpiresAtMs: Long): Long =
+        minOf(rawExpiresAtMs, now() + MAX_STREAM_CACHE_TTL_MS)
+
     suspend fun resolve(
         videoId: String,
         dataSaver: Boolean = false,
         bypassCache: Boolean = false,
+        audioQuality: String = "high",
     ): PlayableStream? =
         withContext(Dispatchers.IO) {
-            val cacheKey = "$videoId|$dataSaver"
+            val quality = normalizeQuality(dataSaver, audioQuality)
+            val cacheKey = "$videoId|$quality"
             if (bypassCache) {
                 resolved.remove(cacheKey)
             } else {
@@ -124,24 +135,47 @@ class YtStreamResolver(
             val session = YtWebSession.parse(accountStore?.cookies?.value)
             val fallbacks = java.util.Collections.synchronizedList(mutableListOf<FallbackCandidate>())
 
-            // Wave 1: Race fast cipher-free InnerTube clients (ANDROID_VR, IOS) first with tight 4s bound
+            // Wave 1: ANDROID_VR -> IOS -> TVHTML5_SIMPLY_EMBEDDED_PLAYER
             val orderedWave1 = buildList {
                 val sticky = lastWorkingClient
-                val stickyApp = WAVE1_APPS.firstOrNull { it.name == sticky }
+                val stickyApp = if (failedKeys.isEmpty()) WAVE1_APPS.firstOrNull { it.name == sticky } else null
                 if (stickyApp != null) add(stickyApp)
-                WAVE1_APPS.forEach { if (it.name != sticky) add(it) }
+                WAVE1_APPS.forEach { if (it != stickyApp) add(it) }
             }
-            val wave1 = withTimeoutOrNull(4_000L) {
-                raceFirstNonNull(orderedWave1) { app ->
-                    tryClient(
-                        app = app,
-                        videoId = videoId,
-                        dataSaver = dataSaver,
-                        cacheKey = cacheKey,
-                        failedKeys = failedKeys,
-                        session = if (app.allowAuthCookies) session else null,
-                        fallbacks = fallbacks,
-                    )
+            val wave1 = withTimeoutOrNull(4_500L) {
+                if (failedKeys.isNotEmpty()) {
+                    // Explicit cascading client fallback on recovery/error
+                    var picked: PlayableStream? = null
+                    for (app in orderedWave1) {
+                        val candidate = runCatching {
+                            tryClient(
+                                app = app,
+                                videoId = videoId,
+                                quality = quality,
+                                cacheKey = cacheKey,
+                                failedKeys = failedKeys,
+                                session = if (app.allowAuthCookies) session else null,
+                                fallbacks = fallbacks,
+                            )
+                        }.getOrNull()
+                        if (candidate != null) {
+                            picked = candidate
+                            break
+                        }
+                    }
+                    picked
+                } else {
+                    raceFirstNonNull(orderedWave1) { app ->
+                        tryClient(
+                            app = app,
+                            videoId = videoId,
+                            quality = quality,
+                            cacheKey = cacheKey,
+                            failedKeys = failedKeys,
+                            session = if (app.allowAuthCookies) session else null,
+                            fallbacks = fallbacks,
+                        )
+                    }
                 }
             }
             if (wave1 != null) return@withContext wave1
@@ -161,7 +195,7 @@ class YtStreamResolver(
                     tryClient(
                         app = app,
                         videoId = videoId,
-                        dataSaver = dataSaver,
+                        quality = quality,
                         cacheKey = cacheKey,
                         failedKeys = failedKeys,
                         session = if (app.allowAuthCookies) session else null,
@@ -179,7 +213,7 @@ class YtStreamResolver(
             // Wave 3: Race public Piped audio API mirrors in parallel (bypasses mobile CGNAT bot-checks, max 4s)
             val piped = withTimeoutOrNull(4_000L) {
                 raceFirstNonNull(PIPED_INSTANCES) { base ->
-                    resolveViaPiped(base, videoId, dataSaver, cacheKey, failedKeys)
+                    resolveViaPiped(base, videoId, quality, cacheKey, failedKeys)
                 }
             }
             if (piped != null) return@withContext piped
@@ -230,7 +264,7 @@ class YtStreamResolver(
             val tag = "${fb.app.name}:hls"
             if (tag in failedKeys) continue
             if (!verifiedOnly || probeHls(hlsUrl, fb.app.userAgent, fb.extraHeaders)) {
-                val expiresAt = hlsUrl.queryLong("expire")?.times(1000L) ?: fb.expiresAtMs
+                val expiresAt = capCacheExpiry(hlsUrl.queryLong("expire")?.times(1000L) ?: fb.expiresAtMs)
                 val stream = PlayableStream(
                     url = hlsUrl,
                     mimeType = "application/x-mpegURL",
@@ -299,7 +333,7 @@ class YtStreamResolver(
     private fun resolveViaPiped(
         baseUrl: String,
         videoId: String,
-        dataSaver: Boolean,
+        quality: String,
         cacheKey: String,
         failedKeys: Set<String>,
     ): PlayableStream? = runCatching {
@@ -327,10 +361,16 @@ class YtStreamResolver(
             }
         }
 
-        val ranked = if (dataSaver) {
-            candidates.sortedBy { it.optInt("bitrate", Int.MAX_VALUE) }
-        } else {
-            candidates.sortedWith(
+        val ranked = when (quality) {
+            "low" -> candidates.sortedWith(
+                compareBy<JSONObject> { it.optInt("bitrate", Int.MAX_VALUE) < 48_000 }
+                    .thenBy { kotlin.math.abs(it.optInt("bitrate", 96_000) - 96_000) },
+            )
+            "balanced" -> candidates.sortedWith(
+                compareBy<JSONObject> { it.optInt("bitrate", 0) !in 110_000..210_000 }
+                    .thenBy { kotlin.math.abs(it.optInt("bitrate", 160_000) - 160_000) },
+            )
+            else -> candidates.sortedWith(
                 compareByDescending<JSONObject> { it.optString("mimeType").contains("mp4", true) || it.optString("codec").contains("opus", true) }
                     .thenByDescending { it.optInt("bitrate", 0) },
             )
@@ -349,7 +389,7 @@ class YtStreamResolver(
                     sampleRateHz = 48_000,
                     contentLength = item.optLong("contentLength", -1L).takeIf { it > 0L },
                     headers = mapOf("User-Agent" to WEB_UA),
-                    expiresAtMs = now() + 3_600_000L,
+                    expiresAtMs = capCacheExpiry(now() + 3_600_000L),
                     isLocal = false,
                     manifest = StreamManifest.NONE,
                     cacheKey = "ytm:$videoId:piped",
@@ -368,7 +408,7 @@ class YtStreamResolver(
                 mimeType = "application/x-mpegURL",
                 codec = "HLS",
                 headers = mapOf("User-Agent" to WEB_UA),
-                expiresAtMs = now() + 3_600_000L,
+                expiresAtMs = capCacheExpiry(now() + 3_600_000L),
                 isLocal = false,
                 manifest = StreamManifest.HLS,
                 cacheKey = "ytm:$videoId:piped_hls",
@@ -384,21 +424,37 @@ class YtStreamResolver(
     private fun tryClient(
         app: AppClient,
         videoId: String,
-        dataSaver: Boolean,
+        quality: String,
         cacheKey: String,
         failedKeys: Set<String>,
         session: YtWebSession?,
         fallbacks: MutableList<FallbackCandidate>,
     ): PlayableStream? {
-        val root = fetchPlayerJson(app, videoId, session) ?: return null
-        val status = root.optJSONObject("playabilityStatus")?.optString("status")
+        var root = fetchPlayerJson(app, videoId, session, forceRefreshVisitor = false) ?: return null
+        var status = root.optJSONObject("playabilityStatus")?.optString("status")
+        if (status != "OK" && session == null) {
+            // Visitor token might be stale or rejected; fetch fresh visitorData and retry once
+            visitors.remove(app.name)
+            root = fetchPlayerJson(app, videoId, session = null, forceRefreshVisitor = true) ?: return null
+            status = root.optJSONObject("playabilityStatus")?.optString("status")
+        }
         if (status != "OK") return null
 
         val returnedId = root.optJSONObject("videoDetails")?.optString("videoId")
         if (!returnedId.isNullOrBlank() && returnedId != videoId) return null
 
-        val streamingData = root.optJSONObject("streamingData") ?: return null
-        val defaultExpiresAt = now() + ((streamingData.optString("expiresInSeconds").toLongOrNull() ?: 18_000L) * 1000L)
+        var streamingData = root.optJSONObject("streamingData")
+        if (streamingData == null && session == null) {
+            visitors.remove(app.name)
+            val refreshed = fetchPlayerJson(app, videoId, session = null, forceRefreshVisitor = true)
+            if (refreshed?.optJSONObject("playabilityStatus")?.optString("status") == "OK") {
+                streamingData = refreshed.optJSONObject("streamingData")
+            }
+        }
+        streamingData ?: return null
+        val defaultExpiresAt = capCacheExpiry(
+            now() + ((streamingData.optString("expiresInSeconds").toLongOrNull() ?: 7_200L) * 1000L),
+        )
         val extraHeaders = if (session != null) {
             mapOf(
                 "Cookie" to session.cookieHeader,
@@ -414,7 +470,7 @@ class YtStreamResolver(
         // On IOS / VISIONOS, adaptive URLs frequently 403 without a PO Token whereas HLS plays immediately!
         if (app.preferHlsFirst && hlsUrl != null && "${app.name}:hls" !in failedKeys) {
             if (probeHls(hlsUrl, app.userAgent, extraHeaders)) {
-                val expiresAt = hlsUrl.queryLong("expire")?.times(1000L) ?: defaultExpiresAt
+                val expiresAt = capCacheExpiry(hlsUrl.queryLong("expire")?.times(1000L) ?: defaultExpiresAt)
                 val stream = PlayableStream(
                     url = hlsUrl,
                     mimeType = "application/x-mpegURL",
@@ -434,7 +490,7 @@ class YtStreamResolver(
         }
 
         val adaptive = extractAudioFormats(streamingData.optJSONArray("adaptiveFormats"))
-        val ranked = rankAudioFormats(adaptive, dataSaver)
+        val ranked = rankAudioFormats(adaptive, quality)
             .filterNot { "${app.name}:${it.optLong("itag")}" in failedKeys }
 
         var firstUnprobed: Pair<JSONObject, Long?>? = null
@@ -477,6 +533,10 @@ class YtStreamResolver(
             )
         }
         return null
+    }
+
+    fun invalidate(trackId: String) {
+        forget(trackId)
     }
 
     /**
@@ -524,16 +584,29 @@ class YtStreamResolver(
         return out.sortedBy { it.optInt("bitrate", Int.MAX_VALUE) }
     }
 
-    private fun rankAudioFormats(formats: List<JSONObject>, dataSaver: Boolean): List<JSONObject> {
+    private fun rankAudioFormats(formats: List<JSONObject>, quality: String): List<JSONObject> {
         if (formats.isEmpty()) return emptyList()
-        return if (dataSaver) {
-            val sorted = formats.sortedBy { it.optInt("bitrate", Int.MAX_VALUE) }
-            sorted.dropWhile { it.optInt("bitrate", 0) < 60_000 }.ifEmpty { sorted }
-        } else {
-            formats.sortedWith(
-                compareByDescending<JSONObject> { it.optString("mimeType").contains("opus", ignoreCase = true) }
-                    .thenByDescending { it.optInt("bitrate", 0) },
-            )
+        return when (quality) {
+            "low" -> {
+                val eligible = formats.filter { it.optInt("bitrate", 0) >= 48_000 }.ifEmpty { formats }
+                eligible.sortedWith(
+                    compareBy<JSONObject> { it.optInt("bitrate", Int.MAX_VALUE) > 115_000 }
+                        .thenBy { kotlin.math.abs(it.optInt("bitrate", 96_000) - 96_000) },
+                )
+            }
+            "balanced" -> {
+                formats.sortedWith(
+                    compareBy<JSONObject> { it.optInt("bitrate", 0) !in 110_000..210_000 }
+                        .thenBy { kotlin.math.abs(it.optInt("bitrate", 160_000) - 160_000) }
+                        .thenByDescending { it.optString("mimeType").contains("opus", ignoreCase = true) },
+                )
+            }
+            else -> {
+                formats.sortedWith(
+                    compareByDescending<JSONObject> { it.optString("mimeType").contains("opus", ignoreCase = true) }
+                        .thenByDescending { it.optInt("bitrate", 0) },
+                )
+            }
         }
     }
 
@@ -553,11 +626,12 @@ class YtStreamResolver(
             .substringBefore('"')
             .ifBlank { null }
         val urlExpire = url.queryLong("expire")?.times(1000L)
-        val expiresAt = if (urlExpire != null && urlExpire > now()) {
+        val rawExpire = if (urlExpire != null && urlExpire > now()) {
             minOf(urlExpire, fallbackExpiresAt)
         } else {
             fallbackExpiresAt
         }
+        val expiresAt = capCacheExpiry(rawExpire)
         val itag = format.optLong("itag")
         return PlayableStream(
             url = url,
@@ -575,8 +649,13 @@ class YtStreamResolver(
         )
     }
 
-    private fun fetchPlayerJson(app: AppClient, videoId: String, session: YtWebSession?): JSONObject? = try {
-        val visitor = if (session == null) visitorFor(app) else null
+    private fun fetchPlayerJson(
+        app: AppClient,
+        videoId: String,
+        session: YtWebSession?,
+        forceRefreshVisitor: Boolean = false,
+    ): JSONObject? = try {
+        val visitor = if (session == null) visitorFor(app, forceRefresh = forceRefreshVisitor) else null
         val body = JSONObject().apply {
             put(
                 "context",
@@ -657,8 +736,12 @@ class YtStreamResolver(
         false
     }
 
-    private fun visitorFor(app: AppClient): String? {
-        visitors[app.name]?.takeIf { now() - it.second < VISITOR_TTL_MS }?.let { return it.first }
+    private fun visitorFor(app: AppClient, forceRefresh: Boolean = false): String? {
+        if (!forceRefresh) {
+            visitors[app.name]?.takeIf { now() - it.second < VISITOR_TTL_MS }?.let { return it.first }
+        } else {
+            visitors.remove(app.name)
+        }
         // Fast client-matched /visitor_id lookup only (never poison VR/iOS clients with WEB visitorData)
         val visitor = runCatching {
             val body = JSONObject().put(
@@ -727,6 +810,7 @@ class YtStreamResolver(
         const val API = "https://www.youtube.com/youtubei/v1"
         const val MUSIC_API = "https://music.youtube.com/youtubei/v1"
         const val VISITOR_TTL_MS = 6 * 60 * 60 * 1000L
+        const val MAX_STREAM_CACHE_TTL_MS = 2 * 60 * 60 * 1000L
         const val EXPIRY_MARGIN_MS = 60_000L
         const val REFUSED_MS = 10 * 60_000L
         val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
@@ -760,9 +844,6 @@ class YtStreamResolver(
                 ),
                 preferHlsFirst = true,
             ),
-        )
-
-        val WAVE2_APPS = listOf(
             AppClient(
                 name = "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
                 id = 85,
@@ -773,6 +854,9 @@ class YtStreamResolver(
                 isHtml5 = true,
                 allowAuthCookies = true,
             ),
+        )
+
+        val WAVE2_APPS = listOf(
             AppClient(
                 name = "ANDROID_MUSIC",
                 id = 21,
