@@ -1007,7 +1007,7 @@ private fun LibraryTabBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             tabs.forEachIndexed { idx, tab ->
-                val selected = idx == selectedTabIndex
+                val selected = idx == selectedIndex
                 Column(
                     modifier = Modifier
                         .width(IntrinsicSize.Max)
