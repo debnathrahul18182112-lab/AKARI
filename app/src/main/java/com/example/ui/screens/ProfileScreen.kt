@@ -27,11 +27,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -112,12 +115,15 @@ fun ProfileScreen(
     onTrackMore: (Track) -> Unit,
     @Suppress("UNUSED_PARAMETER") onOpenTheme: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
+    hasMiniPlayer: Boolean = false,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK ||
         AurisColors.theme == AurisPaletteTheme.AMOLED_GHOST
     var isSigningIn by remember { mutableStateOf(false) }
+    val navBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val bottomContentPadding = (if (hasMiniPlayer) 168.dp else 104.dp) + navBottomPadding
 
     val accountPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult(),
@@ -194,7 +200,7 @@ fun ProfileScreen(
                 .weight(1f)
                 .fillMaxWidth()
                 .testTag("profile_list"),
-            contentPadding = PaddingValues(top = 8.dp, bottom = 140.dp),
+            contentPadding = PaddingValues(top = 8.dp, bottom = bottomContentPadding),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             // Unified Google Account Header Card

@@ -11,11 +11,14 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -186,10 +189,13 @@ fun LibraryScreen(
     onPlayTrack: (Track, List<Track>) -> Unit,
     onPlayQueue: (List<Track>, Boolean) -> Unit,
     onTrackMore: (Track) -> Unit,
+    hasMiniPlayer: Boolean = false,
 ) {
     var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
+    val navBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val bottomContentPadding = (if (hasMiniPlayer) 168.dp else 104.dp) + navBottomPadding
 
     val selectedTab = LibraryTab.entries[selectedTabIndex.coerceIn(0, LibraryTab.entries.lastIndex)]
     val sortMode = LibrarySortMode.byId(sortOrderId)
@@ -428,7 +434,7 @@ fun LibraryScreen(
                 .weight(1f)
                 .fillMaxWidth()
                 .testTag("library_list"),
-            contentPadding = PaddingValues(top = 12.dp, bottom = 148.dp),
+            contentPadding = PaddingValues(top = 12.dp, bottom = bottomContentPadding),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (selectedTab != LibraryTab.PLAYLISTS) {

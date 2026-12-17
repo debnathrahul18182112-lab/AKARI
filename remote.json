@@ -1,10 +1,10 @@
 {
-  "latestVersion": "3.2.repair",
-  "latestVersionCode": 3810021,
+  "latestVersion": "3.3.repair",
+  "latestVersionCode": 3810022,
   "releaseNotes": [
-    "Unified Alya Frost-Sakura Obsidian design system (#0B0C12 canvas, #151722 cards, #141621 opaque sheets, and lavender-sakura accents)",
-    "Upgraded launch animation with a 60fps multi-stage Frost-Sakura intro sequence plus a Preview Launch Animation button in Settings -> Updates & About",
-    "Unified YouTube Music sync directly under your Google profile in Account & Stats using browser session/Chrome Custom Tab linking"
+    "Redesigned Home screen with top-left Alya Aurora ambient glow, Google profile avatar & dynamic first-name greeting",
+    "Added Frost-Sakura Discover Weekly editorial hero card with gradient-blended cover art and airy open track rows",
+    "Added smooth bottom fade scrim, dynamic navigation + mini-player padding, and refined floating pill dock transitions"
   ],
   "apkUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk",
   "downloadUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk"

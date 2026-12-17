@@ -140,6 +140,17 @@ object GoogleAccountSyncHelper {
             .ifBlank { local }
     }
 
+    fun extractGreetingText(googleEmail: String?, googleDisplayName: String?): String {
+        if (googleEmail.isNullOrBlank()) return "Hi, there"
+        val firstName = googleDisplayName
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+            ?.split(Regex("\\s+"))
+            ?.firstOrNull()
+            ?.takeIf { it.isNotBlank() }
+        return if (firstName != null) "Hi, $firstName" else "Hi, there"
+    }
+
     suspend fun clearCredentialState(context: Context) {
         val credentialManager = CredentialManager.create(context.findActivity() ?: context)
         try {

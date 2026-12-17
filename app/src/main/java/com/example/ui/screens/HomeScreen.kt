@@ -2,7 +2,9 @@ package com.example.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,10 +12,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -21,15 +27,18 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -40,12 +49,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.model.AlbumSummary
 import com.example.model.ArtistSummary
 import com.example.model.HomePage
@@ -53,13 +70,15 @@ import com.example.model.MoodChip
 import com.example.model.MoodGenreTile
 import com.example.model.PlaylistSummary
 import com.example.model.Shelf
+import com.example.model.ShelfItem
 import com.example.model.Track
 import com.example.remote.EclipseRemoteManager
 import com.example.remote.RemoteBannerCard
 import com.example.sources.RemoteConfigPayload
 import com.example.ui.DetailLoadState
+import com.example.ui.account.GoogleAccountSyncHelper
+import com.example.ui.design.AurisArtwork
 import com.example.ui.design.GlassPillButton
-import com.example.ui.design.LightCross
 import com.example.ui.design.softSurface
 import com.example.ui.theme.AurisColors
 import com.example.ui.theme.AurisPaletteTheme
@@ -90,13 +109,53 @@ fun HomeScreen(
     @Suppress("UNUSED_PARAMETER") onOpenTheme: () -> Unit = {},
     onOpenSearch: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
+    googleEmail: String = "",
+    googleDisplayName: String = "",
+    googlePhotoUrl: String = "",
+    likedIds: Set<String> = emptySet(),
+    hasMiniPlayer: Boolean = false,
+    onToggleLike: (Track) -> Unit = {},
+    onPlayQueue: (List<Track>, Boolean) -> Unit = { list, _ ->
+        list.firstOrNull()?.let { onPlayTrack(it, list) }
+    },
+    onOpenProfile: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val listState = rememberLazyListState()
     val eclipseConfig by EclipseRemoteManager.config.collectAsState()
     val dismissedBannerId by EclipseRemoteManager.dismissedBannerId.collectAsState()
     val showEclipseBanner = eclipseConfig.banner?.let { it.enabled && it.id != dismissedBannerId } == true
-    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK
+    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK ||
+        AurisColors.theme == AurisPaletteTheme.AMOLED_GHOST
+
+    val navBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val bottomContentPadding = (if (hasMiniPlayer) 168.dp else 104.dp) + navBottomPadding
+
+    val greetingText = remember(googleEmail, googleDisplayName) {
+        GoogleAccountSyncHelper.extractGreetingText(googleEmail, googleDisplayName)
+    }
+    val avatarUrl = remember(googleEmail, googlePhotoUrl) {
+        if (googleEmail.isNotBlank()) googlePhotoUrl.trim().takeIf { it.isNotBlank() } else null
+    }
+
+    val shelves = homeState.data?.shelves.orEmpty()
+    val heroTracks = remember(remoteFeaturedShelf, shelves, recentTracks, localTracks) {
+        val remoteSongs = remoteFeaturedShelf?.items
+            ?.filterIsInstance<ShelfItem.SongItem>()
+            ?.map { it.track }
+            .orEmpty()
+        val shelfSongs = shelves
+            .flatMap { it.items }
+            .filterIsInstance<ShelfItem.SongItem>()
+            .map { it.track }
+        when {
+            remoteSongs.isNotEmpty() -> remoteSongs
+            shelfSongs.isNotEmpty() -> shelfSongs
+            recentTracks.isNotEmpty() -> recentTracks
+            else -> localTracks
+        }
+    }
+    val heroTrack = heroTracks.firstOrNull()
 
     val shouldLoadMore by remember {
         derivedStateOf {
@@ -109,311 +168,559 @@ fun HomeScreen(
         if (shouldLoadMore) onLoadMore()
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(AurisColors.ScreenCanvas)
-            .statusBarsPadding(),
+            .background(AurisColors.ScreenCanvas),
     ) {
-        // Clean Top Header: AKARI title + Theme, Search, and Settings icon buttons (>= 48.dp)
-        Row(
+        // Soft top-left Alya Aurora ambient glow behind avatar and greeting
+        Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+                .height(320.dp)
+                .align(Alignment.TopStart),
         ) {
+            val glowCenter = Offset(x = size.width * 0.14f, y = size.height * 0.20f)
+            val glowRadius = maxOf(size.width, size.height) * 0.72f
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0x80F472B6),
+                        Color(0x55BAE6FD),
+                        Color.Transparent,
+                    ),
+                    center = glowCenter,
+                    radius = glowRadius,
+                ),
+                radius = glowRadius,
+                center = glowCenter,
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding(),
+        ) {
+            // Top Header Row: Left 44.dp Google/App Avatar + Right Search & Settings circular dark icon buttons
             Row(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 18.dp, end = 14.dp, top = 8.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                LightCross(size = 18.dp, tint = AurisColors.Accent, glow = false)
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .testTag("home_profile_avatar")
+                        .clickable(onClick = onOpenProfile),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AurisArtwork(
+                        url = avatarUrl,
+                        contentDescription = "Profile",
+                        fallbackRes = R.mipmap.ic_launcher,
+                        seed = googleEmail.ifBlank { "alya_beat" },
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .border(1.5.dp, Color.White.copy(alpha = 0.25f), CircleShape),
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    HomeHeaderCircleAction(
+                        icon = Icons.Rounded.Search,
+                        contentDescription = "Search",
+                        onClick = onOpenSearch,
+                        testTag = "home_search_button",
+                    )
+                    HomeHeaderCircleAction(
+                        icon = Icons.Rounded.Settings,
+                        contentDescription = "Settings",
+                        onClick = onOpenSettings,
+                        testTag = "top_settings_button",
+                    )
+                }
+            }
+
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .testTag("home_listen_list"),
+                contentPadding = PaddingValues(top = 4.dp, bottom = bottomContentPadding),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                // Dynamic First-Name Greeting directly below Header
+                item(key = "home_greeting") {
+                    Text(
+                        text = greetingText,
+                        style = AurisType.SectionEditorial.copy(
+                            fontSize = 28.sp,
+                            lineHeight = 34.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = AurisColors.TextPrimary,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .padding(horizontal = 20.dp)
+                            .testTag("home_greeting_text"),
+                    )
+                }
+
+                if (showEclipseBanner) {
+                    item(key = "eclipse_remote_banner") {
+                        RemoteBannerCard(
+                            modifier = Modifier.padding(horizontal = 20.dp),
+                        )
+                    }
+                }
+
+                if (remoteConfig != null && remoteConfig.hasNotice) {
+                    item(key = "remote_notice_banner") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp)
+                                .softSurface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    elevated = isAmoled,
+                                    accentBorder = true,
+                                )
+                                .clickable(enabled = remoteConfig.noticeUrl.isNotBlank()) {
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(remoteConfig.noticeUrl)))
+                                    }
+                                }
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = remoteConfig.noticeTitle.ifBlank { "Alya Beat Update" },
+                                style = AurisType.TrackTitle.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    color = AurisColors.Accent,
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (remoteConfig.noticeMessage.isNotBlank()) {
+                                Text(
+                                    text = remoteConfig.noticeMessage,
+                                    style = AurisType.TrackSubtitle.copy(color = AurisColors.Ink),
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Horizontal Filter Pills: All, mood chips, Charts, Moods
+                item(key = "mood_ribbon") {
+                    val chips = homeState.data?.chips.orEmpty()
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        item {
+                            MoodFilterPill(
+                                label = "All",
+                                selected = activeMoodChip == null,
+                                onClick = { onSelectChip(null) },
+                            )
+                        }
+                        items(chips) { chip ->
+                            MoodFilterPill(
+                                label = chip.label,
+                                selected = activeMoodChip?.label == chip.label,
+                                onClick = {
+                                    if (activeMoodChip?.label == chip.label) onSelectChip(null) else onSelectChip(chip)
+                                },
+                            )
+                        }
+                        item {
+                            MoodFilterPill(
+                                label = "Charts",
+                                selected = false,
+                                onClick = onOpenCharts,
+                            )
+                        }
+                        item {
+                            MoodFilterPill(
+                                label = "Moods",
+                                selected = false,
+                                onClick = onOpenMoods,
+                            )
+                        }
+                    }
+                }
+
+                // "Curated & trending" + Alya Discover Weekly Pastel Gradient Hero Card
+                item(key = "discover_weekly_hero") {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        EditorialSectionHeader(title = "Curated & trending")
+                        DiscoverWeeklyHeroCard(
+                            heroTrack = heroTrack,
+                            isLiked = heroTrack?.id?.let { it in likedIds } == true,
+                            onPlay = {
+                                if (heroTracks.isNotEmpty()) {
+                                    onPlayQueue(heroTracks, false)
+                                } else {
+                                    onOpenCharts()
+                                }
+                            },
+                            onShuffle = {
+                                if (heroTracks.isNotEmpty()) {
+                                    onPlayQueue(heroTracks, true)
+                                } else {
+                                    onOpenMoods()
+                                }
+                            },
+                            onToggleLike = {
+                                heroTrack?.let(onToggleLike)
+                            },
+                            modifier = Modifier.padding(horizontal = 20.dp),
+                        )
+                    }
+                }
+
+                // Live Remote Featured Shelf
+                if (remoteFeaturedShelf != null) {
+                    item(key = remoteFeaturedShelf.id) {
+                        RenderShelf(
+                            shelf = remoteFeaturedShelf,
+                            currentTrackId = currentTrackId,
+                            onPlayTrack = onPlayTrack,
+                            onTrackMore = onTrackMore,
+                            onOpenAlbum = onOpenAlbum,
+                            onOpenArtist = onOpenArtist,
+                            onOpenPlaylist = onOpenPlaylist,
+                            onOpenMood = onOpenMood,
+                            onMoreShelf = onOpenBrowse,
+                            openTrackRows = true,
+                        )
+                    }
+                }
+
+                // Recently Played / Quick Picks
+                if (recentTracks.isNotEmpty()) {
+                    item(key = "recent_shelf") {
+                        Column {
+                            EditorialSectionHeader(
+                                title = "Recently Played",
+                                strapline = "QUICK PICKS",
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 20.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                items(recentTracks.take(12), key = { it.id }) { track ->
+                                    SquareMediaCard(
+                                        title = track.title,
+                                        subtitle = track.artistText,
+                                        artworkUrl = track.artworkUrl,
+                                        seed = track.id,
+                                        onClick = { onPlayTrack(track, recentTracks) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // User Playlists
+                if (playlists.isNotEmpty()) {
+                    item(key = "playlists_shelf") {
+                        Column {
+                            EditorialSectionHeader(
+                                title = "Your Playlists",
+                                strapline = "COLLECTIONS",
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 20.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                items(playlists, key = { it.id }) { pl ->
+                                    SquareMediaCard(
+                                        title = pl.title,
+                                        subtitle = pl.subtitle.ifBlank {
+                                            "${pl.trackCount} ${if (pl.trackCount == 1) "song" else "songs"}"
+                                        },
+                                        artworkUrl = pl.artworkUrl ?: pl.previewArtworks.firstOrNull(),
+                                        seed = pl.id,
+                                        onClick = { onOpenPlaylist(pl) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // On This Device (Open Airy Track Rows)
+                if (localTracks.isNotEmpty()) {
+                    item(key = "local_shelf") {
+                        Column {
+                            EditorialSectionHeader(
+                                title = "On This Device",
+                                strapline = "LOCAL AUDIO · ${localTracks.size} SONGS",
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            localTracks.take(5).forEach { track ->
+                                TrackListRow(
+                                    track = track,
+                                    isPlaying = track.id == currentTrackId,
+                                    openStyle = true,
+                                    onClick = { onPlayTrack(track, localTracks) },
+                                    onMoreClick = { onTrackMore(track) },
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Recommended / YT Music Mixes
+                if (homeState.loading && shelves.isEmpty()) {
+                    item(key = "home_loading") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 36.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(
+                                color = AurisColors.Accent,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(28.dp),
+                            )
+                        }
+                    }
+                } else if (shelves.isEmpty() && homeState.error != null) {
+                    item(key = "home_error") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp)
+                                .softSurface(shape = RoundedCornerShape(16.dp), elevated = isAmoled)
+                                .padding(20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                text = homeState.error,
+                                style = AurisType.EditorialBody.copy(color = AurisColors.InkSecondary),
+                            )
+                            Spacer(Modifier.height(14.dp))
+                            GlassPillButton(
+                                text = "Retry",
+                                leadingIcon = Icons.Rounded.Refresh,
+                                onClick = onRefresh,
+                                testTag = "home_retry_button",
+                            )
+                        }
+                    }
+                } else {
+                    items(shelves, key = { it.id }) { shelf ->
+                        RenderShelf(
+                            shelf = shelf,
+                            currentTrackId = currentTrackId,
+                            onPlayTrack = onPlayTrack,
+                            onTrackMore = onTrackMore,
+                            onOpenAlbum = onOpenAlbum,
+                            onOpenArtist = onOpenArtist,
+                            onOpenPlaylist = onOpenPlaylist,
+                            onOpenMood = onOpenMood,
+                            onMoreShelf = onOpenBrowse,
+                            openTrackRows = true,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeHeaderCircleAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    testTag: String,
+) {
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .testTag(testTag)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.08f), CircleShape)
+                .border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = AurisColors.TextPrimary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun DiscoverWeeklyHeroCard(
+    heroTrack: Track?,
+    isLiked: Boolean,
+    onPlay: () -> Unit,
+    onShuffle: () -> Unit,
+    onToggleLike: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val cardShape = RoundedCornerShape(26.dp)
+    val darkInk = Color(0xFF12101F)
+    val deepButton = Color(0xFF1A1333)
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(172.dp)
+            .clip(cardShape)
+            .background(AurisColors.AlyaHeroCardGradient, cardShape)
+            .border(1.dp, Color.White.copy(alpha = 0.35f), cardShape)
+            .testTag("discover_weekly_hero")
+            .clickable(onClick = onPlay),
+    ) {
+        // Right (~46%) artwork softly blended into the pastel gradient card
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxWidth(0.46f)
+                .fillMaxHeight(),
+        ) {
+            AurisArtwork(
+                url = heroTrack?.artworkUrl,
+                contentDescription = heroTrack?.title ?: "Discover weekly",
+                fallbackRes = R.mipmap.ic_launcher,
+                seed = heroTrack?.id ?: "discover_weekly",
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color.Black.copy(alpha = 0.85f),
+                                    Color.Black,
+                                ),
+                            ),
+                            blendMode = BlendMode.DstIn,
+                        )
+                    },
+            )
+        }
+
+        // Left (~64%) title, subtitle & compact Play / Heart / Shuffle controls
+        Column(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .fillMaxWidth(0.64f)
+                .fillMaxHeight()
+                .padding(start = 20.dp, top = 18.dp, bottom = 16.dp, end = 8.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "Alya Beat",
-                    style = AurisType.WordmarkScript.copy(
-                        fontSize = 26.sp,
+                    text = "Discover weekly",
+                    style = AurisType.SectionEditorial.copy(
+                        fontSize = 18.sp,
+                        lineHeight = 22.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = AurisColors.Ink,
+                        color = darkInk,
                     ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                Text(
+                    text = "Your daily chill mixes & top picks",
+                    style = AurisType.TrackSubtitle.copy(
+                        fontSize = 13.sp,
+                        lineHeight = 17.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = darkInk.copy(alpha = 0.74f),
+                    ),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
+
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                IconButton(
-                    onClick = onOpenSearch,
+                Box(
                     modifier = Modifier
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        .testTag("home_search_button"),
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(deepButton, CircleShape)
+                        .clickable(onClick = onPlay),
+                    contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = "Search",
-                        tint = AurisColors.Ink,
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = "Play Discover weekly",
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp),
                     )
                 }
-                IconButton(
-                    onClick = onOpenSettings,
-                    modifier = Modifier
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        .testTag("top_settings_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Settings,
-                        contentDescription = "Settings",
-                        tint = AurisColors.Ink,
-                    )
-                }
-            }
-        }
 
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .testTag("home_listen_list"),
-            contentPadding = PaddingValues(top = 8.dp, bottom = 148.dp),
-            verticalArrangement = Arrangement.spacedBy(22.dp),
-        ) {
-            if (showEclipseBanner) {
-                item(key = "eclipse_remote_banner") {
-                    RemoteBannerCard(
-                        modifier = Modifier.padding(horizontal = 20.dp),
-                    )
-                }
-            }
-
-            if (remoteConfig != null && remoteConfig.hasNotice) {
-                item(key = "remote_notice_banner") {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp)
-                            .softSurface(
-                                shape = RoundedCornerShape(16.dp),
-                                elevated = isAmoled,
-                                accentBorder = true,
-                            )
-                            .clickable(enabled = remoteConfig.noticeUrl.isNotBlank()) {
-                                runCatching {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(remoteConfig.noticeUrl)))
-                                }
-                            }
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(
-                            text = remoteConfig.noticeTitle.ifBlank { "Alya Beat Update" },
-                            style = AurisType.TrackTitle.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = AurisColors.Accent,
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (remoteConfig.noticeMessage.isNotBlank()) {
-                            Text(
-                                text = remoteConfig.noticeMessage,
-                                style = AurisType.TrackSubtitle.copy(color = AurisColors.Ink),
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Mood & Quick Navigation Filter Ribbon
-            item(key = "mood_ribbon") {
-                val chips = homeState.data?.chips.orEmpty()
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    item {
-                        MoodFilterPill(
-                            label = "All",
-                            selected = activeMoodChip == null,
-                            onClick = { onSelectChip(null) },
-                        )
-                    }
-                    items(chips) { chip ->
-                        MoodFilterPill(
-                            label = chip.label,
-                            selected = activeMoodChip?.label == chip.label,
-                            onClick = {
-                                if (activeMoodChip?.label == chip.label) onSelectChip(null) else onSelectChip(chip)
-                            },
-                        )
-                    }
-                    item {
-                        MoodFilterPill(
-                            label = "Charts",
-                            selected = false,
-                            onClick = onOpenCharts,
-                        )
-                    }
-                    item {
-                        MoodFilterPill(
-                            label = "Moods",
-                            selected = false,
-                            onClick = onOpenMoods,
-                        )
-                    }
-                }
-            }
-
-            // Live Remote Featured Shelf
-            if (remoteFeaturedShelf != null) {
-                item(key = remoteFeaturedShelf.id) {
-                    RenderShelf(
-                        shelf = remoteFeaturedShelf,
-                        currentTrackId = currentTrackId,
-                        onPlayTrack = onPlayTrack,
-                        onTrackMore = onTrackMore,
-                        onOpenAlbum = onOpenAlbum,
-                        onOpenArtist = onOpenArtist,
-                        onOpenPlaylist = onOpenPlaylist,
-                        onOpenMood = onOpenMood,
-                        onMoreShelf = onOpenBrowse,
-                    )
-                }
-            }
-
-            // Recently Played / Quick Picks (Consistent 8% white 16.dp cards)
-            if (recentTracks.isNotEmpty()) {
-                item(key = "recent_shelf") {
-                    Column {
-                        EditorialSectionHeader(
-                            title = "Recently Played",
-                            strapline = "QUICK PICKS",
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 20.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            items(recentTracks.take(12), key = { it.id }) { track ->
-                                SquareMediaCard(
-                                    title = track.title,
-                                    subtitle = track.artistText,
-                                    artworkUrl = track.artworkUrl,
-                                    seed = track.id,
-                                    onClick = { onPlayTrack(track, recentTracks) },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // User Playlists (Consistent 8% white 16.dp cards)
-            if (playlists.isNotEmpty()) {
-                item(key = "playlists_shelf") {
-                    Column {
-                        EditorialSectionHeader(
-                            title = "Your Playlists",
-                            strapline = "COLLECTIONS",
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 20.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            items(playlists, key = { it.id }) { pl ->
-                                SquareMediaCard(
-                                    title = pl.title,
-                                    subtitle = pl.subtitle.ifBlank {
-                                        "${pl.trackCount} ${if (pl.trackCount == 1) "song" else "songs"}"
-                                    },
-                                    artworkUrl = pl.artworkUrl ?: pl.previewArtworks.firstOrNull(),
-                                    seed = pl.id,
-                                    onClick = { onOpenPlaylist(pl) },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // On This Device (Phase 3 TrackListRow)
-            if (localTracks.isNotEmpty()) {
-                item(key = "local_shelf") {
-                    Column {
-                        EditorialSectionHeader(
-                            title = "On This Device",
-                            strapline = "LOCAL AUDIO · ${localTracks.size} SONGS",
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        localTracks.take(5).forEach { track ->
-                            TrackListRow(
-                                track = track,
-                                isPlaying = track.id == currentTrackId,
-                                onClick = { onPlayTrack(track, localTracks) },
-                                onMoreClick = { onTrackMore(track) },
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Recommended / YT Music Mixes
-            val shelves = homeState.data?.shelves.orEmpty()
-            if (homeState.loading && shelves.isEmpty()) {
-                item(key = "home_loading") {
+                if (heroTrack != null) {
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 36.dp),
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(deepButton.copy(alpha = 0.12f), CircleShape)
+                            .clickable(onClick = onToggleLike),
                         contentAlignment = Alignment.Center,
                     ) {
-                        CircularProgressIndicator(
-                            color = AurisColors.Accent,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(28.dp),
+                        Icon(
+                            imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            contentDescription = if (isLiked) "Unlike" else "Like",
+                            tint = if (isLiked) Color(0xFFD81B60) else deepButton,
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                 }
-            } else if (shelves.isEmpty() && homeState.error != null) {
-                item(key = "home_error") {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp)
-                            .softSurface(shape = RoundedCornerShape(16.dp), elevated = isAmoled)
-                            .padding(20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text(
-                            text = homeState.error,
-                            style = AurisType.EditorialBody.copy(color = AurisColors.InkSecondary),
-                        )
-                        Spacer(Modifier.height(14.dp))
-                        GlassPillButton(
-                            text = "Retry",
-                            leadingIcon = Icons.Rounded.Refresh,
-                            onClick = onRefresh,
-                            testTag = "home_retry_button",
-                        )
-                    }
-                }
-            } else {
-                items(shelves, key = { it.id }) { shelf ->
-                    RenderShelf(
-                        shelf = shelf,
-                        currentTrackId = currentTrackId,
-                        onPlayTrack = onPlayTrack,
-                        onTrackMore = onTrackMore,
-                        onOpenAlbum = onOpenAlbum,
-                        onOpenArtist = onOpenArtist,
-                        onOpenPlaylist = onOpenPlaylist,
-                        onOpenMood = onOpenMood,
-                        onMoreShelf = onOpenBrowse,
+
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(deepButton.copy(alpha = 0.12f), CircleShape)
+                        .clickable(onClick = onShuffle),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Shuffle,
+                        contentDescription = "Shuffle mixes",
+                        tint = deepButton,
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }
@@ -427,21 +734,22 @@ private fun MoodFilterPill(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK
-    val shape = RoundedCornerShape(16.dp)
+    val shape = CircleShape
     Box(
         modifier = Modifier
-            .defaultMinSize(minHeight = 48.dp)
+            .defaultMinSize(minHeight = 44.dp)
             .clip(shape)
             .then(
                 if (selected) {
-                    Modifier.background(AurisColors.Accent, shape)
+                    Modifier.background(AurisColors.AlyaAccentGradient, shape)
                 } else {
-                    Modifier.softSurface(shape = shape, elevated = isAmoled)
+                    Modifier
+                        .background(AurisColors.SurfaceCardToken, shape)
+                        .border(1.dp, AurisColors.BorderSubtle, shape)
                 },
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -449,7 +757,7 @@ private fun MoodFilterPill(
             style = AurisType.CapsuleCaps.copy(
                 fontSize = 13.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                color = if (selected) MaterialTheme.colorScheme.onPrimary else AurisColors.Ink,
+                color = if (selected) AurisColors.OnAlyaAccent else Color.White.copy(alpha = 0.78f),
             ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

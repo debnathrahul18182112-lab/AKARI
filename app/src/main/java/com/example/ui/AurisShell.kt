@@ -9,11 +9,14 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import com.example.R
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -51,7 +54,6 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -64,9 +66,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -86,7 +90,6 @@ import com.example.remote.DynamicLabsScreen
 import com.example.ui.account.GoogleAccountSyncHelper
 import com.example.ui.design.AurisArtwork
 import com.example.ui.design.GlassCircleButton
-import com.example.ui.design.softSurface
 import com.example.ui.screens.AddToPlaylistOverlay
 import com.example.ui.screens.AlbumDetailScreen
 import com.example.ui.screens.ArtistDetailScreen
@@ -114,7 +117,6 @@ import com.example.ui.screens.TrackMenuOverlay
 import com.example.ui.screens.UpdateAvailableOverlay
 import com.example.ui.theme.AurisColors
 import com.example.ui.theme.AurisMotion
-import com.example.ui.theme.AurisPaletteTheme
 import com.example.ui.theme.AurisType
 import com.example.ui.theme.LocalHapticsEnabled
 import com.example.update.InAppUpdater
@@ -275,6 +277,7 @@ fun AurisShell(vm: AurisViewModel) {
 
     val activeDetail = detailStack.lastOrNull()
     val currentTrackId = playback.currentTrack?.id
+    val hasMiniPlayer = playback.currentTrack != null
 
     Box(
         modifier = Modifier
@@ -515,6 +518,14 @@ fun AurisShell(vm: AurisViewModel) {
                     onOpenTheme = { vm.openDetail(DetailRoute.Theme) },
                     onOpenSearch = { vm.selectRoom(RoomTab.DISCOVER) },
                     onOpenSettings = { vm.openDetail(DetailRoute.Settings) },
+                    googleEmail = settings.googleEmail,
+                    googleDisplayName = settings.googleDisplayName,
+                    googlePhotoUrl = settings.googlePhotoUrl,
+                    likedIds = likedIds,
+                    hasMiniPlayer = hasMiniPlayer,
+                    onToggleLike = vm::toggleLike,
+                    onPlayQueue = { list, shuf -> vm.playQueue(list, 0, shuf) },
+                    onOpenProfile = { vm.selectRoom(RoomTab.PROFILE) },
                 )
                 RoomTab.DISCOVER -> DiscoverScreen(
                     query = searchQuery,
@@ -540,6 +551,7 @@ fun AurisShell(vm: AurisViewModel) {
                     onOpenBrowse = { bid, p, t -> vm.openDetail(DetailRoute.Browse(bid, p, t)) },
                     onOpenTheme = { vm.openDetail(DetailRoute.Theme) },
                     onOpenSettings = { vm.openDetail(DetailRoute.Settings) },
+                    hasMiniPlayer = hasMiniPlayer,
                 )
                 RoomTab.LIBRARY -> LibraryScreen(
                     playlists = playlists,
@@ -575,6 +587,7 @@ fun AurisShell(vm: AurisViewModel) {
                     onPlayTrack = vm::playTrack,
                     onPlayQueue = { list, shuf -> vm.playQueue(list, 0, shuf) },
                     onTrackMore = vm::openTrackMenu,
+                    hasMiniPlayer = hasMiniPlayer,
                 )
                 RoomTab.PROFILE -> ProfileScreen(
                     settings = settings,
@@ -586,6 +599,7 @@ fun AurisShell(vm: AurisViewModel) {
                     onTrackMore = vm::openTrackMenu,
                     onOpenTheme = { vm.openDetail(DetailRoute.Theme) },
                     onOpenSettings = { vm.openDetail(DetailRoute.Settings) },
+                    hasMiniPlayer = hasMiniPlayer,
                 )
             }
         }
@@ -629,18 +643,41 @@ fun AurisShell(vm: AurisViewModel) {
                 }
             }
 
-            // Floating Bottom Liquid Glass Dock (MiniPlayer + 4-Room Glass Tab Bar)
+            // Non-touchable Bottom Fade Scrim preventing list items from peeking below nav pill or gesture bar
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                Color(0xEB0B0C12),
+                                Color(0xFF0B0C12),
+                            ),
+                        ),
+                    ),
+            ) {
+                Spacer(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .height(156.dp),
+                )
+            }
+
+            // Floating Bottom Obsidian Dock (MiniPlayer + Floating Pill Nav Bar)
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .widthIn(max = 520.dp)
                     .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                if (playback.currentTrack != null) {
+                if (hasMiniPlayer) {
                     MiniPlayerBar(
                         playback = playback,
                         onClick = { vm.setNowPlayingOpen(true) },
@@ -831,19 +868,17 @@ private fun MiniPlayerBar(
     val progress = if (playback.durationMs > 0L) {
         (playback.positionMs.toFloat() / playback.durationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f
-    val arcBg = AurisColors.Hairline
-    val arcAccent = AurisColors.Accent
-    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK ||
-        AurisColors.theme == AurisPaletteTheme.ALYA_OBSIDIAN
+    val arcBg = Color.White.copy(alpha = 0.14f)
+    val arcAccent = AurisColors.AlyaAccentSolid
+    val shape = RoundedCornerShape(20.dp)
     var verticalDrag by remember { mutableFloatStateOf(0f) }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .softSurface(
-                shape = RoundedCornerShape(16.dp),
-                elevated = isAmoled,
-            )
+            .clip(shape)
+            .background(Color(0xF01C1E2A), shape)
+            .border(1.dp, Color.White.copy(alpha = 0.12f), shape)
             .testTag("mini_player_bar")
             .pointerInput(Unit) {
                 detectVerticalDragGestures(
@@ -861,12 +896,12 @@ private fun MiniPlayerBar(
                 )
             }
             .clickable(onClick = onClick)
-            .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            .padding(start = 10.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Circular album artwork with thin active progress ring
+        // Circular 44.dp album artwork inside thin active progress ring
         Box(
-            modifier = Modifier.size(48.dp),
+            modifier = Modifier.size(50.dp),
             contentAlignment = Alignment.Center,
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -891,11 +926,12 @@ private fun MiniPlayerBar(
             AurisArtwork(
                 url = track.artworkUrl,
                 contentDescription = track.title,
+                fallbackRes = R.mipmap.ic_launcher,
                 seed = track.id,
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(44.dp)
                     .clip(CircleShape)
-                    .border(0.75.dp, AurisColors.SoftHighlight, CircleShape),
+                    .border(0.75.dp, Color.White.copy(alpha = 0.16f), CircleShape),
             )
         }
 
@@ -907,7 +943,7 @@ private fun MiniPlayerBar(
                 style = AurisType.TrackTitle.copy(
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
-                    color = AurisColors.Ink,
+                    color = AurisColors.TextPrimary,
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -917,7 +953,7 @@ private fun MiniPlayerBar(
                 text = track.artistText,
                 style = AurisType.TrackSubtitle.copy(
                     fontSize = 12.sp,
-                    color = AurisColors.InkSecondary,
+                    color = AurisColors.TextSecondary,
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -934,9 +970,21 @@ private fun MiniPlayerBar(
                 .clickable(onClick = onTogglePlayPause),
             contentAlignment = Alignment.Center,
         ) {
+            // Subtle Alya Frost-Sakura ambient halo behind the Play/Pause button
+            Canvas(modifier = Modifier.size(46.dp)) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color(0x5CE9B8FF),
+                            Color(0x2EF9A8D4),
+                            Color.Transparent,
+                        ),
+                    ),
+                )
+            }
             Box(
                 modifier = Modifier
-                    .size(38.dp)
+                    .size(40.dp)
                     .clip(CircleShape)
                     .background(AurisColors.AlyaAccentGradient, CircleShape),
                 contentAlignment = Alignment.Center,
@@ -945,7 +993,7 @@ private fun MiniPlayerBar(
                     imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = if (playback.isPlaying) "Pause" else "Play",
                     tint = AurisColors.OnAlyaAccent,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(21.dp),
                 )
             }
         }
@@ -961,8 +1009,8 @@ private fun MiniPlayerBar(
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
                 contentDescription = "Open queue",
-                tint = AurisColors.InkSecondary,
-                modifier = Modifier.size(22.dp),
+                tint = AurisColors.TextSecondary,
+                modifier = Modifier.size(21.dp),
             )
         }
     }
@@ -987,8 +1035,10 @@ private fun FloatingGlassDock(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .height(62.dp)
-            .softSurface(shape = CircleShape, elevated = true, elevation = 8.dp)
+            .height(64.dp)
+            .clip(CircleShape)
+            .background(Color(0xEB1C1E2A), CircleShape)
+            .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
             .padding(5.dp),
     ) {
         val tabW = maxWidth / tabs.size
@@ -1036,9 +1086,29 @@ private fun DockTabItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val iconColor by animateColorAsState(
+        targetValue = if (active) activeContentTint else AurisColors.TextSecondary,
+        animationSpec = AurisMotion.snappy(),
+        label = "dock_icon_tint",
+    )
+    val labelColor by animateColorAsState(
+        targetValue = if (active) activeContentTint else AurisColors.InkTertiary,
+        animationSpec = AurisMotion.snappy(),
+        label = "dock_label_tint",
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (active) 1.06f else 1.0f,
+        animationSpec = AurisMotion.snappy(),
+        label = "dock_item_scale",
+    )
+
     Column(
         modifier = modifier
             .fillMaxHeight()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .testTag("dock_tab_${tab.name.lowercase()}")
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -1051,7 +1121,7 @@ private fun DockTabItem(
         Icon(
             imageVector = icon,
             contentDescription = tab.label,
-            tint = if (active) activeContentTint else AurisColors.InkSecondary,
+            tint = iconColor,
             modifier = Modifier.size(19.dp),
         )
         Spacer(Modifier.height(2.dp))
@@ -1060,7 +1130,8 @@ private fun DockTabItem(
             style = AurisType.MicroCaps.copy(
                 fontSize = 8.sp,
                 letterSpacing = 0.8.sp,
-                color = if (active) activeContentTint else AurisColors.InkTertiary,
+                fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
+                color = labelColor,
             ),
             maxLines = 1,
         )

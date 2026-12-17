@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,10 +11,13 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -21,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -36,12 +41,12 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -93,10 +98,13 @@ fun DiscoverScreen(
     onOpenBrowse: (String, String?, String) -> Unit,
     @Suppress("UNUSED_PARAMETER") onOpenTheme: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
+    hasMiniPlayer: Boolean = false,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK ||
         AurisColors.theme == AurisPaletteTheme.AMOLED_GHOST
+    val navBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val bottomContentPadding = (if (hasMiniPlayer) 168.dp else 104.dp) + navBottomPadding
 
     Column(
         modifier = Modifier
@@ -208,7 +216,7 @@ fun DiscoverScreen(
                 .weight(1f)
                 .fillMaxWidth()
                 .testTag("discover_list"),
-            contentPadding = PaddingValues(top = 12.dp, bottom = 148.dp),
+            contentPadding = PaddingValues(top = 12.dp, bottom = bottomContentPadding),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             // Live query suggestions
@@ -261,24 +269,30 @@ fun DiscoverScreen(
                     ) {
                         items(SearchFilter.entries) { f ->
                             val active = f == filter
-                            val chipShape = RoundedCornerShape(16.dp)
+                            val chipShape = CircleShape
                             Box(
                                 modifier = Modifier
-                                    .defaultMinSize(minHeight = 48.dp)
+                                    .defaultMinSize(minHeight = 44.dp)
                                     .clip(chipShape)
                                     .then(
-                                        if (active) Modifier.background(AurisColors.Accent, chipShape)
-                                        else Modifier.softSurface(shape = chipShape, elevated = isAmoled),
+                                        if (active) {
+                                            Modifier.background(AurisColors.AlyaAccentGradient, chipShape)
+                                        } else {
+                                            Modifier
+                                                .background(AurisColors.SurfaceCardToken, chipShape)
+                                                .border(1.dp, AurisColors.BorderSubtle, chipShape)
+                                        },
                                     )
                                     .clickable { onSelectFilter(f) }
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
                                     text = f.label,
                                     style = AurisType.CapsuleCaps.copy(
                                         fontSize = 13.sp,
-                                        color = if (active) MaterialTheme.colorScheme.onPrimary else AurisColors.Ink,
+                                        fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
+                                        color = if (active) AurisColors.OnAlyaAccent else Color.White.copy(alpha = 0.78f),
                                     ),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,

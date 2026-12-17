@@ -23,6 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -30,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -120,8 +123,142 @@ fun TrackListRow(
     modifier: Modifier = Modifier,
     indexLabel: String? = null,
     isPlaying: Boolean = false,
+    openStyle: Boolean = false,
 ) {
     val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK
+    if (openStyle) {
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 2.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(
+                    color = if (isPlaying) Color(0x14E9B8FF) else Color.Transparent,
+                    shape = RoundedCornerShape(16.dp),
+                )
+                .clickable(onClick = onClick)
+                .padding(start = 8.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (indexLabel != null) {
+                Text(
+                    text = indexLabel,
+                    style = AurisType.MonoData.copy(
+                        fontSize = 12.sp,
+                        color = if (isPlaying) AurisColors.AlyaAccentSolid else AurisColors.TextSecondary,
+                    ),
+                    modifier = Modifier.width(24.dp),
+                )
+            }
+
+            AurisArtwork(
+                url = track.artworkUrl,
+                contentDescription = track.title,
+                seed = track.id,
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .then(
+                        if (isPlaying) {
+                            Modifier.border(1.dp, AurisColors.AlyaAccentSolid.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+                        } else {
+                            Modifier
+                        },
+                    ),
+            )
+
+            Spacer(Modifier.width(12.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = track.title,
+                    style = AurisType.TrackTitle.copy(
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isPlaying) AurisColors.AlyaAccentSolid else AurisColors.TextPrimary,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (track.isExplicit) {
+                        Box(
+                            modifier = Modifier
+                                .padding(end = 6.dp)
+                                .border(0.75.dp, AurisColors.TextSecondary, RoundedCornerShape(4.dp))
+                                .padding(horizontal = 4.dp, vertical = 1.dp),
+                        ) {
+                            Text(
+                                text = "E",
+                                style = AurisType.MicroCaps.copy(
+                                    fontSize = 10.sp,
+                                    lineHeight = 10.sp,
+                                    letterSpacing = 0.sp,
+                                    color = AurisColors.TextSecondary,
+                                ),
+                            )
+                        }
+                    }
+                    Text(
+                        text = buildString {
+                            append(track.artistText)
+                            if (track.durationMs > 0L) {
+                                append(" · ")
+                                append(formatTimeMs(track.durationMs))
+                            }
+                        },
+                        style = AurisType.TrackSubtitle.copy(
+                            fontSize = 12.sp,
+                            color = AurisColors.TextSecondary,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            Spacer(Modifier.width(6.dp))
+
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(
+                        color = if (isPlaying) Color(0x26E9B8FF) else Color.White.copy(alpha = 0.08f),
+                        shape = CircleShape,
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = if (isPlaying) AurisColors.AlyaAccentSolid.copy(alpha = 0.55f) else AurisColors.BorderSubtle,
+                        shape = CircleShape,
+                    )
+                    .clickable(onClick = onClick),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = if (isPlaying) "Pause" else "Play",
+                    tint = if (isPlaying) AurisColors.AlyaAccentSolid else AurisColors.TextPrimary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+
+            IconButton(
+                onClick = onMoreClick,
+                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreVert,
+                    contentDescription = "Track options",
+                    tint = AurisColors.TextSecondary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+        return
+    }
+
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -512,6 +649,7 @@ fun RenderShelf(
     onOpenPlaylist: (PlaylistSummary) -> Unit,
     onOpenMood: (MoodGenreTile) -> Unit,
     onMoreShelf: ((String, String?, String) -> Unit)? = null,
+    openTrackRows: Boolean = false,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         EditorialSectionHeader(
@@ -532,6 +670,7 @@ fun RenderShelf(
                             track = item.track,
                             indexLabel = if (shelf.style == ShelfStyle.RANKED_SONGS) "%02d".format(idx + 1) else null,
                             isPlaying = item.track.id == currentTrackId,
+                            openStyle = openTrackRows,
                             onClick = { onPlayTrack(item.track, songs.ifEmpty { listOf(item.track) }) },
                             onMoreClick = { onTrackMore(item.track) },
                         )
