@@ -377,6 +377,7 @@ class PlaybackService : MediaSessionService() {
         wifiLock = null
         serviceScope.cancel()
         player?.removeListener(keepAliveListener)
+        player?.volume = 1f
         val app = application as? AurisApp
         app?.playbackController?.detachPlayer()
         mediaSession?.release()
@@ -494,6 +495,7 @@ class PlaybackService : MediaSessionService() {
         }
 
         override fun play() {
+            controller.ensureNormalVolumeIfNotFading()
             if (playbackState == Player.STATE_IDLE ||
                 mediaItemCount == 0 ||
                 controller.state.value.error != null

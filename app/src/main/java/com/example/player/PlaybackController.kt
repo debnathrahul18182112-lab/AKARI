@@ -81,6 +81,12 @@ class PlaybackController(
     val state: StateFlow<PlaybackState> = _state.asStateFlow()
     val visualizerLevels: StateFlow<FloatArray> = equaliserProcessor.visualizerLevels
 
+    private val _sleepTimerRemainingMs = MutableStateFlow<Long?>(null)
+    val sleepTimerRemainingMs: StateFlow<Long?> = _sleepTimerRemainingMs.asStateFlow()
+
+    private val _sleepTimerEndOfTrack = MutableStateFlow(false)
+    val sleepTimerEndOfTrack: StateFlow<Boolean> = _sleepTimerEndOfTrack.asStateFlow()
+
     private data class CachedResolution(
         val stream: PlayableStream,
         val resolvedAtMs: Long,
@@ -98,6 +104,9 @@ class PlaybackController(
     private var radioJob: Job? = null
     private var prefetchJob: Job? = null
     private var stageNextJob: Job? = null
+    private var sleepTimerJob: Job? = null
+    @Volatile
+    private var sleepTimerFadeMultiplier: Float = 1f
     private var prefetchedForTrackId: String? = null
     private var consecutiveFailures: Int = 0
     private var lastRecordedTrackId: String? = null
@@ -457,7 +466,126 @@ class PlaybackController(
             interruptedByNetwork = false
             player.pause()
         } else {
+            ensureNormalVolumeIfNotFading()
             player.play()
+        }
+    }
+
+    fun ensureNormalVolumeIfNotFading() {
+        val rem = _sleepTimerRemainingMs.value
+        if (rem == null || rem > SLEEP_FADE_MS) {
+            sleepTimerFadeMultiplier = 1f
+            exoPlayer?.volume = 1f
+        }
+    }
+
+    fun setSleepTimerMinutes(minutes: Int) {
+        if (minutes <= 0) {
+            cancelSleepTimer()
+            return
+        }
+        sleepTimerJob?.cancel()
+        sleepTimerFadeMultiplier = 1f
+        _sleepTimerEndOfTrack.value = false
+        val totalMs = minutes.toLong() * 60_000L
+        _sleepTimerRemainingMs.value = totalMs
+
+        sleepTimerJob = scope.launch(Dispatchers.Main) {
+            exoPlayer?.volume = 1f
+            val deadlineMs = SystemClock.elapsedRealtime() + totalMs
+            while (isActive) {
+                val remaining = (deadlineMs - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+                _sleepTimerRemainingMs.value = remaining
+                if (remaining <= 0L) break
+                if (remaining <= SLEEP_FADE_MS) {
+                    val frac = (remaining.toFloat() / SLEEP_FADE_MS.toFloat()).coerceIn(0f, 1f)
+                    sleepTimerFadeMultiplier = frac
+                    exoPlayer?.volume = frac
+                    delay(50L)
+                } else {
+                    if (sleepTimerFadeMultiplier != 1f) {
+                        sleepTimerFadeMultiplier = 1f
+                        exoPlayer?.volume = 1f
+                    }
+                    delay(minOf(250L, remaining - SLEEP_FADE_MS))
+                }
+            }
+            completeSleepTimerExpiry()
+        }
+    }
+
+    fun setSleepTimerEndOfTrack() {
+        val track = _state.value.currentTrack
+        if (track == null) {
+            cancelSleepTimer()
+            return
+        }
+        sleepTimerJob?.cancel()
+        sleepTimerFadeMultiplier = 1f
+        _sleepTimerEndOfTrack.value = true
+        removeStagedNextFromPlayer()
+
+        sleepTimerJob = scope.launch(Dispatchers.Main) {
+            exoPlayer?.volume = 1f
+            while (isActive) {
+                val st = _state.value
+                val activeTrack = st.currentTrack
+                if (activeTrack == null || activeTrack.id != track.id) {
+                    cancelSleepTimer()
+                    return@launch
+                }
+                val player = exoPlayer
+                val dur = (player?.duration?.takeIf { it > 0L && it != C.TIME_UNSET } ?: st.durationMs).coerceAtLeast(0L)
+                val pos = (player?.currentPosition ?: st.positionMs).coerceAtLeast(0L)
+                if (dur > 0L) {
+                    val rem = (dur - pos).coerceAtLeast(0L)
+                    _sleepTimerRemainingMs.value = rem
+                    if (rem <= SLEEP_FADE_MS && dur > SLEEP_FADE_MS + 500L && (player?.isPlaying == true || st.isPlaying)) {
+                        val frac = (rem.toFloat() / SLEEP_FADE_MS.toFloat()).coerceIn(0f, 1f)
+                        sleepTimerFadeMultiplier = frac
+                        player?.volume = frac
+                        if (rem <= 80L) {
+                            completeSleepTimerExpiry()
+                            return@launch
+                        }
+                        delay(50L)
+                    } else {
+                        if (sleepTimerFadeMultiplier != 1f) {
+                            sleepTimerFadeMultiplier = 1f
+                        }
+                        delay(250L)
+                    }
+                } else {
+                    _sleepTimerRemainingMs.value = null
+                    delay(250L)
+                }
+            }
+        }
+    }
+
+    fun cancelSleepTimer() {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        sleepTimerFadeMultiplier = 1f
+        _sleepTimerRemainingMs.value = null
+        _sleepTimerEndOfTrack.value = false
+        scope.launch(Dispatchers.Main) {
+            exoPlayer?.volume = 1f
+        }
+    }
+
+    private suspend fun completeSleepTimerExpiry() {
+        withContext(Dispatchers.Main) {
+            sleepTimerFadeMultiplier = 0f
+            exoPlayer?.volume = 0f
+            interruptedByNetwork = false
+            exoPlayer?.pause()
+            _state.update { it.copy(isPlaying = false) }
+            sleepTimerFadeMultiplier = 1f
+            exoPlayer?.volume = 1f
+            _sleepTimerRemainingMs.value = null
+            _sleepTimerEndOfTrack.value = false
+            sleepTimerJob = null
         }
     }
 
@@ -738,6 +866,20 @@ class PlaybackController(
     }
 
     private fun onTrackEnded() {
+        if (_sleepTimerEndOfTrack.value) {
+            sleepTimerJob?.cancel()
+            sleepTimerJob = null
+            sleepTimerFadeMultiplier = 1f
+            _sleepTimerRemainingMs.value = null
+            _sleepTimerEndOfTrack.value = false
+            exoPlayer?.let { p ->
+                p.pause()
+                p.seekTo(0L)
+                p.volume = 1f
+            }
+            _state.update { it.copy(isPlaying = false, positionMs = 0L) }
+            return
+        }
         val st = _state.value
         if (st.repeatMode == RepeatMode.ONE) {
             exoPlayer?.seekTo(0L)
@@ -1211,17 +1353,20 @@ class PlaybackController(
                     }
 
                     val fadeSec = settingsStore.state.value.crossfadeSeconds
-                    if (fadeSec > 0 && dur > fadeSec * 2000L && player.isPlaying) {
+                    val baseVol = if (fadeSec > 0 && dur > fadeSec * 2000L && player.isPlaying) {
                         val remainMs = dur - pos
                         val fadeMs = fadeSec * 1000L
-                        val vol = when {
+                        when {
                             remainMs in 1..fadeMs -> (remainMs.toFloat() / fadeMs).coerceIn(0.05f, 1f)
                             pos in 0..fadeMs -> (pos.toFloat() / fadeMs).coerceIn(0.15f, 1f)
                             else -> 1f
                         }
-                        player.volume = vol
-                    } else if (player.volume != 1f) {
-                        player.volume = 1f
+                    } else {
+                        1f
+                    }
+                    val targetVol = (baseVol * sleepTimerFadeMultiplier).coerceIn(0f, 1f)
+                    if (player.volume != targetVol) {
+                        player.volume = targetVol
                     }
 
                     val current = _state.value.currentTrack
@@ -1361,7 +1506,7 @@ class PlaybackController(
     private fun maybeStageNextInExoPlayer(posMs: Long, durMs: Long) {
         val st = _state.value
         val current = st.currentTrack ?: return
-        if (st.repeatMode == RepeatMode.ONE || st.queue.isEmpty()) {
+        if (st.repeatMode == RepeatMode.ONE || st.queue.isEmpty() || _sleepTimerEndOfTrack.value) {
             if (stagedNextTrackId != null) removeStagedNextFromPlayer()
             return
         }
@@ -1551,6 +1696,7 @@ class PlaybackController(
         const val RECOVERY_WINDOW_MS = 180_000L
         const val ZERO_GAP_LEAD_MS = 35_000L
         const val STALL_RECOVERY_TIMEOUT_MS = 12_000L
+        const val SLEEP_FADE_MS = 3_000L
         const val STREAM_EXPIRY_SAFETY_MS = 90_000L
         const val MAX_SAAVN_CACHE_AGE_MS = 45 * 60_000L
         const val MAX_YT_CACHE_AGE_MS = 20 * 60_000L

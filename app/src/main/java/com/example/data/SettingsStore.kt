@@ -66,6 +66,17 @@ data class AurisSettings(
             "ytmusic",
             "embedded",
         )
+
+        val VALID_LIBRARY_SORTS = setOf(
+            "title",
+            "title_desc",
+            "artist",
+            "recent",
+            "duration",
+        )
+
+        fun normalizeLibrarySort(id: String?): String =
+            if (id != null && id in VALID_LIBRARY_SORTS) id else "title"
     }
 }
 
@@ -120,13 +131,16 @@ class SettingsStore(context: Context) {
             }
             ?: BuildConfig.GITHUB_REPO,
         remoteConfigUrl = prefs.getString("remote_config_url", "") ?: "",
-        librarySortOrder = prefs.getString("library_sort_order", "title") ?: "title",
+        librarySortOrder = AurisSettings.normalizeLibrarySort(prefs.getString("library_sort_order", "title")),
         libraryGridView = prefs.getBoolean("library_grid_view", false),
         albumsGridView = prefs.getBoolean("albums_grid_view", true),
     )
 
     fun update(transform: (AurisSettings) -> AurisSettings) {
-        val updated = transform(_state.value)
+        val transformed = transform(_state.value)
+        val updated = transformed.copy(
+            librarySortOrder = AurisSettings.normalizeLibrarySort(transformed.librarySortOrder),
+        )
         _state.value = updated
         prefs.edit()
             .putBoolean("welcome_done", updated.welcomeDone)

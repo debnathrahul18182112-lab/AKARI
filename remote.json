@@ -1,10 +1,10 @@
 {
-  "latestVersion": "3.1.4",
-  "latestVersionCode": 3810013,
+  "latestVersion": "3.1.5",
+  "latestVersionCode": 3810014,
   "releaseNotes": [
-    "Redesigned Home and Search screens with uniform 16dp 8% white cards and unified result rows",
-    "Organized Settings into clean categories (Theme & Appearance, Audio & Playback, Account & Stats with Member Card, Library & Privacy, Labs, Updates & About)",
-    "Streamlined first-launch Onboarding on the Crimson gradient with clean Plus Jakarta Sans typography"
+    "Added Sleep Timer with 15/30/45/60 min presets, End of Current Track mode, smooth 3-second volume fade-out, and live countdown pill in Now Playing",
+    "Added Title Z–A sort option alongside Title A–Z, Artist, Recently Added, and Duration across Songs, Albums, Artists, Folders, and Genres",
+    "Polished 100% solid opaque sort menus and Sleep Timer bottom sheet with 48dp touch targets and persisted view states"
   ],
   "apkUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk",
   "downloadUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk"

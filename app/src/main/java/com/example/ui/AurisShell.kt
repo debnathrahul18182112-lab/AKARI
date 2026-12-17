@@ -131,6 +131,8 @@ import java.util.Locale
 fun AurisShell(vm: AurisViewModel) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val playback by vm.playback.collectAsStateWithLifecycle()
+    val sleepTimerRemainingMs by vm.sleepTimerRemainingMs.collectAsStateWithLifecycle()
+    val sleepTimerEndOfTrack by vm.sleepTimerEndOfTrack.collectAsStateWithLifecycle()
     val selectedRoom by vm.selectedRoom.collectAsStateWithLifecycle()
     val detailStack by vm.detailStack.collectAsStateWithLifecycle()
     val nowPlayingOpen by vm.nowPlayingOpen.collectAsStateWithLifecycle()
@@ -686,6 +688,8 @@ fun AurisShell(vm: AurisViewModel) {
                 wallpaperPresetId = settings.wallpaperPresetId,
                 wallpaperPath = settings.wallpaperPath,
                 wallpaperDim = settings.wallpaperDim,
+                sleepTimerRemainingMs = sleepTimerRemainingMs,
+                sleepTimerEndOfTrack = sleepTimerEndOfTrack,
                 onClose = { vm.setNowPlayingOpen(false) },
                 onCycleTreatment = vm::cycleArtworkTreatment,
                 onTogglePlayPause = vm::togglePlayPause,
@@ -702,6 +706,9 @@ fun AurisShell(vm: AurisViewModel) {
                     vm.setNowPlayingOpen(false)
                     vm.openDetail(DetailRoute.Equaliser)
                 },
+                onSetSleepTimerMinutes = vm::setSleepTimerMinutes,
+                onSetSleepTimerEndOfTrack = vm::setSleepTimerEndOfTrack,
+                onCancelSleepTimer = vm::cancelSleepTimer,
                 onOpenMore = vm::openTrackMenu,
                 onOpenArtist = { id, name -> vm.openDetail(DetailRoute.Artist(id, name)) },
             )

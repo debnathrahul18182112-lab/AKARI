@@ -66,6 +66,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -100,14 +101,15 @@ private enum class LibraryTab(val label: String) {
 }
 
 private enum class LibrarySortMode(val id: String, val label: String) {
-    TITLE("title", "Title A–Z"),
+    TITLE_ASC("title", "Title A–Z"),
+    TITLE_DESC("title_desc", "Title Z–A"),
     ARTIST("artist", "Artist"),
     RECENT("recent", "Recently Added"),
     DURATION("duration", "Duration"),
     ;
 
     companion object {
-        fun byId(id: String): LibrarySortMode = entries.firstOrNull { it.id == id } ?: TITLE
+        fun byId(id: String): LibrarySortMode = entries.firstOrNull { it.id == id } ?: TITLE_ASC
     }
 }
 
@@ -184,11 +186,11 @@ fun LibraryScreen(
     onPlayQueue: (List<Track>, Boolean) -> Unit,
     onTrackMore: (Track) -> Unit,
 ) {
-    var selectedTabIndex by remember { mutableIntStateOf(0) }
+    var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
 
-    val selectedTab = LibraryTab.entries[selectedTabIndex]
+    val selectedTab = LibraryTab.entries[selectedTabIndex.coerceIn(0, LibraryTab.entries.lastIndex)]
     val sortMode = LibrarySortMode.byId(sortOrderId)
 
     val allLibraryTracks = remember(localTracks, likedTracks) {
@@ -197,7 +199,8 @@ fun LibraryScreen(
 
     val sortedSongs = remember(allLibraryTracks, sortMode) {
         when (sortMode) {
-            LibrarySortMode.TITLE -> allLibraryTracks.sortedBy { it.title.lowercase() }
+            LibrarySortMode.TITLE_ASC -> allLibraryTracks.sortedBy { it.title.lowercase() }
+            LibrarySortMode.TITLE_DESC -> allLibraryTracks.sortedByDescending { it.title.lowercase() }
             LibrarySortMode.ARTIST -> allLibraryTracks.sortedWith(
                 compareBy<Track> { it.artistText.lowercase() }.thenBy { it.title.lowercase() },
             )
@@ -242,8 +245,11 @@ fun LibraryScreen(
             }
         val combined = grouped + extraSaved
         when (sortMode) {
-            LibrarySortMode.TITLE -> combined.sortedBy { it.title.lowercase() }
-            LibrarySortMode.ARTIST -> combined.sortedBy { it.artist.lowercase() }
+            LibrarySortMode.TITLE_ASC -> combined.sortedBy { it.title.lowercase() }
+            LibrarySortMode.TITLE_DESC -> combined.sortedByDescending { it.title.lowercase() }
+            LibrarySortMode.ARTIST -> combined.sortedWith(
+                compareBy<LibraryAlbumEntry> { it.artist.lowercase() }.thenBy { it.title.lowercase() },
+            )
             LibrarySortMode.RECENT -> combined.sortedByDescending { it.addedAtMs }
             LibrarySortMode.DURATION -> combined.sortedByDescending { it.durationMs }
         }
@@ -264,7 +270,13 @@ fun LibraryScreen(
                 )
             }
         when (sortMode) {
-            LibrarySortMode.TITLE, LibrarySortMode.ARTIST -> grouped.sortedBy { it.displayName.lowercase() }
+            LibrarySortMode.TITLE_ASC -> grouped.sortedBy { it.displayName.lowercase() }
+            LibrarySortMode.TITLE_DESC -> grouped.sortedByDescending { it.displayName.lowercase() }
+            LibrarySortMode.ARTIST -> grouped.sortedWith(
+                compareBy<LibraryFolderEntry> {
+                    it.tracks.firstOrNull()?.artistText?.lowercase() ?: it.displayName.lowercase()
+                }.thenBy { it.displayName.lowercase() },
+            )
             LibrarySortMode.RECENT -> grouped.sortedByDescending { it.addedAtMs }
             LibrarySortMode.DURATION -> grouped.sortedByDescending { it.durationMs }
         }
@@ -303,7 +315,8 @@ fun LibraryScreen(
             }
         val combined = grouped + extraSaved
         when (sortMode) {
-            LibrarySortMode.TITLE, LibrarySortMode.ARTIST -> combined.sortedBy { it.name.lowercase() }
+            LibrarySortMode.TITLE_ASC, LibrarySortMode.ARTIST -> combined.sortedBy { it.name.lowercase() }
+            LibrarySortMode.TITLE_DESC -> combined.sortedByDescending { it.name.lowercase() }
             LibrarySortMode.RECENT -> combined.sortedByDescending { it.addedAtMs }
             LibrarySortMode.DURATION -> combined.sortedByDescending { it.durationMs }
         }
@@ -322,8 +335,16 @@ fun LibraryScreen(
                 )
             }
         when (sortMode) {
-            LibrarySortMode.TITLE, LibrarySortMode.ARTIST -> grouped.sortedWith(
+            LibrarySortMode.TITLE_ASC -> grouped.sortedWith(
                 compareBy<LibraryGenreEntry> { it.name == "Unknown Genre" }.thenBy { it.name.lowercase() },
+            )
+            LibrarySortMode.TITLE_DESC -> grouped.sortedWith(
+                compareBy<LibraryGenreEntry> { it.name == "Unknown Genre" }.thenByDescending { it.name.lowercase() },
+            )
+            LibrarySortMode.ARTIST -> grouped.sortedWith(
+                compareBy<LibraryGenreEntry> { it.name == "Unknown Genre" }
+                    .thenBy { it.tracks.firstOrNull()?.artistText?.lowercase() ?: it.name.lowercase() }
+                    .thenBy { it.name.lowercase() },
             )
             LibrarySortMode.RECENT -> grouped.sortedByDescending { it.addedAtMs }
             LibrarySortMode.DURATION -> grouped.sortedByDescending { it.durationMs }
@@ -1072,24 +1093,40 @@ private fun LibraryHeaderControlsRow(
             overflow = TextOverflow.Ellipsis,
         )
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             Box {
-                IconButton(
-                    onClick = onOpenSortMenu,
+                Row(
                     modifier = Modifier
                         .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        .testTag("library_sort_button"),
+                        .clip(RoundedCornerShape(24.dp))
+                        .testTag("library_sort_button")
+                        .clickable(onClick = onOpenSortMenu)
+                        .padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.SwapVert,
                         contentDescription = "Sort library items",
                         tint = AurisColors.Ink,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Text(
+                        text = sortMode.label,
+                        style = AurisType.TrackSubtitle.copy(
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = AurisColors.InkSecondary,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 DropdownMenu(
                     expanded = sortMenuExpanded,
                     onDismissRequest = onDismissSortMenu,
                     containerColor = AurisColors.SurfaceElevated,
+                    modifier = Modifier.background(AurisColors.SurfaceElevated),
                 ) {
                     LibrarySortMode.entries.forEach { mode ->
                         val active = mode == sortMode
@@ -1102,6 +1139,8 @@ private fun LibraryHeaderControlsRow(
                                         fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                         color = if (active) AurisColors.Accent else AurisColors.Ink,
                                     ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             },
                             trailingIcon = if (active) {
@@ -1115,6 +1154,9 @@ private fun LibraryHeaderControlsRow(
                                 }
                             } else null,
                             onClick = { onSelectSort(mode) },
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("library_sort_option_${mode.id}"),
                         )
                     }
                 }
@@ -1337,6 +1379,7 @@ private fun UserPlaylistRow(
                 expanded = menuOpen,
                 onDismissRequest = { menuOpen = false },
                 containerColor = AurisColors.SurfaceElevated,
+                modifier = Modifier.background(AurisColors.SurfaceElevated),
             ) {
                 DropdownMenuItem(
                     text = { Text("Open playlist", style = AurisType.TrackTitle) },
@@ -1344,6 +1387,7 @@ private fun UserPlaylistRow(
                         menuOpen = false
                         onClick()
                     },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 )
                 DropdownMenuItem(
                     text = { Text("Delete playlist", style = AurisType.TrackTitle) },
@@ -1358,6 +1402,7 @@ private fun UserPlaylistRow(
                         menuOpen = false
                         onDelete()
                     },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 )
             }
         }
@@ -1451,21 +1496,25 @@ private fun AlbumCoverGridCard(
                     expanded = menuOpen,
                     onDismissRequest = { menuOpen = false },
                     containerColor = AurisColors.SurfaceElevated,
+                    modifier = Modifier.background(AurisColors.SurfaceElevated),
                 ) {
                     DropdownMenuItem(
                         text = { Text("Play", style = AurisType.TrackTitle) },
                         leadingIcon = { Icon(Icons.Rounded.PlayArrow, null, tint = AurisColors.Ink) },
                         onClick = { menuOpen = false; onPlay() },
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                     )
                     DropdownMenuItem(
                         text = { Text("Shuffle", style = AurisType.TrackTitle) },
                         leadingIcon = { Icon(Icons.Rounded.Shuffle, null, tint = AurisColors.Ink) },
                         onClick = { menuOpen = false; onShuffle() },
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                     )
                     DropdownMenuItem(
                         text = { Text("View Album", style = AurisType.TrackTitle) },
                         leadingIcon = { Icon(Icons.Rounded.Album, null, tint = AurisColors.Ink) },
                         onClick = { menuOpen = false; onOpen() },
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                     )
                 }
             }
@@ -1539,18 +1588,22 @@ private fun AlbumListRow(
                 expanded = menuOpen,
                 onDismissRequest = { menuOpen = false },
                 containerColor = AurisColors.SurfaceElevated,
+                modifier = Modifier.background(AurisColors.SurfaceElevated),
             ) {
                 DropdownMenuItem(
                     text = { Text("Play", style = AurisType.TrackTitle) },
                     onClick = { menuOpen = false; onPlay() },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 )
                 DropdownMenuItem(
                     text = { Text("Shuffle", style = AurisType.TrackTitle) },
                     onClick = { menuOpen = false; onShuffle() },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 )
                 DropdownMenuItem(
                     text = { Text("View Album", style = AurisType.TrackTitle) },
                     onClick = { menuOpen = false; onOpen() },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 )
             }
         }

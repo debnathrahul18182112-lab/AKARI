@@ -115,6 +115,8 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
     val settings: StateFlow<AurisSettings> = app.settingsStore.state
     val playback: StateFlow<PlaybackState> = app.playbackController.state
     val visualizerLevels: StateFlow<FloatArray> = app.playbackController.visualizerLevels
+    val sleepTimerRemainingMs: StateFlow<Long?> = app.playbackController.sleepTimerRemainingMs
+    val sleepTimerEndOfTrack: StateFlow<Boolean> = app.playbackController.sleepTimerEndOfTrack
 
     val likedTracks: StateFlow<List<Track>> = app.libraryRepository.likedTracks
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -829,6 +831,9 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
     fun moveQueueItem(from: Int, to: Int) = app.playbackController.moveQueueItem(from, to)
     fun clearQueue() = app.playbackController.clearQueue()
     fun startRadio(track: Track) = app.playbackController.startRadio(track)
+    fun setSleepTimerMinutes(minutes: Int) = app.playbackController.setSleepTimerMinutes(minutes)
+    fun setSleepTimerEndOfTrack() = app.playbackController.setSleepTimerEndOfTrack()
+    fun cancelSleepTimer() = app.playbackController.cancelSleepTimer()
 
     // Library mutations
     fun toggleLike(track: Track) {

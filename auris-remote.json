@@ -1,9 +1,9 @@
 {
   "githubOwner": "eclipse-lab-dev",
   "githubRepo": "eclipse-lab-dev/AKARI",
-  "latestVersion": "3.1.4",
-  "latestVersionCode": 3810013,
-  "releaseNotes": "AKARI v3.1.4: Phase 4 Home & Search redesign, category-based Settings with Account & Stats/Member Card & Labs, and streamlined Crimson Onboarding.",
+  "latestVersion": "3.1.5",
+  "latestVersionCode": 3810014,
+  "releaseNotes": "AKARI v3.1.5: Phase 5 Sleep Timer with smooth 3s fade-out, End of Current Track mode, live Now Playing countdown pill, and Title Z–A Library sort polish.",
   "apkUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk",
   "downloadUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk",
   "noticeTitle": "",

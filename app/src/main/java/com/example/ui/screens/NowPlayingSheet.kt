@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Equalizer
@@ -48,6 +49,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -59,6 +61,7 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -133,6 +136,8 @@ fun NowPlayingSheet(
     wallpaperPresetId: String = "none",
     wallpaperPath: String = "",
     wallpaperDim: Float = 0.58f,
+    sleepTimerRemainingMs: Long? = null,
+    sleepTimerEndOfTrack: Boolean = false,
     onClose: () -> Unit,
     onCycleTreatment: () -> Unit,
     onTogglePlayPause: () -> Unit,
@@ -146,6 +151,9 @@ fun NowPlayingSheet(
     onOpenLyrics: () -> Unit,
     onOpenQueue: () -> Unit,
     onOpenEqualiser: () -> Unit = {},
+    onSetSleepTimerMinutes: (Int) -> Unit = {},
+    onSetSleepTimerEndOfTrack: () -> Unit = {},
+    onCancelSleepTimer: () -> Unit = {},
     onOpenMore: (Track) -> Unit,
     onOpenArtist: (String, String) -> Unit,
 ) {
@@ -155,6 +163,8 @@ fun NowPlayingSheet(
     val haptics = LocalHapticsEnabled.current
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var menuExpanded by remember { mutableStateOf(false) }
+    var showSleepTimerSheet by remember { mutableStateOf(false) }
+    val sleepTimerActive = sleepTimerEndOfTrack || sleepTimerRemainingMs != null
 
     val customWallpaperFile = remember(wallpaperPath) {
         if (wallpaperPath.isNotBlank()) File(wallpaperPath).takeIf { it.exists() } else null
@@ -319,6 +329,48 @@ fun NowPlayingSheet(
                         DropdownMenuItem(
                             text = {
                                 Text(
+                                    text = "Sleep Timer",
+                                    style = AurisType.TrackTitle.copy(
+                                        fontSize = 14.sp,
+                                        color = if (sleepTimerActive) AurisColors.Accent else AurisColors.Ink,
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Timer,
+                                    contentDescription = null,
+                                    tint = if (sleepTimerActive) AurisColors.Accent else AurisColors.Ink,
+                                )
+                            },
+                            trailingIcon = if (sleepTimerActive) {
+                                {
+                                    Text(
+                                        text = when {
+                                            sleepTimerEndOfTrack -> "End"
+                                            sleepTimerRemainingMs != null -> formatSleepTimerCountdown(sleepTimerRemainingMs)
+                                            else -> ""
+                                        },
+                                        style = AurisType.MonoData.copy(
+                                            fontSize = 12.sp,
+                                            color = AurisColors.Accent,
+                                        ),
+                                    )
+                                }
+                            } else null,
+                            onClick = {
+                                menuExpanded = false
+                                showSleepTimerSheet = true
+                            },
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("np_sleep_timer_menu_item"),
+                        )
+                        DropdownMenuItem(
+                            text = {
+                                Text(
                                     text = "Track Info & Options",
                                     style = AurisType.TrackTitle.copy(fontSize = 14.sp),
                                     maxLines = 1,
@@ -336,6 +388,7 @@ fun NowPlayingSheet(
                                 menuExpanded = false
                                 onOpenMore(track)
                             },
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                         )
                     }
                 }
@@ -461,41 +514,97 @@ fun NowPlayingSheet(
                     )
                 }
 
-                // Unobtrusive 1-tap Lyrics access chip (48dp touch area)
-                Box(
-                    modifier = Modifier
-                        .defaultMinSize(minWidth = 96.dp, minHeight = 48.dp)
-                        .clip(RoundedCornerShape(24.dp))
-                        .testTag("np_lyrics_button")
-                        .clickable(onClick = onOpenLyrics),
-                    contentAlignment = Alignment.Center,
+                // Unobtrusive 1-tap Lyrics chip + optional Sleep Timer countdown pill (48dp touch area)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
+                    Box(
                         modifier = Modifier
-                            .softSurface(
-                                shape = RoundedCornerShape(20.dp),
-                                elevated = isAmoled,
-                            )
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            .defaultMinSize(minWidth = 96.dp, minHeight = 48.dp)
+                            .clip(RoundedCornerShape(24.dp))
+                            .testTag("np_lyrics_button")
+                            .clickable(onClick = onOpenLyrics),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Lyrics,
-                            contentDescription = null,
-                            tint = AurisColors.Accent,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Text(
-                            text = "Lyrics",
-                            style = AurisType.TrackTitle.copy(
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = AurisColors.Ink,
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Row(
+                            modifier = Modifier
+                                .softSurface(
+                                    shape = RoundedCornerShape(20.dp),
+                                    elevated = isAmoled,
+                                )
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Lyrics,
+                                contentDescription = null,
+                                tint = AurisColors.Accent,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = "Lyrics",
+                                style = AurisType.TrackTitle.copy(
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = AurisColors.Ink,
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+
+                    if (sleepTimerActive) {
+                        val timerLabel = when {
+                            sleepTimerEndOfTrack && sleepTimerRemainingMs != null && sleepTimerRemainingMs > 0L ->
+                                "Timer • ${formatSleepTimerCountdown(sleepTimerRemainingMs)}"
+                            sleepTimerEndOfTrack -> "Timer • End of Track"
+                            sleepTimerRemainingMs != null ->
+                                "Timer • ${formatSleepTimerCountdown(sleepTimerRemainingMs)}"
+                            else -> "Timer"
+                        }
+                        Box(
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 96.dp, minHeight = 48.dp)
+                                .clip(RoundedCornerShape(24.dp))
+                                .testTag("np_sleep_timer_pill")
+                                .clickable {
+                                    if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                    showSleepTimerSheet = true
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .softSurface(
+                                        shape = RoundedCornerShape(20.dp),
+                                        elevated = isAmoled,
+                                        accentBorder = true,
+                                    )
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Timer,
+                                    contentDescription = null,
+                                    tint = AurisColors.Accent,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = timerLabel,
+                                    style = AurisType.TrackTitle.copy(
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = AurisColors.Ink,
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -628,6 +737,26 @@ fun NowPlayingSheet(
                     )
                 }
             }
+        }
+
+        if (showSleepTimerSheet) {
+            SleepTimerSheet(
+                sleepTimerRemainingMs = sleepTimerRemainingMs,
+                sleepTimerEndOfTrack = sleepTimerEndOfTrack,
+                onDismiss = { showSleepTimerSheet = false },
+                onSelectMinutes = { mins ->
+                    onSetSleepTimerMinutes(mins)
+                    showSleepTimerSheet = false
+                },
+                onSelectEndOfTrack = {
+                    onSetSleepTimerEndOfTrack()
+                    showSleepTimerSheet = false
+                },
+                onTurnOff = {
+                    onCancelSleepTimer()
+                    showSleepTimerSheet = false
+                },
+            )
         }
     }
 }
@@ -912,6 +1041,206 @@ private fun formatTimeMs(ms: Long): String {
     val mins = totalSec / 60L
     val secs = totalSec % 60L
     return "$mins:${secs.toString().padStart(2, '0')}"
+}
+
+private fun formatSleepTimerCountdown(ms: Long): String {
+    val totalSec = ((ms + 999L) / 1000L).coerceAtLeast(0L)
+    val hours = totalSec / 3600L
+    val mins = (totalSec % 3600L) / 60L
+    val secs = totalSec % 60L
+    return if (hours > 0L) {
+        "$hours:${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}"
+    } else {
+        "$mins:${secs.toString().padStart(2, '0')}"
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SleepTimerSheet(
+    sleepTimerRemainingMs: Long?,
+    sleepTimerEndOfTrack: Boolean,
+    onDismiss: () -> Unit,
+    onSelectMinutes: (Int) -> Unit,
+    onSelectEndOfTrack: () -> Unit,
+    onTurnOff: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK
+    val active = sleepTimerEndOfTrack || sleepTimerRemainingMs != null
+    val presets = listOf(15, 30, 45, 60)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = AurisColors.SurfaceElevated,
+        contentColor = AurisColors.Ink,
+        scrimColor = MaterialTheme.colorScheme.scrim,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        dragHandle = {
+            Box(
+                modifier = Modifier
+                    .padding(top = 12.dp, bottom = 6.dp)
+                    .size(width = 40.dp, height = 4.dp)
+                    .clip(CircleShape)
+                    .background(AurisColors.HairlineStrong),
+            )
+        },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "SLEEP TIMER",
+                        style = AurisType.MicroCaps.copy(fontSize = 12.sp, color = AurisColors.Accent),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = when {
+                            sleepTimerEndOfTrack && sleepTimerRemainingMs != null ->
+                                "Pauses after track (${formatSleepTimerCountdown(sleepTimerRemainingMs)})"
+                            sleepTimerEndOfTrack -> "Pauses at end of current track"
+                            sleepTimerRemainingMs != null ->
+                                "Pauses playback in ${formatSleepTimerCountdown(sleepTimerRemainingMs)}"
+                            else -> "Fade out and pause automatically"
+                        },
+                        style = AurisType.SectionEditorial.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onDismiss)
+                        .testTag("sleep_timer_close_button"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Close sleep timer",
+                        tint = AurisColors.Ink,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+
+            HorizontalDivider(color = AurisColors.Hairline)
+
+            presets.forEach { mins ->
+                SleepTimerOptionRow(
+                    title = "$mins min",
+                    subtitle = "Fade out in the final 3 seconds",
+                    icon = Icons.Rounded.Timer,
+                    selected = false,
+                    isAmoled = isAmoled,
+                    onClick = { onSelectMinutes(mins) },
+                    testTag = "sleep_timer_${mins}m",
+                )
+            }
+
+            SleepTimerOptionRow(
+                title = "End of Current Track",
+                subtitle = "Stop cleanly when this song finishes",
+                icon = Icons.Rounded.MusicNote,
+                selected = sleepTimerEndOfTrack,
+                isAmoled = isAmoled,
+                onClick = onSelectEndOfTrack,
+                testTag = "sleep_timer_end_of_track",
+            )
+
+            SleepTimerOptionRow(
+                title = "Turn Off",
+                subtitle = if (active) "Cancel active sleep timer" else "Timer is currently off",
+                icon = Icons.Rounded.Close,
+                selected = false,
+                isAmoled = isAmoled,
+                accentTint = active,
+                onClick = onTurnOff,
+                testTag = "sleep_timer_off",
+            )
+
+            Spacer(Modifier.height(6.dp))
+        }
+    }
+}
+
+@Composable
+private fun SleepTimerOptionRow(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    selected: Boolean,
+    isAmoled: Boolean,
+    accentTint: Boolean = false,
+    onClick: () -> Unit,
+    testTag: String,
+) {
+    val highlight = selected || accentTint
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 52.dp)
+            .softSurface(
+                shape = RoundedCornerShape(16.dp),
+                elevated = isAmoled || selected,
+                accentBorder = selected,
+            )
+            .testTag(testTag)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (highlight) AurisColors.Accent else AurisColors.InkSecondary,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = AurisType.TrackTitle.copy(
+                    fontSize = 15.sp,
+                    fontWeight = if (highlight) FontWeight.Bold else FontWeight.SemiBold,
+                    color = if (highlight) AurisColors.Accent else AurisColors.Ink,
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                style = AurisType.TrackSubtitle.copy(
+                    fontSize = 12.sp,
+                    color = AurisColors.InkSecondary,
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (selected) {
+            Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = "Active",
+                tint = AurisColors.Accent,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
