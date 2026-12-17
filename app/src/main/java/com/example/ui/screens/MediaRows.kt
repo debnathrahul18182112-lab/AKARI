@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -45,6 +47,7 @@ import com.example.ui.design.AurisArtwork
 import com.example.ui.design.formatTimeMs
 import com.example.ui.design.softSurface
 import com.example.ui.theme.AurisColors
+import com.example.ui.theme.AurisPaletteTheme
 import com.example.ui.theme.AurisType
 
 @Composable
@@ -85,14 +88,15 @@ fun EditorialSectionHeader(
         if (onAction != null) {
             Row(
                 modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
                     .clip(CircleShape)
                     .clickable(onClick = onAction)
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = (actionLabel ?: "ALL").uppercase(),
-                    style = AurisType.MicroCaps.copy(color = AurisColors.Accent),
+                    style = AurisType.MicroCaps.copy(color = AurisColors.Accent, fontSize = 12.sp),
                 )
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
@@ -106,7 +110,7 @@ fun EditorialSectionHeader(
 }
 
 /**
- * Horizontal Pill Track Card (20.dp radius Soft-3D tactile track row).
+ * Clean Track Row (16.dp card corners, 50.dp 10.dp-rounded artwork, >= 12.sp text, 48.dp targets).
  */
 @Composable
 fun TrackListRow(
@@ -117,25 +121,26 @@ fun TrackListRow(
     indexLabel: String? = null,
     isPlaying: Boolean = false,
 ) {
+    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK
     Row(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 4.dp)
             .softSurface(
-                shape = RoundedCornerShape(20.dp),
-                elevated = isPlaying,
+                shape = RoundedCornerShape(16.dp),
+                elevated = isAmoled,
                 accentBorder = isPlaying,
-                elevation = if (isPlaying) 6.dp else 3.dp,
             )
             .clickable(onClick = onClick)
-            .padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+            .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (indexLabel != null) {
             Text(
                 text = indexLabel,
                 style = AurisType.MonoData.copy(
-                    color = if (isPlaying) AurisColors.Accent else AurisColors.InkTertiary,
+                    fontSize = 12.sp,
+                    color = if (isPlaying) AurisColors.Accent else AurisColors.InkSecondary,
                 ),
                 modifier = Modifier.width(26.dp),
             )
@@ -146,12 +151,12 @@ fun TrackListRow(
             contentDescription = track.title,
             seed = track.id,
             modifier = Modifier
-                .size(48.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .size(50.dp)
+                .clip(RoundedCornerShape(10.dp))
                 .border(
                     width = if (isPlaying) 1.25.dp else 0.75.dp,
                     color = if (isPlaying) AurisColors.Accent else AurisColors.Hairline,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(10.dp),
                 ),
         )
 
@@ -161,6 +166,8 @@ fun TrackListRow(
             Text(
                 text = track.title,
                 style = AurisType.TrackTitle.copy(
+                    fontSize = 15.sp,
+                    fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.SemiBold,
                     color = if (isPlaying) AurisColors.Accent else AurisColors.Ink,
                 ),
                 maxLines = 1,
@@ -172,10 +179,18 @@ fun TrackListRow(
                     Box(
                         modifier = Modifier
                             .padding(end = 6.dp)
-                            .border(0.75.dp, AurisColors.InkTertiary, RoundedCornerShape(4.dp))
+                            .border(0.75.dp, AurisColors.InkSecondary, RoundedCornerShape(4.dp))
                             .padding(horizontal = 4.dp, vertical = 1.dp),
                     ) {
-                        Text("E", style = AurisType.MicroCaps.copy(fontSize = 8.sp, letterSpacing = 0.sp))
+                        Text(
+                            text = "E",
+                            style = AurisType.MicroCaps.copy(
+                                fontSize = 12.sp,
+                                lineHeight = 12.sp,
+                                letterSpacing = 0.sp,
+                                color = AurisColors.InkSecondary,
+                            ),
+                        )
                     }
                 }
                 Text(
@@ -186,14 +201,20 @@ fun TrackListRow(
                             append(formatTimeMs(track.durationMs))
                         }
                     },
-                    style = AurisType.TrackSubtitle,
+                    style = AurisType.TrackSubtitle.copy(
+                        fontSize = 13.sp,
+                        color = AurisColors.InkSecondary,
+                    ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
         }
 
-        IconButton(onClick = onMoreClick) {
+        IconButton(
+            onClick = onMoreClick,
+            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+        ) {
             Icon(
                 imageVector = Icons.Rounded.MoreVert,
                 contentDescription = "Track options",
@@ -205,7 +226,84 @@ fun TrackListRow(
 }
 
 /**
- * Tall Soft-3D Vertical Card (24.dp corner radius, raised inset artwork + crisp typography).
+ * 2-column Track Grid Card (16.dp corners, square artwork, single-line title + #B8AEB0 artist, 48.dp menu target).
+ */
+@Composable
+fun TrackGridCard(
+    track: Track,
+    onClick: () -> Unit,
+    onMoreClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    isPlaying: Boolean = false,
+) {
+    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK
+    Column(
+        modifier = modifier
+            .softSurface(
+                shape = RoundedCornerShape(16.dp),
+                elevated = isAmoled,
+                accentBorder = isPlaying,
+            )
+            .clickable(onClick = onClick)
+            .padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 6.dp),
+    ) {
+        AurisArtwork(
+            url = track.artworkUrl,
+            contentDescription = track.title,
+            seed = track.id,
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .clip(RoundedCornerShape(12.dp))
+                .border(
+                    width = if (isPlaying) 1.25.dp else 0.75.dp,
+                    color = if (isPlaying) AurisColors.Accent else AurisColors.Hairline,
+                    shape = RoundedCornerShape(12.dp),
+                ),
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = track.title,
+                    style = AurisType.TrackTitle.copy(
+                        fontSize = 14.sp,
+                        fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.SemiBold,
+                        color = if (isPlaying) AurisColors.Accent else AurisColors.Ink,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = track.artistText,
+                    style = AurisType.TrackSubtitle.copy(
+                        fontSize = 12.sp,
+                        color = AurisColors.InkSecondary,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            IconButton(
+                onClick = onMoreClick,
+                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreVert,
+                    contentDescription = "Track options",
+                    tint = AurisColors.InkSecondary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Tall Vertical Media Card (16.dp corner radius, artwork + >= 12.sp typography).
  */
 @Composable
 fun SquareMediaCard(
@@ -216,12 +314,13 @@ fun SquareMediaCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK
     Column(
         modifier = modifier
             .width(156.dp)
             .softSurface(
-                shape = RoundedCornerShape(24.dp),
-                elevated = true,
+                shape = RoundedCornerShape(16.dp),
+                elevated = isAmoled,
             )
             .clickable(onClick = onClick)
             .padding(10.dp),
@@ -233,13 +332,13 @@ fun SquareMediaCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(136.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .border(0.75.dp, AurisColors.SoftHighlight, RoundedCornerShape(16.dp)),
+                .clip(RoundedCornerShape(12.dp))
+                .border(0.75.dp, AurisColors.SoftHighlight, RoundedCornerShape(12.dp)),
         )
         Spacer(Modifier.height(10.dp))
         Text(
-            text = title.uppercase(),
-            style = AurisType.CapsuleCaps.copy(fontSize = 11.sp, letterSpacing = 0.8.sp),
+            text = title,
+            style = AurisType.TrackTitle.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -247,7 +346,7 @@ fun SquareMediaCard(
             Spacer(Modifier.height(3.dp))
             Text(
                 text = subtitle,
-                style = AurisType.TrackSubtitle.copy(fontSize = 11.sp),
+                style = AurisType.TrackSubtitle.copy(fontSize = 12.sp, color = AurisColors.InkSecondary),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -294,8 +393,8 @@ fun MedallionCard(
         }
         Spacer(Modifier.height(9.dp))
         Text(
-            text = title.uppercase(),
-            style = AurisType.CapsuleCaps.copy(fontSize = 11.sp, letterSpacing = 0.8.sp),
+            text = title,
+            style = AurisType.TrackTitle.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
@@ -303,7 +402,7 @@ fun MedallionCard(
         if (subtitle.isNotBlank()) {
             Text(
                 text = subtitle,
-                style = AurisType.TrackSubtitle.copy(fontSize = 10.sp),
+                style = AurisType.TrackSubtitle.copy(fontSize = 12.sp, color = AurisColors.InkSecondary),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
@@ -335,18 +434,19 @@ fun MoodTileCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK
     Box(
         modifier = modifier
             .width(148.dp)
             .height(68.dp)
-            .softSurface(shape = RoundedCornerShape(18.dp), elevated = true)
+            .softSurface(shape = RoundedCornerShape(16.dp), elevated = isAmoled)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         contentAlignment = Alignment.BottomStart,
     ) {
         Text(
-            text = tile.title.uppercase(),
-            style = AurisType.CapsuleCaps.copy(fontSize = 11.sp, letterSpacing = 0.8.sp),
+            text = tile.title,
+            style = AurisType.CapsuleCaps.copy(fontSize = 12.sp, letterSpacing = 0.4.sp),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
@@ -497,11 +597,12 @@ private fun SquareRowFallback(
     isCircle: Boolean = false,
     onClick: () -> Unit,
 ) {
+    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 4.dp)
-            .softSurface(shape = RoundedCornerShape(20.dp))
+            .softSurface(shape = RoundedCornerShape(16.dp), elevated = isAmoled)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -511,15 +612,15 @@ private fun SquareRowFallback(
             contentDescription = title,
             seed = title,
             modifier = Modifier
-                .size(48.dp)
-                .clip(if (isCircle) CircleShape else RoundedCornerShape(12.dp))
-                .border(0.75.dp, AurisColors.Hairline, if (isCircle) CircleShape else RoundedCornerShape(12.dp)),
+                .size(50.dp)
+                .clip(if (isCircle) CircleShape else RoundedCornerShape(10.dp))
+                .border(0.75.dp, AurisColors.Hairline, if (isCircle) CircleShape else RoundedCornerShape(10.dp)),
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(text = title, style = AurisType.TrackTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (subtitle.isNotBlank()) {
-                Text(text = subtitle, style = AurisType.TrackSubtitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(text = subtitle, style = AurisType.TrackSubtitle.copy(fontSize = 12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

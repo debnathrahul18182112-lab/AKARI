@@ -60,10 +60,20 @@ enum class RoomTab(val label: String) {
     PROFILE("Profile"),
 }
 
+enum class SmartPlaylistKind(val id: String, val title: String, val subtitle: String) {
+    FAVOURITES("smart_favourites", "Favourites", "Songs you've loved"),
+    RECENTLY_ADDED("smart_recently_added", "Recently Added", "Latest additions to your library"),
+    RECENTLY_PLAYED("smart_recently_played", "Recently Played", "Your listening history"),
+    TOP_TRACKS("smart_top_tracks", "Top Tracks", "Your most played recordings"),
+}
+
 sealed interface DetailRoute {
     data class Album(val id: String, val previewTitle: String = "") : DetailRoute
     data class Artist(val id: String, val previewName: String = "") : DetailRoute
     data class Playlist(val id: String, val isLocal: Boolean = false, val previewTitle: String = "") : DetailRoute
+    data class SmartPlaylist(val kind: SmartPlaylistKind) : DetailRoute
+    data class Folder(val folderPath: String, val displayName: String) : DetailRoute
+    data class Genre(val genreName: String) : DetailRoute
     data object Charts : DetailRoute
     data object Moods : DetailRoute
     data class Browse(val browseId: String, val params: String?, val title: String) : DetailRoute
@@ -387,9 +397,12 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
     fun openDetail(route: DetailRoute) {
         _detailStack.update { it + route }
         when (route) {
-            is DetailRoute.Album -> loadAlbum(route.id)
-            is DetailRoute.Artist -> loadArtist(route.id)
+            is DetailRoute.Album -> loadAlbum(route.id, route.previewTitle)
+            is DetailRoute.Artist -> loadArtist(route.id, route.previewName)
             is DetailRoute.Playlist -> loadPlaylist(route.id, route.isLocal)
+            is DetailRoute.SmartPlaylist,
+            is DetailRoute.Folder,
+            is DetailRoute.Genre -> Unit
             DetailRoute.Charts -> loadCharts()
             DetailRoute.Moods -> loadMoods()
             is DetailRoute.Browse -> loadBrowse(route.browseId, route.params, route.title)
@@ -615,19 +628,127 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // Detail loaders
-    private fun loadAlbum(id: String) {
+    private fun loadAlbum(id: String, previewTitle: String = "") {
         viewModelScope.launch {
+            val libraryPool = (_localTracks.value + likedTracks.value + recentTracks.value).distinctBy { it.id }
+            val localMatches = libraryPool.filter { t ->
+                t.albumId == id ||
+                    (!t.albumTitle.isNullOrBlank() && "local_alb_title_${t.albumTitle.trim().lowercase()}" == id) ||
+                    (id.startsWith("local_alb_") && previewTitle.isNotBlank() && t.albumTitle.equals(previewTitle, ignoreCase = true))
+            }
+            if (id.startsWith("local_alb_") && localMatches.isNotEmpty()) {
+                val sample = localMatches.first()
+                _albumState.value = DetailLoadState(
+                    loading = false,
+                    data = AlbumPage(
+                        id = id,
+                        title = sample.albumTitle ?: previewTitle.ifBlank { "Album" },
+                        artistName = sample.artistText,
+                        artistId = sample.primaryArtist?.id ?: "local_art_${sample.artistText.lowercase()}",
+                        artworkUrl = localMatches.firstNotNullOfOrNull { it.artworkUrl },
+                        year = null,
+                        tracks = localMatches,
+                    ),
+                )
+                return@launch
+            }
             _albumState.value = DetailLoadState(loading = true)
             val page = app.ytMusicClient.album(id)
-            _albumState.value = DetailLoadState(loading = false, data = page, error = if (page == null) "Album unavailable" else null)
+            if (page != null) {
+                _albumState.value = DetailLoadState(loading = false, data = page)
+            } else if (localMatches.isNotEmpty()) {
+                val sample = localMatches.first()
+                _albumState.value = DetailLoadState(
+                    loading = false,
+                    data = AlbumPage(
+                        id = id,
+                        title = sample.albumTitle ?: previewTitle.ifBlank { "Album" },
+                        artistName = sample.artistText,
+                        artistId = sample.primaryArtist?.id,
+                        artworkUrl = localMatches.firstNotNullOfOrNull { it.artworkUrl },
+                        year = null,
+                        tracks = localMatches,
+                    ),
+                )
+            } else {
+                _albumState.value = DetailLoadState(loading = false, data = null, error = "Album unavailable")
+            }
         }
     }
 
-    private fun loadArtist(id: String) {
+    private fun loadArtist(id: String, previewName: String = "") {
         viewModelScope.launch {
+            val libraryPool = (_localTracks.value + likedTracks.value + recentTracks.value).distinctBy { it.id }
+            val targetName = previewName.ifBlank { id.removePrefix("local_art_") }
+            val localMatches = libraryPool.filter { t ->
+                t.primaryArtist?.id == id ||
+                    (targetName.isNotBlank() && (
+                        t.artists.any { it.name.equals(targetName, ignoreCase = true) } ||
+                            t.artistText.equals(targetName, ignoreCase = true)
+                        ))
+            }
+            if (id.startsWith("local_art_") && localMatches.isNotEmpty()) {
+                val sample = localMatches.first()
+                val albumItems = localMatches
+                    .filter { !it.albumTitle.isNullOrBlank() }
+                    .groupBy { it.albumId ?: "local_alb_title_${it.albumTitle!!.trim().lowercase()}" }
+                    .map { (albId, list) ->
+                        val first = list.first()
+                        ShelfItem.AlbumItem(
+                            AlbumSummary(
+                                id = albId,
+                                title = first.albumTitle ?: "Album",
+                                subtitle = "${list.size} ${if (list.size == 1) "song" else "songs"}",
+                                artistId = id,
+                                artworkUrl = list.firstNotNullOfOrNull { it.artworkUrl },
+                            ),
+                        )
+                    }
+                val shelves = if (albumItems.isNotEmpty()) {
+                    listOf(
+                        Shelf(
+                            id = "local_artist_albums_$id",
+                            title = "Albums",
+                            strapline = "IN YOUR LIBRARY",
+                            items = albumItems,
+                            style = ShelfStyle.CARDS,
+                        ),
+                    )
+                } else {
+                    emptyList()
+                }
+                _artistState.value = DetailLoadState(
+                    loading = false,
+                    data = ArtistPage(
+                        id = id,
+                        name = previewName.ifBlank { sample.primaryArtist?.name ?: sample.artistText },
+                        artworkUrl = localMatches.firstNotNullOfOrNull { it.artworkUrl },
+                        subscribers = "${localMatches.size} ${if (localMatches.size == 1) "song" else "songs"} in library",
+                        topSongs = localMatches,
+                        shelves = shelves,
+                    ),
+                )
+                return@launch
+            }
             _artistState.value = DetailLoadState(loading = true)
             val page = app.ytMusicClient.artist(id)
-            _artistState.value = DetailLoadState(loading = false, data = page, error = if (page == null) "Artist unavailable" else null)
+            if (page != null) {
+                _artistState.value = DetailLoadState(loading = false, data = page)
+            } else if (localMatches.isNotEmpty()) {
+                _artistState.value = DetailLoadState(
+                    loading = false,
+                    data = ArtistPage(
+                        id = id,
+                        name = targetName.ifBlank { localMatches.first().artistText },
+                        artworkUrl = localMatches.firstNotNullOfOrNull { it.artworkUrl },
+                        subscribers = "${localMatches.size} ${if (localMatches.size == 1) "song" else "songs"} in library",
+                        topSongs = localMatches,
+                        shelves = emptyList(),
+                    ),
+                )
+            } else {
+                _artistState.value = DetailLoadState(loading = false, data = null, error = "Artist unavailable")
+            }
         }
     }
 

@@ -52,6 +52,10 @@ data class AurisSettings(
     // Live Remote Config & GitHub In-App Updates
     val githubRepo: String = BuildConfig.GITHUB_REPO,
     val remoteConfigUrl: String = "",
+    // Phase 3 Library Sort & Layout Preferences
+    val librarySortOrder: String = "title",
+    val libraryGridView: Boolean = false,
+    val albumsGridView: Boolean = true,
 ) {
     companion object {
         val DEFAULT_LYRIC_PROVIDERS = setOf(
@@ -116,6 +120,9 @@ class SettingsStore(context: Context) {
             }
             ?: BuildConfig.GITHUB_REPO,
         remoteConfigUrl = prefs.getString("remote_config_url", "") ?: "",
+        librarySortOrder = prefs.getString("library_sort_order", "title") ?: "title",
+        libraryGridView = prefs.getBoolean("library_grid_view", false),
+        albumsGridView = prefs.getBoolean("albums_grid_view", true),
     )
 
     fun update(transform: (AurisSettings) -> AurisSettings) {
@@ -151,6 +158,9 @@ class SettingsStore(context: Context) {
             .putFloat("stereo_width", updated.stereoWidth)
             .putString("github_repo", updated.githubRepo)
             .putString("remote_config_url", updated.remoteConfigUrl)
+            .putString("library_sort_order", updated.librarySortOrder)
+            .putBoolean("library_grid_view", updated.libraryGridView)
+            .putBoolean("albums_grid_view", updated.albumsGridView)
             .apply()
     }
 

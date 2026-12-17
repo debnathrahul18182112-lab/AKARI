@@ -38,6 +38,10 @@ class LocalAudioSource(private val context: Context) {
                     add(MediaStore.Audio.Media.ALBUM)
                     add(MediaStore.Audio.Media.ALBUM_ID)
                     add(MediaStore.Audio.Media.DURATION)
+                    add(MediaStore.Audio.Media.DATE_ADDED)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        add(MediaStore.Audio.Media.GENRE)
+                    }
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         add(MediaStore.Audio.Media.RELATIVE_PATH)
                     } else {
@@ -63,6 +67,12 @@ class LocalAudioSource(private val context: Context) {
                     val albumCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
                     val albumIdCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
                     val durCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+                    val addedCol = cursor.getColumnIndex(MediaStore.Audio.Media.DATE_ADDED)
+                    val genreCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        cursor.getColumnIndex(MediaStore.Audio.Media.GENRE)
+                    } else {
+                        -1
+                    }
                     val pathCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         cursor.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
                     } else {
@@ -79,6 +89,14 @@ class LocalAudioSource(private val context: Context) {
                             ?.takeIf { it.isNotBlank() && it != "<unknown>" }
                         val albumId = cursor.getLong(albumIdCol)
                         val duration = cursor.getLong(durCol)
+                        val addedAtMs = if (addedCol >= 0) cursor.getLong(addedCol).coerceAtLeast(0L) * 1000L else 0L
+                        val genre = if (genreCol >= 0) {
+                            cursor.getString(genreCol)
+                                ?.trim()
+                                ?.takeIf { it.isNotBlank() && !it.equals("<unknown>", ignoreCase = true) }
+                        } else {
+                            null
+                        }
                         val rawPath = if (pathCol >= 0) cursor.getString(pathCol).orEmpty() else ""
                         val folder = normalizeFolder(rawPath)
 
@@ -109,6 +127,8 @@ class LocalAudioSource(private val context: Context) {
                                 source = SourceOrigin.LOCAL,
                                 localUri = contentUri.toString(),
                                 localFolder = folder,
+                                genre = genre,
+                                addedAtMs = addedAtMs,
                             ),
                         )
                     }

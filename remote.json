@@ -1,10 +1,10 @@
 {
-  "latestVersion": "3.1.2",
-  "latestVersionCode": 3810011,
+  "latestVersion": "3.1.3",
+  "latestVersionCode": 3810012,
   "releaseNotes": [
-    "Redesigned Mini Player with 16dp translucent/AMOLED cards, circular artwork, and swipe-up expansion",
-    "New Now Playing screen with circular album art progress ring, capsule action pill, 1-tap Lyrics button, and interactive waveform seek bar",
-    "Solid opaque Queue bottom sheet and updated Lyrics overlay matching the 6-theme Plus Jakarta Sans system"
+    "Redesigned 6-tab Library (Songs, Playlists, Folders, Albums, Artists, Genres) with sort menu and persisted list/grid view toggles",
+    "Renamed Folios to Playlists and pinned Favourites, Recently Added, Recently Played, and Top Tracks smart playlists",
+    "Added 2-column Albums cover grid cards and updated Album, Artist, Playlist, Folder, and Genre detail views"
   ],
   "apkUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk",
   "downloadUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk"

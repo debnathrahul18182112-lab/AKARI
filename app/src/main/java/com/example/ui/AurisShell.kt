@@ -84,6 +84,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.model.PlaybackState
+import com.example.model.PlaylistPage
 import com.example.remote.DynamicLabsScreen
 import com.example.ui.account.YtSignInActivity
 import com.example.ui.design.AurisArtwork
@@ -96,6 +97,8 @@ import com.example.ui.screens.BrowseDetailScreen
 import com.example.ui.screens.ChartsDetailScreen
 import com.example.ui.screens.DiscoverScreen
 import com.example.ui.screens.EqualiserScreen
+import com.example.ui.screens.FolderDetailScreen
+import com.example.ui.screens.GenreDetailScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.LyricsOverlay
@@ -331,6 +334,70 @@ fun AurisShell(vm: AurisViewModel) {
                     onPlayQueue = { list, shuf -> vm.playQueue(list, 0, shuf) },
                     onTrackMore = vm::openTrackMenu,
                 )
+                is DetailRoute.SmartPlaylist -> {
+                    val smartTracks = when (activeDetail.kind) {
+                        SmartPlaylistKind.FAVOURITES -> likedTracks
+                        SmartPlaylistKind.RECENTLY_ADDED -> (localTracks + likedTracks)
+                            .distinctBy { it.id }
+                            .sortedByDescending { it.addedAtMs }
+                        SmartPlaylistKind.RECENTLY_PLAYED -> recentTracks
+                        SmartPlaylistKind.TOP_TRACKS -> listeningStats.topTracks.map { it.track }
+                    }
+                    PlaylistDetailScreen(
+                        state = DetailLoadState(
+                            loading = false,
+                            data = PlaylistPage(
+                                id = activeDetail.kind.id,
+                                title = activeDetail.kind.title,
+                                subtitle = "${activeDetail.kind.subtitle} · ${smartTracks.size} ${if (smartTracks.size == 1) "song" else "songs"}",
+                                artworkUrl = smartTracks.firstNotNullOfOrNull { it.artworkUrl },
+                                tracks = smartTracks,
+                                isLocal = false,
+                            ),
+                        ),
+                        currentTrackId = currentTrackId,
+                        onBack = { vm.popDetail() },
+                        onDeleteLocal = {},
+                        onPlayTrack = vm::playTrack,
+                        onPlayQueue = { list, shuf -> vm.playQueue(list, 0, shuf) },
+                        onTrackMore = vm::openTrackMenu,
+                    )
+                }
+                is DetailRoute.Folder -> {
+                    val folderTracks = remember(localTracks, activeDetail.folderPath) {
+                        localTracks.filter {
+                            (it.localFolder?.takeIf { f -> f.isNotBlank() } ?: "Music") == activeDetail.folderPath
+                        }
+                    }
+                    FolderDetailScreen(
+                        folderPath = activeDetail.folderPath,
+                        displayName = activeDetail.displayName,
+                        tracks = folderTracks,
+                        currentTrackId = currentTrackId,
+                        onBack = { vm.popDetail() },
+                        onPlayTrack = vm::playTrack,
+                        onPlayQueue = { list, shuf -> vm.playQueue(list, 0, shuf) },
+                        onTrackMore = vm::openTrackMenu,
+                    )
+                }
+                is DetailRoute.Genre -> {
+                    val genreTracks = remember(localTracks, likedTracks, activeDetail.genreName) {
+                        (localTracks + likedTracks)
+                            .distinctBy { it.id }
+                            .filter {
+                                (it.genre?.trim()?.takeIf { g -> g.isNotBlank() } ?: "Unknown Genre") == activeDetail.genreName
+                            }
+                    }
+                    GenreDetailScreen(
+                        genreName = activeDetail.genreName,
+                        tracks = genreTracks,
+                        currentTrackId = currentTrackId,
+                        onBack = { vm.popDetail() },
+                        onPlayTrack = vm::playTrack,
+                        onPlayQueue = { list, shuf -> vm.playQueue(list, 0, shuf) },
+                        onTrackMore = vm::openTrackMenu,
+                    )
+                }
                 DetailRoute.Charts -> ChartsDetailScreen(
                     state = chartsState,
                     currentTrackId = currentTrackId,
@@ -476,15 +543,29 @@ fun AurisShell(vm: AurisViewModel) {
                     savedAlbums = savedAlbums,
                     savedArtists = savedArtists,
                     recentTracks = recentTracks,
+                    topTracks = listeningStats.topTracks.map { it.track },
                     hasAudioPermission = hasAudioPermission,
                     currentTrackId = currentTrackId,
+                    sortOrderId = settings.librarySortOrder,
+                    isGridView = settings.libraryGridView,
+                    isAlbumsGridView = settings.albumsGridView,
+                    onChangeSortOrder = { order -> vm.updateSettings { it.copy(librarySortOrder = order) } },
+                    onToggleGridView = { grid -> vm.updateSettings { it.copy(libraryGridView = grid) } },
+                    onToggleAlbumsGridView = { grid -> vm.updateSettings { it.copy(albumsGridView = grid) } },
                     onRequestAudioPermission = requestAudioPerm,
                     onCreatePlaylist = { title, note -> vm.createPlaylist(title, note) },
+                    onDeletePlaylist = vm::deletePlaylist,
                     onOpenPlaylist = { pl -> vm.openDetail(DetailRoute.Playlist(pl.id, pl.isLocal, pl.title)) },
+                    onOpenSmartPlaylist = { kind -> vm.openDetail(DetailRoute.SmartPlaylist(kind)) },
                     onOpenAlbum = { alb -> vm.openDetail(DetailRoute.Album(alb.id, alb.title)) },
                     onOpenArtist = { art -> vm.openDetail(DetailRoute.Artist(art.id, art.name)) },
+                    onOpenFolder = { path, name -> vm.openDetail(DetailRoute.Folder(path, name)) },
+                    onOpenGenre = { genre -> vm.openDetail(DetailRoute.Genre(genre)) },
                     onOpenMusicFolders = { vm.openDetail(DetailRoute.MusicFolders) },
                     onOpenSpotifyBridge = vm::openSpotifyBridge,
+                    onOpenTheme = { vm.openDetail(DetailRoute.Theme) },
+                    onOpenSearch = { vm.selectRoom(RoomTab.DISCOVER) },
+                    onOpenSettings = { vm.openDetail(DetailRoute.Settings) },
                     onPlayTrack = vm::playTrack,
                     onPlayQueue = { list, shuf -> vm.playQueue(list, 0, shuf) },
                     onTrackMore = vm::openTrackMenu,
@@ -507,49 +588,51 @@ fun AurisShell(vm: AurisViewModel) {
             }
         }
 
-        // Top Floating Editorial Chrome (hidden on Settings and Theme since they use their own Scaffold + TopAppBar)
+        // Top Floating Editorial Chrome (hidden on Settings, Theme, and Library top bar)
         if (activeDetail != DetailRoute.Settings && activeDetail != DetailRoute.Theme) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 18.dp, vertical = 10.dp)
-                    .align(Alignment.TopCenter),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                if (activeDetail != null) {
-                    GlassCircleButton(
-                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Back",
-                        onClick = { vm.popDetail() },
-                        size = 44.dp,
-                        testTag = "top_back_button",
-                    )
-                } else {
-                    Spacer(Modifier.size(1.dp))
-                }
-
+            if (activeDetail != null || selectedRoom != RoomTab.LIBRARY) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 18.dp, vertical = 10.dp)
+                        .align(Alignment.TopCenter),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    if (activeDetail == null) {
+                    if (activeDetail != null) {
                         GlassCircleButton(
-                            icon = Icons.Rounded.Palette,
-                            contentDescription = "Theme and wallpapers",
-                            onClick = { vm.openDetail(DetailRoute.Theme) },
+                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back",
+                            onClick = { vm.popDetail() },
                             size = 44.dp,
-                            testTag = "top_wallpaper_button",
+                            testTag = "top_back_button",
+                        )
+                    } else {
+                        Spacer(Modifier.size(1.dp))
+                    }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (activeDetail == null) {
+                            GlassCircleButton(
+                                icon = Icons.Rounded.Palette,
+                                contentDescription = "Theme and wallpapers",
+                                onClick = { vm.openDetail(DetailRoute.Theme) },
+                                size = 44.dp,
+                                testTag = "top_wallpaper_button",
+                            )
+                        }
+                        GlassCircleButton(
+                            icon = Icons.Rounded.Settings,
+                            contentDescription = "Settings",
+                            onClick = { vm.openDetail(DetailRoute.Settings) },
+                            size = 44.dp,
+                            testTag = "top_settings_button",
                         )
                     }
-                    GlassCircleButton(
-                        icon = Icons.Rounded.Settings,
-                        contentDescription = "Settings",
-                        onClick = { vm.openDetail(DetailRoute.Settings) },
-                        size = 44.dp,
-                        testTag = "top_settings_button",
-                    )
                 }
             }
 
@@ -687,7 +770,7 @@ fun AurisShell(vm: AurisViewModel) {
             )
         }
 
-        // Add to Folio Overlay
+        // Add to Playlist Overlay
         addToPlaylistTrack?.let { t ->
             AddToPlaylistOverlay(
                 track = t,

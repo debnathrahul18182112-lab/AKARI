@@ -266,12 +266,12 @@ fun HomeScreen(
             }
         }
 
-        // Tall Soft-3D Vertical Cards (Popular Playlists / Your Folios)
+        // Tall Soft-3D Vertical Cards (Popular Playlists)
         if (playlists.isNotEmpty()) {
             item(key = "playlists_shelf") {
                 Column {
                     EditorialSectionHeader(
-                        title = "Popular playlists & folios",
+                        title = "Popular playlists",
                         strapline = "COLLECTIONS",
                     )
                     Spacer(Modifier.height(14.dp))

@@ -28,6 +28,8 @@ data class Track(
     val localUri: String? = null,
     val localFolder: String? = null,
     val isExplicit: Boolean = false,
+    val genre: String? = null,
+    val addedAtMs: Long = 0L,
 ) {
     val artistText: String
         get() = artists.joinToString(", ") { it.name }.ifBlank { "Unknown Artist" }
