@@ -838,7 +838,7 @@ private fun InteractiveWaveformSeekBar(
                             val w = size.width.toFloat().coerceAtLeast(1f)
                             dragFraction = (offset.x / w).coerceIn(0f, 1f)
                         },
-                        onDrag = { change, _ ->
+                        onHorizontalDrag = { change, _ ->
                             change.consume()
                             val w = size.width.toFloat().coerceAtLeast(1f)
                             dragFraction = (change.position.x / w).coerceIn(0f, 1f)
