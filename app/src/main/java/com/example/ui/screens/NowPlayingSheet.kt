@@ -121,11 +121,13 @@ import com.example.model.PlaylistSummary
 import com.example.model.Track
 import com.example.ui.design.AurisArtwork
 import com.example.ui.design.GlassPillButton
-import com.example.ui.design.softSurface
 import com.example.ui.theme.AurisColors
 import com.example.ui.theme.AurisMotion
 import com.example.ui.theme.AurisType
+import com.example.ui.theme.LiquidGlassTokens
 import com.example.ui.theme.LocalHapticsEnabled
+import com.example.ui.theme.liquidGlass
+import com.example.ui.theme.opaqueSheetRim
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -231,7 +233,7 @@ fun NowPlayingSheet(
         modifier = Modifier
             .fillMaxSize()
             .offset { IntOffset(0, dragOffsetY.roundToInt().coerceAtLeast(0)) }
-            .background(AurisColors.Background)
+            .background(AurisColors.AlyaCanvasGradient)
             .pointerInput(Unit) {
                 detectVerticalDragGestures(
                     onDragEnd = {
@@ -245,7 +247,7 @@ fun NowPlayingSheet(
                 )
             },
     ) {
-        // 1. Blurred Artwork Top Ambient Wash (~54% height) fading into pure #0B0C12 by 96%
+        // 1. Blurred Artwork Top Ambient Wash (~54% height) fading into Twilight Frost #131A33 by 96%
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -275,10 +277,10 @@ fun NowPlayingSheet(
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            0.00f to Color(0x1F0B0C12),
-                            0.55f to Color(0x730B0C12),
-                            0.96f to Color(0xFF0B0C12),
-                            1.00f to Color(0xFF0B0C12),
+                            0.00f to Color(0x26131A33),
+                            0.55f to Color(0x73131A33),
+                            0.96f to Color(0xFF131A33),
+                            1.00f to Color(0xFF131A33),
                         ),
                     ),
             )
@@ -312,9 +314,7 @@ fun NowPlayingSheet(
                     Box(
                         modifier = Modifier
                             .size(40.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.08f), CircleShape)
-                            .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape),
+                            .liquidGlass(shape = CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -351,13 +351,7 @@ fun NowPlayingSheet(
                     Box(
                         modifier = Modifier
                             .size(40.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.08f), CircleShape)
-                            .border(
-                                width = 1.dp,
-                                color = if (isLiked) Color(0x66F9A8D4) else Color.White.copy(alpha = 0.12f),
-                                shape = CircleShape,
-                            ),
+                            .liquidGlass(shape = CircleShape, activeRim = isLiked),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -550,9 +544,7 @@ fun NowPlayingSheet(
                                 scaleX = prevScale
                                 scaleY = prevScale
                             }
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.08f), CircleShape)
-                            .border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape)
+                            .liquidGlass(shape = CircleShape)
                             .testTag("np_prev_button")
                             .clickable(
                                 interactionSource = prevInteraction,
@@ -605,6 +597,7 @@ fun NowPlayingSheet(
                                 .size(64.dp)
                                 .clip(orbShape)
                                 .background(AurisColors.AlyaAccentGradient, orbShape)
+                                .border(1.5.dp, Color.White.copy(alpha = 0.26f), orbShape)
                                 .testTag("np_play_pause_button")
                                 .clickable(
                                     interactionSource = playOrbInteraction,
@@ -646,9 +639,7 @@ fun NowPlayingSheet(
                                 scaleX = nextScale
                                 scaleY = nextScale
                             }
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.08f), CircleShape)
-                            .border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape)
+                            .liquidGlass(shape = CircleShape)
                             .testTag("np_next_button")
                             .clickable(
                                 interactionSource = nextInteraction,
@@ -856,9 +847,7 @@ private fun InlineSyncedLyricsPreview(
         Box(
             modifier = Modifier
                 .defaultMinSize(minHeight = 40.dp)
-                .clip(CircleShape)
-                .background(AurisColors.SurfaceCardToken, CircleShape)
-                .border(1.dp, AurisColors.BorderSubtle, CircleShape)
+                .liquidGlass(shape = CircleShape)
                 .testTag("np_lyrics_button")
                 .clickable(onClick = onClick)
                 .padding(horizontal = 16.dp, vertical = 8.dp),
@@ -916,13 +905,7 @@ private fun UtilityPillChip(
                 scaleX = scale
                 scaleY = scale
             }
-            .clip(shape)
-            .background(AurisColors.SurfaceCardToken, shape)
-            .border(
-                width = 1.dp,
-                color = if (active) AurisColors.AlyaSakura.copy(alpha = 0.55f) else AurisColors.BorderSubtle,
-                shape = shape,
-            )
+            .liquidGlass(shape = shape, activeRim = active)
             .combinedClickable(
                 interactionSource = interaction,
                 indication = null,
@@ -1184,16 +1167,27 @@ private fun SleepTimerSheet(
         sheetState = sheetState,
         containerColor = AurisColors.OpaqueSheet,
         contentColor = AurisColors.Ink,
-        scrimColor = Color.Black.copy(alpha = 0.65f),
+        scrimColor = Color(0xCC0D1226),
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         dragHandle = {
-            Box(
-                modifier = Modifier
-                    .padding(top = 12.dp, bottom = 6.dp)
-                    .size(width = 40.dp, height = 4.dp)
-                    .clip(CircleShape)
-                    .background(AurisColors.HairlineStrong),
-            )
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.5.dp)
+                        .background(LiquidGlassTokens.OpaqueSheetTopRimBrush),
+                )
+                Box(
+                    modifier = Modifier
+                        .padding(top = 10.dp, bottom = 6.dp)
+                        .size(width = 40.dp, height = 4.dp)
+                        .clip(CircleShape)
+                        .background(AurisColors.HairlineStrong),
+                )
+            }
         },
     ) {
         Column(
@@ -1299,11 +1293,7 @@ private fun SleepTimerOptionRow(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 52.dp)
-            .softSurface(
-                shape = RoundedCornerShape(16.dp),
-                elevated = selected,
-                accentBorder = selected,
-            )
+            .liquidGlass(shape = RoundedCornerShape(20.dp), activeRim = selected)
             .testTag(testTag)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -1380,16 +1370,27 @@ private fun PlaybackSpeedSheet(
         sheetState = sheetState,
         containerColor = AurisColors.OpaqueSheet,
         contentColor = AurisColors.Ink,
-        scrimColor = Color.Black.copy(alpha = 0.65f),
+        scrimColor = Color(0xCC0D1226),
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         dragHandle = {
-            Box(
-                modifier = Modifier
-                    .padding(top = 12.dp, bottom = 6.dp)
-                    .size(width = 40.dp, height = 4.dp)
-                    .clip(CircleShape)
-                    .background(AurisColors.HairlineStrong),
-            )
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.5.dp)
+                        .background(LiquidGlassTokens.OpaqueSheetTopRimBrush),
+                )
+                Box(
+                    modifier = Modifier
+                        .padding(top = 10.dp, bottom = 6.dp)
+                        .size(width = 40.dp, height = 4.dp)
+                        .clip(CircleShape)
+                        .background(AurisColors.HairlineStrong),
+                )
+            }
         },
     ) {
         Column(
@@ -1472,16 +1473,27 @@ fun QueueOverlay(
         sheetState = sheetState,
         containerColor = AurisColors.OpaqueSheet,
         contentColor = AurisColors.Ink,
-        scrimColor = Color.Black.copy(alpha = 0.65f),
+        scrimColor = Color(0xCC0D1226),
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         dragHandle = {
-            Box(
-                modifier = Modifier
-                    .padding(top = 12.dp, bottom = 6.dp)
-                    .size(width = 40.dp, height = 4.dp)
-                    .clip(CircleShape)
-                    .background(AurisColors.HairlineStrong),
-            )
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.5.dp)
+                        .background(LiquidGlassTokens.OpaqueSheetTopRimBrush),
+                )
+                Box(
+                    modifier = Modifier
+                        .padding(top = 10.dp, bottom = 6.dp)
+                        .size(width = 40.dp, height = 4.dp)
+                        .clip(CircleShape)
+                        .background(AurisColors.HairlineStrong),
+                )
+            }
         },
     ) {
         Column(
@@ -1565,11 +1577,7 @@ fun QueueOverlay(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 64.dp)
-                                .softSurface(
-                                    shape = RoundedCornerShape(16.dp),
-                                    elevated = isCurrent,
-                                    accentBorder = isCurrent,
-                                )
+                                .liquidGlass(shape = RoundedCornerShape(20.dp), activeRim = isCurrent)
                                 .clickable { onSelectIndex(idx) }
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -1580,7 +1588,7 @@ fun QueueOverlay(
                                 seed = track.id,
                                 modifier = Modifier
                                     .size(44.dp)
-                                    .clip(RoundedCornerShape(10.dp)),
+                                    .clip(RoundedCornerShape(16.dp)),
                             )
                             Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
@@ -1675,20 +1683,18 @@ fun TrackMenuOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.65f))
+            .background(Color(0xCC0D1226))
             .clickable(onClick = onDismiss),
         contentAlignment = Alignment.BottomCenter,
     ) {
-        val sheetShape = RoundedCornerShape(24.dp)
+        val sheetShape = RoundedCornerShape(28.dp)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 520.dp)
                 .padding(16.dp)
                 .navigationBarsPadding()
-                .clip(sheetShape)
-                .background(AurisColors.OpaqueSheet, sheetShape)
-                .border(1.dp, AurisColors.BorderSubtle, sheetShape)
+                .opaqueSheetRim(sheetShape)
                 .clickable(enabled = false) {}
                 .padding(vertical = 18.dp),
         ) {
@@ -1704,7 +1710,7 @@ fun TrackMenuOverlay(
                     seed = track.id,
                     modifier = Modifier
                         .size(52.dp)
-                        .clip(RoundedCornerShape(12.dp)),
+                        .clip(RoundedCornerShape(16.dp)),
                 )
                 Spacer(Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -1803,20 +1809,18 @@ fun AddToPlaylistOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.65f))
+            .background(Color(0xCC0D1226))
             .clickable(onClick = onDismiss),
         contentAlignment = Alignment.BottomCenter,
     ) {
-        val sheetShape = RoundedCornerShape(24.dp)
+        val sheetShape = RoundedCornerShape(28.dp)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 520.dp)
                 .padding(16.dp)
                 .navigationBarsPadding()
-                .clip(sheetShape)
-                .background(AurisColors.OpaqueSheet, sheetShape)
-                .border(1.dp, AurisColors.BorderSubtle, sheetShape)
+                .opaqueSheetRim(sheetShape)
                 .clickable(enabled = false) {}
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),

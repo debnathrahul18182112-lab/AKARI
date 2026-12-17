@@ -59,7 +59,7 @@ fun AurisTheme(
     val onPrimaryContainer by animateColorAsState(p.onPrimaryContainer, TransitionSpec, label = "theme_on_primary_container")
     val errorColor by animateColorAsState(AurisColors.WarningAmber, TransitionSpec, label = "theme_error")
     val errorContainer by animateColorAsState(AurisColors.WarningContainer, TransitionSpec, label = "theme_error_container")
-    val scrimColor by animateColorAsState(Color(0xCC050508), TransitionSpec, label = "theme_scrim")
+    val scrimColor by animateColorAsState(Color(0xCC0D1226), TransitionSpec, label = "theme_scrim")
 
     AurisColors.animatedPalette = AurisPalette(
         canvasTop = canvasTop,

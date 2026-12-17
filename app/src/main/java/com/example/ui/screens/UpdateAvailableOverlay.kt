@@ -48,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.ui.theme.AurisColors
+import com.example.ui.theme.LiquidGlassTokens
 import com.example.update.InAppUpdateState
 import com.example.update.UpdateDownloadPhase
 import org.json.JSONArray
@@ -82,16 +83,27 @@ fun UpdateAvailableOverlay(
         sheetState = sheetState,
         containerColor = AurisColors.OpaqueSheet,
         contentColor = AurisColors.TextPrimary,
-        scrimColor = Color.Black.copy(alpha = 0.65f),
+        scrimColor = Color(0xCC0D1226),
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         dragHandle = {
-            Box(
-                modifier = Modifier
-                    .padding(top = 12.dp, bottom = 6.dp)
-                    .size(width = 40.dp, height = 4.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.outlineVariant),
-            )
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.5.dp)
+                        .background(LiquidGlassTokens.OpaqueSheetTopRimBrush),
+                )
+                Box(
+                    modifier = Modifier
+                        .padding(top = 10.dp, bottom = 6.dp)
+                        .size(width = 40.dp, height = 4.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.outlineVariant),
+                )
+            }
         },
     ) {
         Column(

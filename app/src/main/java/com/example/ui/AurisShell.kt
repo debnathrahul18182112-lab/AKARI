@@ -124,6 +124,7 @@ import com.example.ui.theme.AurisColors
 import com.example.ui.theme.AurisMotion
 import com.example.ui.theme.AurisType
 import com.example.ui.theme.LocalHapticsEnabled
+import com.example.ui.theme.liquidGlass
 import com.example.update.InAppUpdater
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -287,7 +288,7 @@ fun AurisShell(vm: AurisViewModel) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(AurisColors.Background),
+            .background(AurisColors.AlyaCanvasGradient),
     ) {
         // Primary Content Canvas (Room or Detail Route)
         if (activeDetail != null) {
@@ -668,8 +669,8 @@ fun AurisShell(vm: AurisViewModel) {
                         Brush.verticalGradient(
                             colors = listOf(
                                 Color.Transparent,
-                                Color(0xEB0B0C12),
-                                Color(0xFF0B0C12),
+                                Color(0xEB11162B),
+                                Color(0xFF11162B),
                             ),
                         ),
                     ),
@@ -886,15 +887,13 @@ private fun MiniPlayerBar(
     } else 0f
     val arcBg = Color.White.copy(alpha = 0.14f)
     val arcAccent = AurisColors.AlyaAccentSolid
-    val shape = RoundedCornerShape(20.dp)
+    val shape = CircleShape
     var verticalDrag by remember { mutableFloatStateOf(0f) }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(Color(0xFF161824), shape)
-            .border(1.dp, Color.White.copy(alpha = 0.10f), shape)
+            .liquidGlass(shape = shape, highOpacityDock = true)
             .testTag("mini_player_bar")
             .pointerInput(Unit) {
                 detectVerticalDragGestures(
@@ -912,7 +911,7 @@ private fun MiniPlayerBar(
                 )
             }
             .clickable(onClick = onClick)
-            .padding(start = 10.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
+            .padding(start = 10.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // Circular 44.dp album artwork inside thin active progress ring
@@ -1017,7 +1016,8 @@ private fun MiniPlayerBar(
                 modifier = Modifier
                     .size(40.dp)
                     .clip(CircleShape)
-                    .background(AurisColors.AlyaAccentGradient, CircleShape),
+                    .background(AurisColors.AlyaAccentGradient, CircleShape)
+                    .border(1.dp, Color.White.copy(alpha = 0.24f), CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -1067,9 +1067,7 @@ private fun FloatingGlassDock(
         modifier = Modifier
             .fillMaxWidth()
             .height(64.dp)
-            .clip(CircleShape)
-            .background(Color(0xEB1C1E2A), CircleShape)
-            .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+            .liquidGlass(shape = CircleShape, highOpacityDock = true)
             .padding(5.dp),
     ) {
         val tabW = maxWidth / tabs.size
@@ -1086,7 +1084,8 @@ private fun FloatingGlassDock(
                 .width(tabW)
                 .fillMaxHeight()
                 .clip(CircleShape)
-                .background(AurisColors.AlyaAccentGradient, CircleShape),
+                .background(AurisColors.AlyaAccentGradient, CircleShape)
+                .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape),
         )
 
         Row(modifier = Modifier.fillMaxSize()) {

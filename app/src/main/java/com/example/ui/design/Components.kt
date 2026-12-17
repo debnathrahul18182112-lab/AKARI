@@ -73,7 +73,9 @@ import com.example.R
 import com.example.ui.theme.AurisColors
 import com.example.ui.theme.AurisMotion
 import com.example.ui.theme.AurisType
+import com.example.ui.theme.LiquidGlassTokens
 import com.example.ui.theme.LocalHapticsEnabled
+import com.example.ui.theme.liquidGlass
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -189,7 +191,7 @@ fun GlassCircleButton(
             modifier = Modifier
                 .size(size)
                 .graphicsLayer { scaleX = scale; scaleY = scale }
-                .softSurface(CircleShape, elevated = true),
+                .liquidGlass(shape = CircleShape, highOpacityDock = true),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -218,12 +220,8 @@ fun GlassPillButton(
     val haptics = LocalHapticsEnabled.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.96f else 1f, AurisMotion.snappy(), label = "pill_scale")
-    val accent = AurisColors.Accent
-    val secondary = AurisColors.GlowSecondary
+    val scale by animateFloatAsState(if (pressed) 0.96f else 1f, AurisMotion.alyaSpring(), label = "pill_scale")
     val useGradientFill = neonGradient || (filled && AurisColors.IsGlowy)
-    val startColor = if (pinkLead) secondary else accent
-    val endColor = if (pinkLead) accent else secondary
 
     Row(
         modifier = modifier
@@ -231,18 +229,12 @@ fun GlassPillButton(
             .defaultMinSize(minHeight = 48.dp)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .then(
-        when {
-                    useGradientFill -> Modifier
+                when {
+                    useGradientFill || filled -> Modifier
                         .clip(CircleShape)
                         .background(AurisColors.AlyaAccentGradient, CircleShape)
-                        .border(1.dp, AurisColors.BorderSubtle, CircleShape)
-                    filled -> Modifier
-                        .clip(CircleShape)
-                        .background(AurisColors.AlyaAccentGradient, CircleShape)
-                    else -> Modifier
-                        .clip(CircleShape)
-                        .background(AurisColors.SurfaceVariant, CircleShape)
-                        .border(1.dp, AurisColors.BorderSubtle, CircleShape)
+                        .border(1.dp, LiquidGlassTokens.SpecularRimBrush, CircleShape)
+                    else -> Modifier.liquidGlass(shape = CircleShape, activeRim = neonBorder)
                 },
             )
             .clickable(interactionSource = interaction, indication = null) {
@@ -564,7 +556,7 @@ fun GlassSegments(
         modifier = modifier
             .fillMaxWidth()
             .height(48.dp)
-            .aurisGlass(CircleShape)
+            .liquidGlass(shape = CircleShape)
             .padding(4.dp),
     ) {
         val segWidth = maxWidth / options.size.coerceAtLeast(1)

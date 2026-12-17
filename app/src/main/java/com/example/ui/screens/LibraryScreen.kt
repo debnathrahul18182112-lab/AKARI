@@ -97,11 +97,11 @@ import com.example.model.Track
 import com.example.ui.SmartPlaylistKind
 import com.example.ui.design.AurisArtwork
 import com.example.ui.design.GlassPillButton
-import com.example.ui.design.softSurface
 import com.example.ui.theme.AurisColors
 import com.example.ui.theme.AurisMotion
-import com.example.ui.theme.AurisPaletteTheme
 import com.example.ui.theme.AurisType
+import com.example.ui.theme.LiquidGlassTokens
+import com.example.ui.theme.liquidGlass
 
 private enum class LibraryTab(val label: String) {
     SONGS("All Tracks"),
@@ -1193,10 +1193,8 @@ private fun LibraryHeaderCircleAction(
     ) {
         Box(
             modifier = Modifier
-                .size(40.dp)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.08f), CircleShape)
-                .border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape),
+                .size(42.dp)
+                .liquidGlass(shape = CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -1246,11 +1244,11 @@ private fun LibraryTabBar(
                     .clip(pillShape)
                     .then(
                         if (selected) {
-                            Modifier.background(AurisColors.AlyaAccentGradient, pillShape)
-                        } else {
                             Modifier
-                                .background(AurisColors.SurfaceCardToken, pillShape)
-                                .border(1.dp, AurisColors.BorderSubtle, pillShape)
+                                .background(AurisColors.AlyaAccentGradient, pillShape)
+                                .border(1.dp, Color.White.copy(alpha = 0.34f), pillShape)
+                        } else {
+                            Modifier.liquidGlass(shape = pillShape)
                         },
                     )
                     .testTag("library_tab_${tab.name.lowercase()}")
@@ -1308,12 +1306,10 @@ private fun LibraryHeaderControlsRow(
             Row(
                 modifier = Modifier
                     .defaultMinSize(minWidth = 48.dp, minHeight = 40.dp)
-                    .clip(CircleShape)
-                    .background(AurisColors.SurfaceCardToken, CircleShape)
-                    .border(1.dp, AurisColors.BorderSubtle, CircleShape)
+                    .liquidGlass(shape = CircleShape)
                     .testTag("library_sort_button")
                     .clickable(onClick = onOpenSortMenu)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
@@ -1432,11 +1428,11 @@ private fun LibraryActionPill(
             .clip(shape)
             .then(
                 if (primaryGradient) {
-                    Modifier.background(AurisColors.AlyaAccentGradient, shape)
-                } else {
                     Modifier
-                        .background(AurisColors.SurfaceCardToken, shape)
-                        .border(1.dp, AurisColors.BorderSubtle, shape)
+                        .background(AurisColors.AlyaAccentGradient, shape)
+                        .border(1.dp, Color.White.copy(alpha = 0.34f), shape)
+                } else {
+                    Modifier.liquidGlass(shape = shape)
                 },
             )
             .clickable(
@@ -1474,12 +1470,11 @@ private fun SmartPlaylistRow(
     icon: ImageVector,
     onClick: () -> Unit,
 ) {
-    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp)
-            .softSurface(shape = RoundedCornerShape(16.dp), elevated = isAmoled)
+            .liquidGlass(shape = RoundedCornerShape(24.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1487,9 +1482,9 @@ private fun SmartPlaylistRow(
         Box(
             modifier = Modifier
                 .size(48.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(AurisColors.Accent.copy(alpha = 0.18f), RoundedCornerShape(12.dp))
-                .border(1.dp, AurisColors.Accent.copy(alpha = 0.45f), RoundedCornerShape(12.dp)),
+                .clip(RoundedCornerShape(16.dp))
+                .background(brush = LiquidGlassTokens.LavenderBadgeFill, shape = RoundedCornerShape(16.dp))
+                .border(1.dp, LiquidGlassTokens.LavenderBadgeRim, RoundedCornerShape(16.dp)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -1529,14 +1524,13 @@ private fun UserPlaylistRow(
     onClick: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK
     var menuOpen by remember { mutableStateOf(false) }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp)
-            .softSurface(shape = RoundedCornerShape(16.dp), elevated = isAmoled)
+            .liquidGlass(shape = RoundedCornerShape(24.dp))
             .clickable(onClick = onClick)
             .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1548,16 +1542,16 @@ private fun UserPlaylistRow(
                 seed = playlist.id,
                 modifier = Modifier
                     .size(48.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .border(0.75.dp, AurisColors.Hairline, RoundedCornerShape(10.dp)),
+                    .clip(RoundedCornerShape(16.dp))
+                    .border(0.75.dp, AurisColors.Hairline, RoundedCornerShape(16.dp)),
             )
         } else {
             Box(
                 modifier = Modifier
                     .size(48.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(AurisColors.Surface, RoundedCornerShape(10.dp))
-                    .border(0.75.dp, AurisColors.Hairline, RoundedCornerShape(10.dp)),
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(brush = LiquidGlassTokens.LavenderBadgeFill, shape = RoundedCornerShape(16.dp))
+                    .border(1.dp, LiquidGlassTokens.LavenderBadgeRim, RoundedCornerShape(16.dp)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -1639,7 +1633,6 @@ private fun AlbumCoverGridCard(
     onShuffle: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK
     var menuOpen by remember { mutableStateOf(false) }
     val countLabel = if (album.tracks.isNotEmpty()) {
         formatCount(album.tracks.size, "song", "songs")
@@ -1650,7 +1643,7 @@ private fun AlbumCoverGridCard(
     Box(
         modifier = modifier
             .aspectRatio(1f)
-            .softSurface(shape = RoundedCornerShape(16.dp), elevated = isAmoled)
+            .liquidGlass(shape = RoundedCornerShape(24.dp))
             .clickable(onClick = onOpen),
     ) {
         AurisArtwork(
@@ -1751,7 +1744,6 @@ private fun AlbumListRow(
     onPlay: () -> Unit,
     onShuffle: () -> Unit,
 ) {
-    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK
     var menuOpen by remember { mutableStateOf(false) }
     val subtitle = buildString {
         append(album.artist)
@@ -1765,7 +1757,7 @@ private fun AlbumListRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp)
-            .softSurface(shape = RoundedCornerShape(16.dp), elevated = isAmoled)
+            .liquidGlass(shape = RoundedCornerShape(24.dp))
             .clickable(onClick = onOpen)
             .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1776,8 +1768,8 @@ private fun AlbumListRow(
             seed = album.id,
             modifier = Modifier
                 .size(50.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .border(0.75.dp, AurisColors.Hairline, RoundedCornerShape(10.dp)),
+                .clip(RoundedCornerShape(16.dp))
+                .border(0.75.dp, AurisColors.Hairline, RoundedCornerShape(16.dp)),
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -1842,17 +1834,16 @@ private fun CollectionListRow(
     isCircleArt: Boolean = false,
     onClick: () -> Unit,
 ) {
-    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp)
-            .softSurface(shape = RoundedCornerShape(16.dp), elevated = isAmoled)
+            .liquidGlass(shape = RoundedCornerShape(24.dp))
             .clickable(onClick = onClick)
             .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val artShape = if (isCircleArt) CircleShape else RoundedCornerShape(10.dp)
+        val artShape = if (isCircleArt) CircleShape else RoundedCornerShape(16.dp)
         if (artworkUrl != null) {
             AurisArtwork(
                 url = artworkUrl,
@@ -1915,14 +1906,13 @@ private fun CollectionGridCard(
     modifier: Modifier = Modifier,
     isCircleArt: Boolean = false,
 ) {
-    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK
     Column(
         modifier = modifier
-            .softSurface(shape = RoundedCornerShape(16.dp), elevated = isAmoled)
+            .liquidGlass(shape = RoundedCornerShape(24.dp))
             .clickable(onClick = onClick)
             .padding(10.dp),
     ) {
-        val artShape = if (isCircleArt) CircleShape else RoundedCornerShape(12.dp)
+        val artShape = if (isCircleArt) CircleShape else RoundedCornerShape(16.dp)
         if (artworkUrl != null) {
             AurisArtwork(
                 url = artworkUrl,
@@ -1975,9 +1965,7 @@ private fun LocalPermissionBanner(onRequestAudioPermission: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(AurisColors.SurfaceCardToken, RoundedCornerShape(18.dp))
-            .border(1.dp, AurisColors.BorderSubtle, RoundedCornerShape(18.dp))
+            .liquidGlass(shape = RoundedCornerShape(28.dp))
             .padding(18.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -2002,12 +1990,11 @@ private fun LocalPermissionBanner(onRequestAudioPermission: () -> Unit) {
 
 @Composable
 private fun EmptyLibraryCard(title: String, body: String) {
-    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp)
-            .softSurface(shape = RoundedCornerShape(16.dp), elevated = isAmoled)
+            .liquidGlass(shape = RoundedCornerShape(24.dp))
             .padding(20.dp),
     ) {
         Text(

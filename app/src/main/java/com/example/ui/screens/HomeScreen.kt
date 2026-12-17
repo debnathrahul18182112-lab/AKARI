@@ -88,6 +88,7 @@ import com.example.ui.theme.AurisColors
 import com.example.ui.theme.AurisMotion
 import com.example.ui.theme.AurisPaletteTheme
 import com.example.ui.theme.AurisType
+import com.example.ui.theme.liquidGlass
 
 @Composable
 fun HomeScreen(
@@ -295,11 +296,7 @@ fun HomeScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 20.dp)
-                                .softSurface(
-                                    shape = RoundedCornerShape(16.dp),
-                                    elevated = isAmoled,
-                                    accentBorder = true,
-                                )
+                                .liquidGlass(shape = RoundedCornerShape(24.dp), activeRim = true)
                                 .clickable(enabled = remoteConfig.noticeUrl.isNotBlank()) {
                                     runCatching {
                                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(remoteConfig.noticeUrl)))
@@ -516,7 +513,7 @@ fun HomeScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 20.dp)
-                                .softSurface(shape = RoundedCornerShape(16.dp), elevated = isAmoled)
+                                .liquidGlass(shape = RoundedCornerShape(24.dp))
                                 .padding(20.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
@@ -586,10 +583,8 @@ private fun HomeHeaderCircleAction(
     ) {
         Box(
             modifier = Modifier
-                .size(40.dp)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.08f), CircleShape)
-                .border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape),
+                .size(42.dp)
+                .liquidGlass(shape = CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -611,7 +606,7 @@ private fun DiscoverWeeklyHeroCard(
     onToggleLike: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val cardShape = RoundedCornerShape(26.dp)
+    val cardShape = RoundedCornerShape(30.dp)
     val darkInk = Color(0xFF12101F)
     val deepButton = Color(0xFF1A1333)
 
@@ -621,7 +616,17 @@ private fun DiscoverWeeklyHeroCard(
             .height(172.dp)
             .clip(cardShape)
             .background(AurisColors.AlyaHeroCardGradient, cardShape)
-            .border(1.dp, Color.White.copy(alpha = 0.35f), cardShape)
+            .background(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.24f),
+                        Color.Transparent,
+                        Color(0xFF131A33).copy(alpha = 0.08f),
+                    ),
+                ),
+                shape = cardShape,
+            )
+            .border(1.dp, Color.White.copy(alpha = 0.44f), cardShape)
             .testTag("discover_weekly_hero")
             .clickable(onClick = onPlay),
     ) {
@@ -824,11 +829,11 @@ private fun MoodFilterPill(
             .clip(shape)
             .then(
                 if (selected) {
-                    Modifier.background(AurisColors.AlyaAccentGradient, shape)
-                } else {
                     Modifier
-                        .background(AurisColors.SurfaceCardToken, shape)
-                        .border(1.dp, AurisColors.BorderSubtle, shape)
+                        .background(AurisColors.AlyaAccentGradient, shape)
+                        .border(1.dp, Color.White.copy(alpha = 0.34f), shape)
+                } else {
+                    Modifier.liquidGlass(shape = shape)
                 },
             )
             .clickable(

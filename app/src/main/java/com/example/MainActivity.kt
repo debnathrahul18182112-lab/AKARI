@@ -35,7 +35,7 @@ class MainActivity : ComponentActivity() {
     private val pendingSharedLink = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        window.setBackgroundDrawable(ColorDrawable(0xFF0B0C12.toInt()))
+        window.setBackgroundDrawable(ColorDrawable(0xFF131A33.toInt()))
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
@@ -103,7 +103,7 @@ class MainActivity : ComponentActivity() {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(androidx.compose.ui.graphics.Color(0xFF0B0C12)),
+                        .background(com.example.ui.theme.AurisColors.AlyaCanvasGradient),
                 ) {
                     MaintenanceGate {
                         AurisShell(vm = vm)

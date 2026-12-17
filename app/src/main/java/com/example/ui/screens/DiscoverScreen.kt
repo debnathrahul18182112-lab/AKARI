@@ -80,6 +80,8 @@ import com.example.ui.theme.AurisColors
 import com.example.ui.theme.AurisMotion
 import com.example.ui.theme.AurisPaletteTheme
 import com.example.ui.theme.AurisType
+import com.example.ui.theme.liquidGlass
+import com.example.ui.theme.opaqueSheetRim
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -147,17 +149,14 @@ fun DiscoverScreen(
             )
         }
 
-        // Sleek #151722 Search Pill supporting song search & Spotify/YT/Saavn link resolution
-        val searchShape = RoundedCornerShape(20.dp)
+        // Capsule Liquid Glass Search Bar supporting song search & Spotify/YT/Saavn link resolution
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp, vertical = 6.dp)
                 .defaultMinSize(minHeight = 52.dp)
-                .clip(searchShape)
-                .background(AurisColors.SurfaceCardToken, searchShape)
-                .border(1.dp, AurisColors.BorderSubtle, searchShape)
-                .padding(start = 16.dp, end = 4.dp),
+                .liquidGlass(shape = CircleShape)
+                .padding(start = 18.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
@@ -227,7 +226,7 @@ fun DiscoverScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp)
-                            .softSurface(shape = RoundedCornerShape(16.dp), elevated = true)
+                            .opaqueSheetRim(shape = RoundedCornerShape(24.dp))
                             .padding(vertical = 4.dp),
                     ) {
                         suggestions.forEach { suggestion ->
@@ -291,11 +290,11 @@ fun DiscoverScreen(
                                     .clip(chipShape)
                                     .then(
                                         if (active) {
-                                            Modifier.background(AurisColors.AlyaAccentGradient, chipShape)
-                                        } else {
                                             Modifier
-                                                .background(AurisColors.SurfaceCardToken, chipShape)
-                                                .border(1.dp, AurisColors.BorderSubtle, chipShape)
+                                                .background(AurisColors.AlyaAccentGradient, chipShape)
+                                                .border(1.dp, Color.White.copy(alpha = 0.34f), chipShape)
+                                        } else {
+                                            Modifier.liquidGlass(shape = chipShape)
                                         },
                                     )
                                     .clickable(
@@ -361,9 +360,7 @@ fun DiscoverScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 20.dp)
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .background(AurisColors.SurfaceCardToken, RoundedCornerShape(18.dp))
-                                    .border(1.dp, AurisColors.BorderSubtle, RoundedCornerShape(18.dp))
+                                    .liquidGlass(shape = RoundedCornerShape(24.dp))
                                     .padding(18.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
@@ -514,10 +511,8 @@ private fun DiscoverCircleAction(
     ) {
         Box(
             modifier = Modifier
-                .size(40.dp)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.08f), CircleShape)
-                .border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape),
+                .size(42.dp)
+                .liquidGlass(shape = CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -552,9 +547,7 @@ private fun DiscoverPortalPill(
                 scaleX = scale
                 scaleY = scale
             }
-            .clip(CircleShape)
-            .background(AurisColors.SurfaceCardToken, CircleShape)
-            .border(1.dp, AurisColors.BorderSubtle, CircleShape)
+            .liquidGlass(shape = CircleShape)
             .testTag(testTag)
             .clickable(
                 interactionSource = interaction,
@@ -595,9 +588,7 @@ private fun RecentSearchChip(
     Row(
         modifier = Modifier
             .defaultMinSize(minHeight = 44.dp)
-            .clip(CircleShape)
-            .background(AurisColors.SurfaceCardToken, CircleShape)
-            .border(1.dp, AurisColors.BorderSubtle, CircleShape)
+            .liquidGlass(shape = CircleShape)
             .clickable(onClick = onSelect)
             .padding(start = 14.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,

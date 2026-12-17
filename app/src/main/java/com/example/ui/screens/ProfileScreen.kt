@@ -101,8 +101,8 @@ import com.example.ui.design.LightCross
 import com.example.ui.design.softSurface
 import com.example.ui.theme.AurisColors
 import com.example.ui.theme.AurisMotion
-import com.example.ui.theme.AurisPaletteTheme
 import com.example.ui.theme.AurisType
+import com.example.ui.theme.liquidGlass
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Calendar
@@ -123,8 +123,6 @@ fun ProfileScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK ||
-        AurisColors.theme == AurisPaletteTheme.AMOLED_GHOST
     var isSigningIn by remember { mutableStateOf(false) }
     val navBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val bottomContentPadding = (if (hasMiniPlayer) 168.dp else 104.dp) + navBottomPadding
@@ -205,10 +203,8 @@ fun ProfileScreen(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.08f), CircleShape)
-                        .border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape),
+                        .size(42.dp)
+                        .liquidGlass(shape = CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -235,7 +231,7 @@ fun ProfileScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp)
-                        .softSurface(shape = RoundedCornerShape(16.dp), elevated = isAmoled)
+                        .liquidGlass(shape = RoundedCornerShape(30.dp))
                         .padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
@@ -410,7 +406,7 @@ fun ProfileScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp)
-                            .softSurface(shape = RoundedCornerShape(16.dp), elevated = isAmoled)
+                            .liquidGlass(shape = RoundedCornerShape(24.dp))
                             .padding(20.dp),
                     ) {
                         Text(
@@ -434,8 +430,6 @@ private fun CompactListeningStatsStrip(
     stats: ListeningStats,
     modifier: Modifier = Modifier,
 ) {
-    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK ||
-        AurisColors.theme == AurisPaletteTheme.AMOLED_GHOST
     val hours = stats.totalMs / 3_600_000.0
     val hourText = if (hours >= 10) "%.0f".format(hours) else "%.1f".format(hours)
 
@@ -443,7 +437,7 @@ private fun CompactListeningStatsStrip(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp)
-            .softSurface(shape = RoundedCornerShape(16.dp), elevated = isAmoled)
+            .liquidGlass(shape = RoundedCornerShape(30.dp))
             .padding(vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -565,7 +559,7 @@ fun MemberCardOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(AurisColors.Void)
+            .background(AurisColors.AlyaCanvasGradient)
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {

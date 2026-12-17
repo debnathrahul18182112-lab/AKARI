@@ -2,7 +2,6 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -54,9 +53,10 @@ import com.example.data.SpotifyLinkedEntry
 import com.example.ui.SpotifyBridgeState
 import com.example.ui.design.GlassCircleButton
 import com.example.ui.design.GlassPillButton
-import com.example.ui.design.aurisGlass
 import com.example.ui.theme.AurisColors
 import com.example.ui.theme.AurisType
+import com.example.ui.theme.liquidGlass
+import com.example.ui.theme.opaqueSheetRim
 
 @Composable
 fun SpotifyBridgeOverlay(
@@ -88,9 +88,7 @@ fun SpotifyBridgeOverlay(
                 .imePadding()
                 .navigationBarsPadding()
                 .padding(horizontal = 14.dp, vertical = 14.dp)
-                .clip(RoundedCornerShape(28.dp))
-                .background(AurisColors.SurfaceElevated.copy(alpha = 1f), RoundedCornerShape(28.dp))
-                .border(1.dp, AurisColors.HairlineStrong, RoundedCornerShape(28.dp))
+                .opaqueSheetRim(RoundedCornerShape(28.dp))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -130,8 +128,8 @@ fun SpotifyBridgeOverlay(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp)
-                    .aurisGlass(RoundedCornerShape(16.dp), frosted = true)
-                    .padding(start = 14.dp, end = 6.dp),
+                    .liquidGlass(shape = CircleShape)
+                    .padding(start = 16.dp, end = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
@@ -240,7 +238,7 @@ fun SpotifyBridgeOverlay(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .aurisGlass(RoundedCornerShape(14.dp))
+                                .liquidGlass(shape = RoundedCornerShape(20.dp))
                                 .clickable { onOpenLinkedPlaylist(entry) }
                                 .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,

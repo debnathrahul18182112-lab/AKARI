@@ -57,8 +57,8 @@ import com.example.ui.design.formatTimeMs
 import com.example.ui.design.softSurface
 import com.example.ui.theme.AurisColors
 import com.example.ui.theme.AurisMotion
-import com.example.ui.theme.AurisPaletteTheme
 import com.example.ui.theme.AurisType
+import com.example.ui.theme.liquidGlass
 
 @Composable
 fun EditorialSectionHeader(
@@ -132,16 +132,15 @@ fun TrackListRow(
     isPlaying: Boolean = false,
     openStyle: Boolean = false,
 ) {
-    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK
     if (openStyle) {
         Row(
             modifier = modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 2.dp)
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(18.dp))
                 .background(
-                    color = if (isPlaying) Color(0x14E9B8FF) else Color.Transparent,
-                    shape = RoundedCornerShape(16.dp),
+                    color = if (isPlaying) Color(0x1EE9B8FF) else Color.Transparent,
+                    shape = RoundedCornerShape(18.dp),
                 )
                 .clickable(onClick = onClick)
                 .padding(start = 8.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
@@ -164,10 +163,10 @@ fun TrackListRow(
                 seed = track.id,
                 modifier = Modifier
                     .size(52.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(16.dp))
                     .then(
                         if (isPlaying) {
-                            Modifier.border(1.dp, AurisColors.AlyaAccentSolid.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+                            Modifier.border(1.dp, AurisColors.AlyaAccentSolid.copy(alpha = 0.7f), RoundedCornerShape(16.dp))
                         } else {
                             Modifier
                         },
@@ -289,10 +288,9 @@ fun TrackListRow(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 4.dp)
-            .softSurface(
-                shape = RoundedCornerShape(16.dp),
-                elevated = isAmoled,
-                accentBorder = isPlaying,
+            .liquidGlass(
+                shape = RoundedCornerShape(24.dp),
+                activeRim = isPlaying,
             )
             .clickable(onClick = onClick)
             .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
@@ -315,11 +313,11 @@ fun TrackListRow(
             seed = track.id,
             modifier = Modifier
                 .size(50.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(16.dp))
                 .border(
                     width = if (isPlaying) 1.25.dp else 0.75.dp,
                     color = if (isPlaying) AurisColors.Accent else AurisColors.Hairline,
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(16.dp),
                 ),
         )
 
@@ -399,13 +397,11 @@ fun TrackGridCard(
     modifier: Modifier = Modifier,
     isPlaying: Boolean = false,
 ) {
-    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK
     Column(
         modifier = modifier
-            .softSurface(
-                shape = RoundedCornerShape(16.dp),
-                elevated = isAmoled,
-                accentBorder = isPlaying,
+            .liquidGlass(
+                shape = RoundedCornerShape(24.dp),
+                activeRim = isPlaying,
             )
             .clickable(onClick = onClick)
             .padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 6.dp),
@@ -417,11 +413,11 @@ fun TrackGridCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(16.dp))
                 .border(
                     width = if (isPlaying) 1.25.dp else 0.75.dp,
                     color = if (isPlaying) AurisColors.Accent else AurisColors.Hairline,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(16.dp),
                 ),
         )
         Spacer(Modifier.height(8.dp))
@@ -477,14 +473,10 @@ fun SquareMediaCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK
     Column(
         modifier = modifier
             .width(156.dp)
-            .softSurface(
-                shape = RoundedCornerShape(16.dp),
-                elevated = isAmoled,
-            )
+            .liquidGlass(shape = RoundedCornerShape(24.dp))
             .clickable(onClick = onClick)
             .padding(10.dp),
     ) {
@@ -495,8 +487,8 @@ fun SquareMediaCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(136.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .border(0.75.dp, AurisColors.SoftHighlight, RoundedCornerShape(12.dp)),
+                .clip(RoundedCornerShape(16.dp))
+                .border(0.75.dp, AurisColors.SoftHighlight, RoundedCornerShape(16.dp)),
         )
         Spacer(Modifier.height(10.dp))
         Text(
@@ -597,12 +589,11 @@ fun MoodTileCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK
     Box(
         modifier = modifier
             .width(148.dp)
             .height(68.dp)
-            .softSurface(shape = RoundedCornerShape(16.dp), elevated = isAmoled)
+            .liquidGlass(shape = RoundedCornerShape(22.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         contentAlignment = Alignment.BottomStart,
@@ -622,14 +613,10 @@ fun ArtistMediaCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK
     Column(
         modifier = modifier
             .width(148.dp)
-            .softSurface(
-                shape = RoundedCornerShape(16.dp),
-                elevated = isAmoled,
-            )
+            .liquidGlass(shape = RoundedCornerShape(24.dp))
             .clickable(onClick = onClick)
             .padding(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -856,14 +843,13 @@ private fun SquareRowFallback(
     isCircle: Boolean = false,
     onClick: () -> Unit,
 ) {
-    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK
-    val shape = if (isCircle) CircleShape else RoundedCornerShape(10.dp)
+    val shape = if (isCircle) CircleShape else RoundedCornerShape(16.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 4.dp)
             .defaultMinSize(minHeight = 64.dp)
-            .softSurface(shape = RoundedCornerShape(16.dp), elevated = isAmoled)
+            .liquidGlass(shape = RoundedCornerShape(24.dp))
             .clickable(onClick = onClick)
             .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

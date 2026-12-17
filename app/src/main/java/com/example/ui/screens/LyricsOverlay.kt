@@ -70,6 +70,7 @@ import com.example.ui.design.GlassSegments
 import com.example.ui.theme.AurisColors
 import com.example.ui.theme.AurisMotion
 import com.example.ui.theme.AurisType
+import com.example.ui.theme.liquidGlass
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -162,15 +163,15 @@ fun LyricsOverlay(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(
-                                        color = if (romanise) AurisColors.AlyaAccentSolid else AurisColors.SurfaceCardToken,
-                                        shape = CircleShape,
-                                    )
-                                    .border(
-                                        width = 1.dp,
-                                        color = if (romanise) AurisColors.AlyaAccentSolid else AurisColors.BorderSubtle,
-                                        shape = CircleShape,
+                                    .then(
+                                        if (romanise) {
+                                            Modifier
+                                                .clip(CircleShape)
+                                                .background(AurisColors.AlyaAccentGradient, CircleShape)
+                                                .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                                        } else {
+                                            Modifier.liquidGlass(shape = CircleShape)
+                                        },
                                     )
                                     .padding(horizontal = 14.dp, vertical = 8.dp),
                                 contentAlignment = Alignment.Center,

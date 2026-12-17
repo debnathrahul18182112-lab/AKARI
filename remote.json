@@ -1,10 +1,10 @@
 {
-  "latestVersion": "4.0.0",
-  "latestVersionCode": 3810024,
+  "latestVersion": "4.S.E",
+  "latestVersionCode": 3810025,
   "releaseNotes": [
-    "Redesigned My Music library with centered header, scrollable 8-pill filter bar (All Tracks, Playlists, Liked Songs, Downloads, Folders, Albums, Artists, Genres), and borderless 52.dp track rows",
-    "Polished Search & Discover with obsidian search pill, Charts & Moods chips, solid opaque sheets/dialogs, and solid #161824 Mini-Player dock",
-    "Added fluid Alya spring transitions across room tabs, filter pills, and interactive controls"
+    "Special Edition (v4.S.E) Alya Twilight Frost sapphire-blue, frost-silver, and sakura gradient canvas across every screen",
+    "Unified capsule Liquid Glass surfaces across Home, Discover, My Music, Profile, Settings, Mini-Player, Floating Dock, and Now Playing",
+    "100% solid opaque #18203D modal sheets and dialogs accented with luminous frost-silver & sakura top rim borders"
   ],
   "apkUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk",
   "downloadUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk"

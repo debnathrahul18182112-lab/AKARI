@@ -136,6 +136,8 @@ import com.example.ui.theme.AurisColors
 import com.example.ui.theme.AurisFontStyle
 import com.example.ui.theme.AurisPaletteTheme
 import com.example.ui.theme.AurisType
+import com.example.ui.theme.LiquidGlassTokens
+import com.example.ui.theme.liquidGlass
 import com.example.update.InAppUpdateState
 import com.example.update.UpdateDownloadPhase
 import kotlin.math.log10
@@ -433,7 +435,7 @@ private fun SettingsRootMenu(
             SettingsCategoryCard(
                 icon = Icons.Rounded.SystemUpdate,
                 title = "Updates & About",
-                subtitle = "Version v${BuildConfig.VERSION_NAME} & app info",
+                subtitle = "Version v${BuildConfig.VERSION_NAME} • Special Edition",
                 onClick = { onSelectCategory(SettingsDestination.UpdatesAbout) },
                 testTag = "settings_category_updates",
             )
@@ -448,8 +450,6 @@ private fun GoogleAccountRootCard(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK ||
-        AurisColors.theme == AurisPaletteTheme.AMOLED_GHOST
     var isBusy by remember { mutableStateOf(false) }
     val runtimeSha1 = remember(context) { GoogleAccountSyncHelper.getRuntimeSigningSha1(context) }
     val sha1Preview = remember(runtimeSha1) { GoogleAccountSyncHelper.formatSha1Preview(runtimeSha1) }
@@ -483,8 +483,8 @@ private fun GoogleAccountRootCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .softSurface(shape = RoundedCornerShape(16.dp), elevated = isAmoled)
-            .padding(16.dp)
+            .liquidGlass(shape = RoundedCornerShape(30.dp))
+            .padding(18.dp)
             .testTag("settings_google_account_card"),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -682,13 +682,13 @@ private fun GoogleAccountRootCard(
             Row(
                 modifier = Modifier
                     .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(CircleShape)
                     .clickable {
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                         clipboard?.setPrimaryClip(ClipData.newPlainText("App SHA-1", runtimeSha1))
                         Toast.makeText(context, "App SHA-1 copied", Toast.LENGTH_SHORT).show()
                     }
-                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
                     .testTag("copy_app_sha1_button"),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -721,24 +721,22 @@ private fun SettingsCategoryCard(
     onClick: () -> Unit,
     testTag: String? = null,
 ) {
-    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK ||
-        AurisColors.theme == AurisPaletteTheme.AMOLED_GHOST
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 64.dp)
+            .defaultMinSize(minHeight = 68.dp)
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
-            .softSurface(shape = RoundedCornerShape(16.dp), elevated = isAmoled)
+            .liquidGlass(shape = RoundedCornerShape(32.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 18.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
-                .size(42.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(AurisColors.Accent.copy(alpha = 0.16f), RoundedCornerShape(12.dp))
-                .border(1.dp, AurisColors.Accent.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
+                .size(44.dp)
+                .clip(CircleShape)
+                .background(brush = LiquidGlassTokens.LavenderBadgeFill, shape = CircleShape)
+                .border(1.dp, LiquidGlassTokens.LavenderBadgeRim, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -952,14 +950,14 @@ private fun SettingsAudioSubScreen(
                                     .weight(1f)
                                     .defaultMinSize(minHeight = 52.dp)
                                     .testTag("audio_quality_$id")
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .clip(CircleShape)
                                     .then(
                                         if (selected) {
-                                            Modifier.background(AurisColors.Accent, RoundedCornerShape(14.dp))
-                                        } else {
                                             Modifier
-                                                .background(AurisColors.SurfaceElevated, RoundedCornerShape(14.dp))
-                                                .border(0.75.dp, AurisColors.HairlineStrong, RoundedCornerShape(14.dp))
+                                                .background(AurisColors.AlyaAccentGradient, CircleShape)
+                                                .border(1.dp, Color.White.copy(alpha = 0.32f), CircleShape)
+                                        } else {
+                                            Modifier.liquidGlass(shape = CircleShape)
                                         },
                                     )
                                     .clickable {
@@ -1946,14 +1944,20 @@ private fun SettingsUpdatesAboutSubScreen(
             SettingsCardGroup(title = "ABOUT ALYA BEAT") {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = "Alya Beat • Version ${BuildConfig.VERSION_NAME}",
+                        text = "Alya Beat • Special Edition",
                         style = AurisType.TrackTitle.copy(fontWeight = FontWeight.Bold),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = "Built by Rahul Debnath • @eclipse-lab-dev",
+                        text = "Version v${BuildConfig.VERSION_NAME}",
                         style = AurisType.CapsuleCaps.copy(color = AurisColors.Accent),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "Built by Rahul Debnath • @eclipse-lab-dev",
+                        style = AurisType.TrackSubtitle.copy(color = AurisColors.TextSecondary),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -2043,7 +2047,7 @@ fun EqualiserScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
-                    .aurisGlass(RoundedCornerShape(22.dp))
+                    .liquidGlass(shape = RoundedCornerShape(28.dp))
                     .padding(18.dp),
             ) {
                 Row(
@@ -2279,15 +2283,13 @@ private fun EqProfileRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(20.dp))
             .then(
                 when {
                     selected -> Modifier
-                        .background(AurisColors.Accent.copy(alpha = 0.14f), RoundedCornerShape(16.dp))
-                        .border(1.dp, AurisColors.Accent.copy(alpha = 0.65f), RoundedCornerShape(16.dp))
-                    featured -> Modifier
-                        .background(AurisColors.SurfaceElevated, RoundedCornerShape(16.dp))
-                        .border(0.75.dp, AurisColors.HairlineStrong, RoundedCornerShape(16.dp))
+                        .background(AurisColors.Accent.copy(alpha = 0.16f), RoundedCornerShape(20.dp))
+                        .border(1.dp, LiquidGlassTokens.ActiveRimBrush, RoundedCornerShape(20.dp))
+                    featured -> Modifier.liquidGlass(shape = RoundedCornerShape(20.dp))
                     else -> Modifier
                 },
             )
@@ -2375,7 +2377,7 @@ fun MusicFoldersScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp)
-                        .aurisGlass(RoundedCornerShape(16.dp))
+                        .liquidGlass(shape = RoundedCornerShape(24.dp))
                         .padding(horizontal = 18.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -2404,8 +2406,6 @@ private fun SettingsCardGroup(
     @Suppress("UNUSED_PARAMETER") pinkLead: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK ||
-        AurisColors.theme == AurisPaletteTheme.AMOLED_GHOST
     Column(modifier = Modifier.padding(horizontal = 20.dp)) {
         Text(
             text = title,
@@ -2415,10 +2415,7 @@ private fun SettingsCardGroup(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .softSurface(
-                    shape = RoundedCornerShape(16.dp),
-                    elevated = isAmoled,
-                ),
+                .liquidGlass(shape = RoundedCornerShape(28.dp)),
         ) {
             content()
         }

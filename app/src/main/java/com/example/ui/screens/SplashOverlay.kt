@@ -232,15 +232,7 @@ fun SplashOverlay(
                 scaleX = exitScale.value
                 scaleY = exitScale.value
             }
-            .background(
-                Brush.radialGradient(
-                    colors = listOf(
-                        Color(0xFF1F1738),
-                        Color(0xFF0B0C12),
-                        Color(0xFF050508),
-                    ),
-                ),
-            )
+            .background(AurisColors.AlyaCanvasGradient)
             .testTag("splash_overlay"),
         contentAlignment = Alignment.Center,
     ) {
@@ -340,8 +332,8 @@ fun SplashOverlay(
                             scaleY = iconScale.value
                         }
                         .clip(RoundedCornerShape(28.dp))
-                        .background(Color(0xFF0B0C12), RoundedCornerShape(28.dp))
-                        .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(28.dp)),
+                        .background(Color(0xFF131A33), RoundedCornerShape(28.dp))
+                        .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(28.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (launcherBitmap != null) {
