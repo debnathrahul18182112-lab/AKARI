@@ -109,7 +109,7 @@ fun LyricsOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(AurisColors.SurfaceElevated)
+            .background(AurisColors.OpaqueSheet)
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
@@ -164,12 +164,12 @@ fun LyricsOverlay(
                                 modifier = Modifier
                                     .clip(CircleShape)
                                     .background(
-                                        color = if (romanise) AurisColors.Accent else AurisColors.Surface,
+                                        color = if (romanise) AurisColors.AlyaAccentSolid else AurisColors.SurfaceCardToken,
                                         shape = CircleShape,
                                     )
                                     .border(
                                         width = 1.dp,
-                                        color = if (romanise) AurisColors.Accent else AurisColors.Hairline,
+                                        color = if (romanise) AurisColors.AlyaAccentSolid else AurisColors.BorderSubtle,
                                         shape = CircleShape,
                                     )
                                     .padding(horizontal = 14.dp, vertical = 8.dp),
@@ -180,7 +180,7 @@ fun LyricsOverlay(
                                     style = AurisType.CapsuleCaps.copy(
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (romanise) androidx.compose.material3.MaterialTheme.colorScheme.onPrimary else AurisColors.Ink,
+                                        color = if (romanise) AurisColors.OnAlyaAccent else AurisColors.TextPrimary,
                                     ),
                                 )
                             }

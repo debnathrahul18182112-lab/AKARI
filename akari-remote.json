@@ -1,9 +1,9 @@
 {
   "githubOwner": "eclipse-lab-dev",
   "githubRepo": "eclipse-lab-dev/AKARI",
-  "latestVersion": "3.3.repair",
-  "latestVersionCode": 3810022,
-  "releaseNotes": "Alya Beat v3.3.repair: Redesigned Home screen with Alya Aurora glow, dynamic Google greeting, Discover Weekly hero card, open track rows, and bottom fade scrim over the floating dock.",
+  "latestVersion": "3.4.repair",
+  "latestVersionCode": 3810023,
+  "releaseNotes": "Alya Beat v3.4.repair: Redesigned Now Playing screen with blurred ambient wash, spinning circular album art, 3-line inline synced lyrics, Alya-gradient scrubber, morphing Play/Pause orb, and solid opaque sheets.",
   "apkUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk",
   "downloadUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk",
   "noticeTitle": "",

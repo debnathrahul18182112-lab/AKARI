@@ -1,11 +1,21 @@
 package com.example.ui.screens
 
+import android.os.Build
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -17,6 +27,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,7 +46,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
@@ -47,18 +57,14 @@ import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
-import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueuePlayNext
 import androidx.compose.material.icons.rounded.Radio
-import androidx.compose.material.icons.rounded.Repeat
-import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
@@ -66,17 +72,14 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -85,16 +88,18 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -105,27 +110,23 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.lyrics.LyricsDocument
 import com.example.model.ArtworkTreatment
 import com.example.model.PlaybackState
 import com.example.model.PlaylistSummary
-import com.example.model.RepeatMode
 import com.example.model.Track
 import com.example.ui.design.AurisArtwork
 import com.example.ui.design.GlassPillButton
 import com.example.ui.design.softSurface
 import com.example.ui.theme.AurisColors
-import com.example.ui.theme.AurisPaletteTheme
 import com.example.ui.theme.AurisType
 import com.example.ui.theme.LocalHapticsEnabled
 import kotlinx.coroutines.flow.StateFlow
-import java.util.Random
-import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun NowPlayingSheet(
     playback: PlaybackState,
@@ -133,7 +134,7 @@ fun NowPlayingSheet(
     isLiked: Boolean,
     treatment: ArtworkTreatment,
     @Suppress("UNUSED_PARAMETER") lyricsAvailable: Boolean,
-    @Suppress("UNUSED_PARAMETER") lyricsDoc: LyricsDocument? = null,
+    lyricsDoc: LyricsDocument? = null,
     @Suppress("UNUSED_PARAMETER") wallpaperPresetId: String = "none",
     @Suppress("UNUSED_PARAMETER") wallpaperPath: String = "",
     @Suppress("UNUSED_PARAMETER") wallpaperDim: Float = 0.58f,
@@ -149,9 +150,9 @@ fun NowPlayingSheet(
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onToggleShuffle: () -> Unit,
-    onCycleRepeat: () -> Unit,
+    @Suppress("UNUSED_PARAMETER") onCycleRepeat: () -> Unit,
     onToggleLike: () -> Unit,
-    onAddToPlaylist: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onAddToPlaylist: () -> Unit = {},
     onOpenLyrics: () -> Unit,
     onOpenQueue: () -> Unit,
     onOpenEqualiser: () -> Unit = {},
@@ -168,27 +169,65 @@ fun NowPlayingSheet(
     val view = LocalView.current
     val haptics = LocalHapticsEnabled.current
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
-    var menuExpanded by remember { mutableStateOf(false) }
     var showSleepTimerSheet by remember { mutableStateOf(false) }
     var showPlaybackSpeedSheet by remember { mutableStateOf(false) }
     val sleepTimerActive = sleepTimerEndOfTrack || sleepTimerRemainingMs != null
     val isDownloaded = track.id in downloadedIds
     val trackDownloadProgress = downloadProgress[track.id]
     val speedActive = abs(playback.playbackSpeed - 1.0f) > 0.01f
-    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK ||
-        AurisColors.theme == AurisPaletteTheme.ALYA_OBSIDIAN
 
-    val progressFraction = if (playback.durationMs > 0L) {
-        (playback.positionMs.toFloat() / playback.durationMs.toFloat()).coerceIn(0f, 1f)
-    } else {
-        0f
+    // Continuous 26s vinyl rotation when playing; pauses cleanly at current angle
+    val vinylRotation = remember(track.id) { Animatable(0f) }
+    LaunchedEffect(playback.isPlaying, track.id) {
+        if (playback.isPlaying) {
+            val startDeg = vinylRotation.value % 360f
+            vinylRotation.snapTo(startDeg)
+            vinylRotation.animateTo(
+                targetValue = startDeg + 360f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 26_000, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart,
+                ),
+            )
+        } else {
+            vinylRotation.stop()
+        }
     }
+
+    // Spring scale pop for Sakura heart on toggle
+    val likePopScale = remember(track.id) { Animatable(1f) }
+    var lastObservedLiked by remember(track.id) { mutableStateOf(isLiked) }
+    LaunchedEffect(isLiked, track.id) {
+        if (isLiked != lastObservedLiked) {
+            lastObservedLiked = isLiked
+            if (isLiked) {
+                likePopScale.snapTo(1.28f)
+                likePopScale.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(dampingRatio = 0.48f, stiffness = 420f),
+                )
+            } else {
+                likePopScale.snapTo(0.88f)
+                likePopScale.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(dampingRatio = 0.65f, stiffness = 420f),
+                )
+            }
+        }
+    }
+
+    // Expressive morphing corner radius on Play/Pause orb
+    val playOrbRadius by animateDpAsState(
+        targetValue = if (playback.isPlaying) 22.dp else 32.dp,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = 420f),
+        label = "np_play_orb_radius",
+    )
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .offset { IntOffset(0, dragOffsetY.roundToInt().coerceAtLeast(0)) }
-            .background(AurisColors.BackgroundBrush)
+            .background(AurisColors.Background)
             .pointerInput(Unit) {
                 detectVerticalDragGestures(
                     onDragEnd = {
@@ -202,6 +241,44 @@ fun NowPlayingSheet(
                 )
             },
     ) {
+        // 1. Blurred Artwork Top Ambient Wash (~54% height) fading into pure #0B0C12 by 96%
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.54f)
+                .align(Alignment.TopCenter),
+        ) {
+            val blurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                Modifier
+                    .fillMaxSize()
+                    .blur(36.dp)
+                    .alpha(0.76f)
+            } else {
+                Modifier
+                    .fillMaxSize()
+                    .alpha(0.38f)
+            }
+            AurisArtwork(
+                url = track.artworkUrl,
+                contentDescription = null,
+                treatment = treatment,
+                fallbackRes = R.mipmap.ic_launcher,
+                seed = track.id,
+                modifier = blurModifier,
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.00f to Color(0x1F0B0C12),
+                            0.55f to Color(0x730B0C12),
+                            0.96f to Color(0xFF0B0C12),
+                            1.00f to Color(0xFF0B0C12),
+                        ),
+                    ),
+            )
+        }
 
         Column(
             modifier = Modifier
@@ -214,7 +291,7 @@ fun NowPlayingSheet(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            // 1. Top Bar: Collapse Down-Chevron (v), Centered "Playing Now", Overflow Menu (⋮)
+            // 2. Clean Top Bar: Back/Collapse left, "Now Playing" center, Sakura Like heart right
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -222,282 +299,155 @@ fun NowPlayingSheet(
             ) {
                 Box(
                     modifier = Modifier
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
                         .testTag("np_close_button")
                         .clickable(onClick = onClose),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = "Collapse now playing",
-                        tint = AurisColors.Ink,
-                        modifier = Modifier.size(28.dp),
-                    )
-                }
-
-                Text(
-                    text = "Playing Now",
-                    style = AurisType.TrackTitle.copy(
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = AurisColors.Ink,
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 12.dp),
-                )
-
-                Box {
                     Box(
                         modifier = Modifier
-                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .size(40.dp)
                             .clip(CircleShape)
-                            .testTag("np_more_button")
-                            .clickable { menuExpanded = true },
+                            .background(Color.White.copy(alpha = 0.08f), CircleShape)
+                            .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.MoreVert,
-                            contentDescription = "More playback options",
-                            tint = AurisColors.Ink,
-                            modifier = Modifier.size(24.dp),
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = "Collapse now playing",
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp),
                         )
                     }
+                }
 
-                    DropdownMenu(
-                        expanded = menuExpanded,
-                        onDismissRequest = { menuExpanded = false },
-                        containerColor = AurisColors.SurfaceElevated,
+                Text(
+                    text = "Now Playing",
+                    style = AurisType.TrackTitle.copy(
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .testTag("np_like_button")
+                        .clickable {
+                            if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            onToggleLike()
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.08f), CircleShape)
+                            .border(
+                                width = 1.dp,
+                                color = if (isLiked) Color(0x66F9A8D4) else Color.White.copy(alpha = 0.12f),
+                                shape = CircleShape,
+                            ),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = "Equalizer",
-                                    style = AurisType.TrackTitle.copy(fontSize = 14.sp),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.Equalizer,
-                                    contentDescription = null,
-                                    tint = AurisColors.Accent,
-                                )
-                            },
-                            onClick = {
-                                menuExpanded = false
-                                onClose()
-                                onOpenEqualiser()
-                            },
+                        Icon(
+                            imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            contentDescription = if (isLiked) "Remove from favourites" else "Favourite",
+                            tint = if (isLiked) AurisColors.AlyaSakura else Color.White,
                             modifier = Modifier
-                                .defaultMinSize(minHeight = 48.dp)
-                                .testTag("np_eq_button"),
-                        )
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = "Lyrics",
-                                    style = AurisType.TrackTitle.copy(fontSize = 14.sp),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.Lyrics,
-                                    contentDescription = null,
-                                    tint = AurisColors.Ink,
-                                )
-                            },
-                            onClick = {
-                                menuExpanded = false
-                                onOpenLyrics()
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = "Sleep Timer",
-                                    style = AurisType.TrackTitle.copy(
-                                        fontSize = 14.sp,
-                                        color = if (sleepTimerActive) AurisColors.Accent else AurisColors.Ink,
-                                    ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.Timer,
-                                    contentDescription = null,
-                                    tint = if (sleepTimerActive) AurisColors.Accent else AurisColors.Ink,
-                                )
-                            },
-                            trailingIcon = if (sleepTimerActive) {
-                                {
-                                    Text(
-                                        text = when {
-                                            sleepTimerEndOfTrack -> "End"
-                                            sleepTimerRemainingMs != null -> formatSleepTimerCountdown(sleepTimerRemainingMs)
-                                            else -> ""
-                                        },
-                                        style = AurisType.MonoData.copy(
-                                            fontSize = 12.sp,
-                                            color = AurisColors.Accent,
-                                        ),
-                                    )
-                                }
-                            } else null,
-                            onClick = {
-                                menuExpanded = false
-                                showSleepTimerSheet = true
-                            },
-                            modifier = Modifier
-                                .defaultMinSize(minHeight = 48.dp)
-                                .testTag("np_sleep_timer_menu_item"),
-                        )
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = "Playback Speed",
-                                    style = AurisType.TrackTitle.copy(
-                                        fontSize = 14.sp,
-                                        color = if (speedActive) AurisColors.Accent else AurisColors.Ink,
-                                    ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.Speed,
-                                    contentDescription = null,
-                                    tint = if (speedActive) AurisColors.Accent else AurisColors.Ink,
-                                )
-                            },
-                            trailingIcon = if (speedActive) {
-                                {
-                                    Text(
-                                        text = "${formatSpeedLabel(playback.playbackSpeed)}x",
-                                        style = AurisType.MonoData.copy(
-                                            fontSize = 12.sp,
-                                            color = AurisColors.Accent,
-                                        ),
-                                    )
-                                }
-                            } else null,
-                            onClick = {
-                                menuExpanded = false
-                                showPlaybackSpeedSheet = true
-                            },
-                            modifier = Modifier
-                                .defaultMinSize(minHeight = 48.dp)
-                                .testTag("np_playback_speed_menu_item"),
-                        )
-                        if (offlineDownloadsEnabled) {
-                            val downloadLabel = when {
-                                trackDownloadProgress != null ->
-                                    "Downloading ${(trackDownloadProgress * 100f).roundToInt().coerceIn(1, 99)}%"
-                                isDownloaded -> "Downloaded"
-                                else -> "Download"
-                            }
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = downloadLabel,
-                                        style = AurisType.TrackTitle.copy(
-                                            fontSize = 14.sp,
-                                            color = if (isDownloaded || trackDownloadProgress != null) AurisColors.Accent else AurisColors.Ink,
-                                        ),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                                .size(20.dp)
+                                .graphicsLayer {
+                                    scaleX = likePopScale.value
+                                    scaleY = likePopScale.value
                                 },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = if (isDownloaded) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
-                                        contentDescription = null,
-                                        tint = if (isDownloaded || trackDownloadProgress != null) AurisColors.Accent else AurisColors.Ink,
-                                    )
-                                },
-                                onClick = {
-                                    menuExpanded = false
-                                    onToggleDownload(track)
-                                },
-                                modifier = Modifier
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .testTag("np_download_menu_item"),
-                            )
-                        }
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = "Track Info & Options",
-                                    style = AurisType.TrackTitle.copy(fontSize = 14.sp),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.Info,
-                                    contentDescription = null,
-                                    tint = AurisColors.InkSecondary,
-                                )
-                            },
-                            onClick = {
-                                menuExpanded = false
-                                onOpenMore(track)
-                            },
-                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                         )
                     }
                 }
             }
 
-            // 2. Centered Circular Album Art (~230dp) with Thin Progress Ring & Arc-Head Dot
+            // 3. Centered Floating Circular Album Art (236.dp) with Slow Vinyl Spin
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f, fill = true),
                 contentAlignment = Alignment.Center,
             ) {
-                val outerRingSize = min(maxWidth * 0.76f, min(maxHeight * 0.88f, 256.dp))
-                    .coerceAtLeast(188.dp)
-                CircularArtWithProgressRing(
-                    artworkUrl = track.artworkUrl,
-                    title = track.title,
-                    seed = track.id,
-                    treatment = treatment,
-                    progress = progressFraction,
-                    outerSize = outerRingSize,
-                    onClick = {
-                        if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                        onCycleTreatment()
-                    },
-                )
+                val artSize = min(maxWidth * 0.74f, min(maxHeight * 0.88f, 236.dp))
+                    .coerceAtLeast(164.dp)
+                Box(
+                    modifier = Modifier
+                        .size(artSize)
+                        .testTag("np_artwork_stage")
+                        .shadow(
+                            elevation = 24.dp,
+                            shape = CircleShape,
+                            ambientColor = Color.Black,
+                            spotColor = Color.Black,
+                        )
+                        .graphicsLayer { rotationZ = vinylRotation.value }
+                        .clip(CircleShape)
+                        .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+                        .combinedClickable(
+                            onClick = {
+                                if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                onCycleTreatment()
+                            },
+                            onLongClick = {
+                                if (haptics) view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                onOpenMore(track)
+                            },
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AurisArtwork(
+                        url = track.artworkUrl,
+                        contentDescription = track.title,
+                        treatment = treatment,
+                        fallbackRes = R.mipmap.ic_launcher,
+                        seed = track.id,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
 
-            // 3. Centered Metadata + Action Pill + Easy Lyrics Access
+            // 4. Centered Track Title, Artist & 3-Line Inline Synced Lyrics Preview
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .combinedClickable(
+                            onClick = {
+                                val artist = track.primaryArtist
+                                if (artist?.id != null) {
+                                    onClose()
+                                    onOpenArtist(artist.id, artist.name)
+                                }
+                            },
+                            onLongClick = {
+                                if (haptics) view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                onOpenMore(track)
+                            },
+                        ),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
                         text = track.title,
                         style = AurisType.SectionEditorial.copy(
-                            fontSize = 22.sp,
-                            lineHeight = 28.sp,
+                            fontSize = 24.sp,
+                            lineHeight = 30.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = AurisColors.Ink,
+                            color = Color.White,
                         ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -507,176 +457,28 @@ fun NowPlayingSheet(
                     Text(
                         text = track.artistText,
                         style = AurisType.EditorialSub.copy(
-                            fontSize = 15.sp,
-                            color = AurisColors.InkSecondary,
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp,
+                            color = Color.White.copy(alpha = 0.56f),
                         ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .clickable(enabled = track.primaryArtist?.id != null) {
-                                val artist = track.primaryArtist
-                                if (artist?.id != null) {
-                                    onClose()
-                                    onOpenArtist(artist.id, artist.name)
-                                }
-                            },
                     )
                 }
 
-                // Centered Action Pill (28dp rounded capsule with vertical dividers and 3 x 48dp buttons)
-                Row(
-                    modifier = Modifier
-                        .softSurface(
-                            shape = RoundedCornerShape(28.dp),
-                            elevated = isAmoled,
-                        )
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                ) {
-                    ActionPillButton(
-                        icon = Icons.Rounded.Add,
-                        contentDescription = "Add to playlist",
-                        tint = AurisColors.Ink,
-                        onClick = {
-                            if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                            onAddToPlaylist()
-                        },
-                        testTag = "np_add_playlist_button",
-                    )
-                    VerticalDivider(
-                        modifier = Modifier.height(22.dp),
-                        thickness = 1.dp,
-                        color = AurisColors.HairlineStrong,
-                    )
-                    ActionPillButton(
-                        icon = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                        contentDescription = if (isLiked) "Remove from favourites" else "Favourite",
-                        tint = if (isLiked) AurisColors.Accent else AurisColors.Ink,
-                        onClick = {
-                            if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                            onToggleLike()
-                        },
-                        testTag = "np_like_button",
-                    )
-                    VerticalDivider(
-                        modifier = Modifier.height(22.dp),
-                        thickness = 1.dp,
-                        color = AurisColors.HairlineStrong,
-                    )
-                    ActionPillButton(
-                        icon = Icons.AutoMirrored.Rounded.QueueMusic,
-                        contentDescription = "Queue",
-                        tint = AurisColors.Ink,
-                        onClick = {
-                            if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                            onOpenQueue()
-                        },
-                        testTag = "np_queue_button",
-                    )
-                }
-
-                // Unobtrusive 1-tap Lyrics chip + optional Sleep Timer countdown pill (48dp touch area)
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .defaultMinSize(minWidth = 96.dp, minHeight = 48.dp)
-                            .clip(RoundedCornerShape(24.dp))
-                            .testTag("np_lyrics_button")
-                            .clickable(onClick = onOpenLyrics),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .softSurface(
-                                    shape = RoundedCornerShape(20.dp),
-                                    elevated = isAmoled,
-                                )
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Lyrics,
-                                contentDescription = null,
-                                tint = AurisColors.Accent,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Text(
-                                text = "Lyrics",
-                                style = AurisType.TrackTitle.copy(
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = AurisColors.Ink,
-                                ),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-
-                    if (sleepTimerActive) {
-                        val timerLabel = when {
-                            sleepTimerEndOfTrack && sleepTimerRemainingMs != null && sleepTimerRemainingMs > 0L ->
-                                "Timer • ${formatSleepTimerCountdown(sleepTimerRemainingMs)}"
-                            sleepTimerEndOfTrack -> "Timer • End of Track"
-                            sleepTimerRemainingMs != null ->
-                                "Timer • ${formatSleepTimerCountdown(sleepTimerRemainingMs)}"
-                            else -> "Timer"
-                        }
-                        Box(
-                            modifier = Modifier
-                                .defaultMinSize(minWidth = 96.dp, minHeight = 48.dp)
-                                .clip(RoundedCornerShape(24.dp))
-                                .testTag("np_sleep_timer_pill")
-                                .clickable {
-                                    if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                    showSleepTimerSheet = true
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .softSurface(
-                                        shape = RoundedCornerShape(20.dp),
-                                        elevated = isAmoled,
-                                        accentBorder = true,
-                                    )
-                                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Timer,
-                                    contentDescription = null,
-                                    tint = AurisColors.Accent,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Text(
-                                    text = timerLabel,
-                                    style = AurisType.TrackTitle.copy(
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = AurisColors.Ink,
-                                    ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
-                }
+                InlineSyncedLyricsPreview(
+                    lyricsDoc = lyricsDoc,
+                    positionMs = playback.positionMs,
+                    onClick = onOpenLyrics,
+                )
             }
 
-            // 4. Playback Error (if any) + Interactive Waveform Seek Bar + Transport Controls
+            Spacer(Modifier.height(10.dp))
+
+            // 5. Sleek Alya-Gradient Scrubber + 5-Control Transport + 4-Pill Utility Strip
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 8.dp),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -703,25 +505,25 @@ fun NowPlayingSheet(
                     }
                 }
 
-                InteractiveWaveformSeekBar(
+                AlyaGradientScrubber(
                     trackId = track.id,
                     positionMs = playback.positionMs,
                     durationMs = playback.durationMs,
                     onSeek = onSeek,
                 )
 
-                // Transport Controls Row: Shuffle, Previous, 64dp Play/Pause, Next, Repeat
+                // 5-Control Transport Row: Shuffle, Previous, Morphing Play/Pause Orb, Next, Queue
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 4.dp, bottom = 6.dp),
+                        .padding(vertical = 2.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     TransportIconButton(
                         icon = Icons.Rounded.Shuffle,
                         contentDescription = "Shuffle",
-                        tint = if (playback.shuffle) AurisColors.Accent else AurisColors.InkSecondary,
+                        tint = if (playback.shuffle) AurisColors.AlyaSakura else Color.White.copy(alpha = 0.65f),
                         iconSize = 22.dp,
                         onClick = {
                             if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -730,73 +532,174 @@ fun NowPlayingSheet(
                         testTag = "np_shuffle_button",
                     )
 
-                    TransportIconButton(
-                        icon = Icons.Rounded.SkipPrevious,
-                        contentDescription = "Previous track",
-                        tint = AurisColors.Ink,
-                        iconSize = 30.dp,
-                        onClick = {
-                            if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                            onPrevious()
-                        },
-                        testTag = "np_prev_button",
-                    )
-
-                    // 64dp circular accent Play/Pause button
                     Box(
                         modifier = Modifier
-                            .size(64.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
-                            .background(AurisColors.Accent, CircleShape)
-                            .testTag("np_play_pause_button")
+                            .background(Color.White.copy(alpha = 0.08f), CircleShape)
+                            .border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape)
+                            .testTag("np_prev_button")
                             .clickable {
                                 if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                onTogglePlayPause()
+                                onPrevious()
                             },
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (playback.isBuffering) {
-                            CircularProgressIndicator(
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                strokeWidth = 2.4.dp,
-                                modifier = Modifier.size(26.dp),
+                        Icon(
+                            imageVector = Icons.Rounded.SkipPrevious,
+                            contentDescription = "Previous track",
+                            tint = Color.White,
+                            modifier = Modifier.size(26.dp),
+                        )
+                    }
+
+                    // Expressive 64.dp glowing Alya-gradient Play/Pause orb with morphing corner radius
+                    Box(
+                        modifier = Modifier.size(72.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        Color(0x5CE9B8FF),
+                                        Color(0x2EF9A8D4),
+                                        Color.Transparent,
+                                    ),
+                                ),
                             )
-                        } else {
-                            Icon(
-                                imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = if (playback.isPlaying) "Pause" else "Play",
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(32.dp),
-                            )
+                        }
+                        val orbShape = RoundedCornerShape(playOrbRadius)
+                        Box(
+                            modifier = Modifier
+                                .size(64.dp)
+                                .clip(orbShape)
+                                .background(AurisColors.AlyaAccentGradient, orbShape)
+                                .testTag("np_play_pause_button")
+                                .clickable {
+                                    if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                    onTogglePlayPause()
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (playback.isBuffering) {
+                                CircularProgressIndicator(
+                                    color = AurisColors.OnAlyaAccent,
+                                    strokeWidth = 2.4.dp,
+                                    modifier = Modifier.size(26.dp),
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    contentDescription = if (playback.isPlaying) "Pause" else "Play",
+                                    tint = AurisColors.OnAlyaAccent,
+                                    modifier = Modifier.size(30.dp),
+                                )
+                            }
                         }
                     }
 
-                    TransportIconButton(
-                        icon = Icons.Rounded.SkipNext,
-                        contentDescription = "Next track",
-                        tint = AurisColors.Ink,
-                        iconSize = 30.dp,
-                        onClick = {
-                            if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                            onNext()
-                        },
-                        testTag = "np_next_button",
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.08f), CircleShape)
+                            .border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape)
+                            .testTag("np_next_button")
+                            .clickable {
+                                if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                onNext()
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SkipNext,
+                            contentDescription = "Next track",
+                            tint = Color.White,
+                            modifier = Modifier.size(26.dp),
+                        )
+                    }
 
                     TransportIconButton(
-                        icon = if (playback.repeatMode == RepeatMode.ONE) {
-                            Icons.Rounded.RepeatOne
-                        } else {
-                            Icons.Rounded.Repeat
-                        },
-                        contentDescription = "Repeat mode",
-                        tint = if (playback.repeatMode != RepeatMode.OFF) AurisColors.Accent else AurisColors.InkSecondary,
-                        iconSize = 22.dp,
+                        icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                        contentDescription = "Queue",
+                        tint = Color.White.copy(alpha = 0.72f),
+                        iconSize = 23.dp,
                         onClick = {
                             if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                            onCycleRepeat()
+                            onOpenQueue()
                         },
-                        testTag = "np_repeat_button",
+                        testTag = "np_queue_button",
+                    )
+                }
+
+                // Compact Bottom Utility Pill Strip: EQ, Speed, Offline, Sleep
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 2.dp, bottom = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    UtilityPillChip(
+                        icon = Icons.Rounded.Equalizer,
+                        label = "EQ",
+                        active = false,
+                        onClick = {
+                            if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            onClose()
+                            onOpenEqualiser()
+                        },
+                        testTag = "np_eq_button",
+                        modifier = Modifier.weight(1f),
+                    )
+
+                    UtilityPillChip(
+                        icon = Icons.Rounded.Speed,
+                        label = "${formatSpeedLabel(playback.playbackSpeed)}x",
+                        active = speedActive,
+                        onClick = {
+                            if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            onSelectPlaybackSpeed(nextPlaybackSpeed(playback.playbackSpeed))
+                        },
+                        onLongClick = { showPlaybackSpeedSheet = true },
+                        testTag = "np_speed_pill",
+                        modifier = Modifier.weight(1f),
+                    )
+
+                    val offlineLabel = when {
+                        trackDownloadProgress != null -> "${(trackDownloadProgress * 100f).roundToInt().coerceIn(1, 99)}%"
+                        isDownloaded -> "Saved"
+                        else -> "Offline"
+                    }
+                    UtilityPillChip(
+                        icon = if (isDownloaded) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
+                        label = offlineLabel,
+                        active = isDownloaded || trackDownloadProgress != null,
+                        enabled = offlineDownloadsEnabled,
+                        onClick = {
+                            if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            onToggleDownload(track)
+                        },
+                        testTag = "np_offline_pill",
+                        modifier = Modifier.weight(1f),
+                    )
+
+                    val sleepLabel = when {
+                        sleepTimerEndOfTrack -> "End"
+                        sleepTimerRemainingMs != null -> formatSleepTimerCountdown(sleepTimerRemainingMs)
+                        else -> "Sleep"
+                    }
+                    UtilityPillChip(
+                        icon = Icons.Rounded.Timer,
+                        label = sleepLabel,
+                        active = sleepTimerActive,
+                        onClick = {
+                            if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            showSleepTimerSheet = true
+                        },
+                        testTag = "np_sleep_timer_pill",
+                        modifier = Modifier.weight(1f),
                     )
                 }
             }
@@ -836,113 +739,166 @@ fun NowPlayingSheet(
 }
 
 @Composable
-private fun CircularArtWithProgressRing(
-    artworkUrl: String?,
-    title: String,
-    seed: String,
-    treatment: ArtworkTreatment,
-    progress: Float,
-    outerSize: Dp,
+private fun InlineSyncedLyricsPreview(
+    lyricsDoc: LyricsDocument?,
+    positionMs: Long,
     onClick: () -> Unit,
 ) {
-    val trackBg = Color.White.copy(alpha = 0.16f)
-    val accent = AurisColors.Accent
-
-    Box(
-        modifier = Modifier
-            .size(outerSize)
-            .testTag("np_artwork_stage"),
-        contentAlignment = Alignment.Center,
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val strokePx = 3.dp.toPx()
-            val inset = strokePx + 6.dp.toPx()
-            val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
-            val topLeft = Offset(inset, inset)
-
-            // Circular base track ring
-            drawArc(
-                color = trackBg,
-                startAngle = -90f,
-                sweepAngle = 360f,
-                useCenter = false,
-                topLeft = topLeft,
-                size = arcSize,
-                style = Stroke(width = strokePx, cap = StrokeCap.Round),
-            )
-
-            // Active theme-accent progress arc
-            val clamped = progress.coerceIn(0f, 1f)
-            if (clamped > 0.001f) {
-                drawArc(
-                    color = accent,
-                    startAngle = -90f,
-                    sweepAngle = clamped * 360f,
-                    useCenter = false,
-                    topLeft = topLeft,
-                    size = arcSize,
-                    style = Stroke(width = strokePx, cap = StrokeCap.Round),
-                )
+    val lines = lyricsDoc?.lines.orEmpty()
+    if (lines.isNotEmpty()) {
+        val activeIndex = remember(lyricsDoc, positionMs) {
+            if (!lyricsDoc!!.isSynced) 0
+            else {
+                var idx = -1
+                for (i in lines.indices) {
+                    if (positionMs >= lines[i].startMs - 120L) idx = i else break
+                }
+                idx.coerceAtLeast(0)
             }
+        }
+        val prevText = lines.getOrNull(activeIndex - 1)?.text?.ifBlank { " " } ?: " "
+        val currText = lines.getOrNull(activeIndex)?.text?.ifBlank { "♪" } ?: "♪"
+        val nextText = lines.getOrNull(activeIndex + 1)?.text?.ifBlank { " " } ?: " "
 
-            // Small circular progress dot at the arc head
-            val angleRad = Math.toRadians((-90f + clamped * 360f).toDouble())
-            val arcRadius = arcSize.width / 2f
-            val dotX = size.width / 2f + cos(angleRad).toFloat() * arcRadius
-            val dotY = size.height / 2f + sin(angleRad).toFloat() * arcRadius
-            drawCircle(
-                color = accent.copy(alpha = 0.35f),
-                radius = 7.dp.toPx(),
-                center = Offset(dotX, dotY),
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .testTag("np_lyrics_button")
+                .clickable(onClick = onClick)
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Text(
+                text = prevText,
+                style = AurisType.EditorialBody.copy(
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    color = Color.White.copy(alpha = 0.30f),
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
             )
-            drawCircle(
-                color = accent,
-                radius = 4.5.dp.toPx(),
-                center = Offset(dotX, dotY),
+            Text(
+                text = currText,
+                style = AurisType.TrackTitle.copy(
+                    fontSize = 15.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
             )
-            drawCircle(
-                color = if (accent == Color.White) Color.Black else Color.White,
-                radius = 1.8.dp.toPx(),
-                center = Offset(dotX, dotY),
+            Text(
+                text = nextText,
+                style = AurisType.EditorialBody.copy(
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    color = Color.White.copy(alpha = 0.30f),
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
             )
         }
-
-        val artSize = (outerSize - 26.dp).coerceAtLeast(164.dp)
-        AurisArtwork(
-            url = artworkUrl,
-            contentDescription = title,
-            treatment = treatment,
-            seed = seed,
+    } else {
+        Box(
             modifier = Modifier
-                .size(artSize)
+                .defaultMinSize(minHeight = 40.dp)
                 .clip(CircleShape)
-                .border(1.dp, AurisColors.Hairline, CircleShape)
-                .clickable(onClick = onClick),
-        )
+                .background(AurisColors.SurfaceCardToken, CircleShape)
+                .border(1.dp, AurisColors.BorderSubtle, CircleShape)
+                .testTag("np_lyrics_button")
+                .clickable(onClick = onClick)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Lyrics,
+                    contentDescription = null,
+                    tint = AurisColors.AlyaAccentSolid,
+                    modifier = Modifier.size(15.dp),
+                )
+                Text(
+                    text = "Tap for lyrics",
+                    style = AurisType.TrackSubtitle.copy(
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White.copy(alpha = 0.78f),
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ActionPillButton(
+private fun UtilityPillChip(
     icon: ImageVector,
-    contentDescription: String,
-    tint: Color,
+    label: String,
+    active: Boolean,
+    enabled: Boolean = true,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
     testTag: String,
+    modifier: Modifier = Modifier,
 ) {
-    Box(
-        modifier = Modifier
-            .defaultMinSize(minWidth = 56.dp, minHeight = 48.dp)
-            .clip(CircleShape)
+    val shape = CircleShape
+    Row(
+        modifier = modifier
+            .defaultMinSize(minHeight = 36.dp)
+            .clip(shape)
+            .background(AurisColors.SurfaceCardToken, shape)
+            .border(
+                width = 1.dp,
+                color = if (active) AurisColors.AlyaSakura.copy(alpha = 0.55f) else AurisColors.BorderSubtle,
+                shape = shape,
+            )
+            .combinedClickable(
+                enabled = enabled,
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
             .testTag(testTag)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
+            .padding(horizontal = 8.dp, vertical = 7.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             imageVector = icon,
-            contentDescription = contentDescription,
-            tint = tint,
-            modifier = Modifier.size(22.dp),
+            contentDescription = label,
+            tint = when {
+                !enabled -> Color.White.copy(alpha = 0.30f)
+                active -> AurisColors.AlyaSakura
+                else -> Color.White.copy(alpha = 0.78f)
+            },
+            modifier = Modifier.size(14.dp),
+        )
+        Text(
+            text = label,
+            style = AurisType.MicroCaps.copy(
+                fontSize = 11.sp,
+                letterSpacing = 0.2.sp,
+                fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
+                color = when {
+                    !enabled -> Color.White.copy(alpha = 0.30f)
+                    active -> AurisColors.AlyaSakura
+                    else -> Color.White.copy(alpha = 0.84f)
+                },
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -974,7 +930,7 @@ private fun TransportIconButton(
 }
 
 @Composable
-private fun InteractiveWaveformSeekBar(
+private fun AlyaGradientScrubber(
     trackId: String,
     positionMs: Long,
     durationMs: Long,
@@ -987,41 +943,27 @@ private fun InteractiveWaveformSeekBar(
     var isDragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
 
-    // Stable deterministic 56-bar waveform seeded from track.id.hashCode()
-    val bars = remember(trackId) {
-        val barCount = 56
-        val rng = Random(trackId.hashCode().toLong())
-        List(barCount) { idx ->
-            val phase = idx.toDouble() / barCount.toDouble()
-            val waveEnvelope = 0.55f + 0.30f * sin(phase * PI * 3.0).toFloat()
-            val jitter = 0.25f + rng.nextFloat() * 0.75f
-            (waveEnvelope * jitter).coerceIn(0.20f, 1f)
-        }
-    }
-
     val liveFraction = if (durationMs > 0L) {
         (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
     } else {
         0f
     }
-    val displayFraction = if (isDragging) dragFraction else liveFraction
+    val displayFraction = (if (isDragging) dragFraction else liveFraction).coerceIn(0f, 1f)
     val shownPosMs = if (isDragging && durationMs > 0L) {
         (dragFraction * durationMs).toLong()
     } else {
         positionMs
     }
-
-    val activeColor = AurisColors.Accent
-    val inactiveColor = Color.White.copy(alpha = 0.35f)
+    val remainingMs = if (durationMs > 0L) (durationMs - shownPosMs).coerceAtLeast(0L) else 0L
 
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(48.dp)
+                .height(34.dp)
                 .testTag("np_seek_bar")
                 .pointerInput(trackId) {
                     detectTapGestures { offset ->
@@ -1062,27 +1004,54 @@ private fun InteractiveWaveformSeekBar(
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(34.dp),
+                    .height(20.dp),
             ) {
-                val count = bars.size
-                val slotWidth = size.width / count.toFloat()
-                val barWidth = (slotWidth * 0.56f).coerceIn(2.dp.toPx(), 4.dp.toPx())
-                val centerY = size.height / 2f
-                val maxHalfHeight = (size.height * 0.48f)
+                val trackHeight = 4.dp.toPx()
+                val cy = size.height / 2f
+                val corner = CornerRadius(trackHeight / 2f, trackHeight / 2f)
 
-                for (i in 0 until count) {
-                    val barCenterFraction = (i + 0.5f) / count.toFloat()
-                    val isPlayed = barCenterFraction <= displayFraction
-                    val halfH = (bars[i] * maxHalfHeight).coerceAtLeast(3.dp.toPx())
-                    val left = i * slotWidth + (slotWidth - barWidth) / 2f
+                // Unplayed track
+                drawRoundRect(
+                    color = Color.White.copy(alpha = 0.16f),
+                    topLeft = Offset(0f, cy - trackHeight / 2f),
+                    size = Size(size.width, trackHeight),
+                    cornerRadius = corner,
+                )
 
+                // Played track in Alya lavender -> sakura gradient
+                val activeW = (size.width * displayFraction).coerceIn(0f, size.width)
+                if (activeW > 0.5f) {
                     drawRoundRect(
-                        color = if (isPlayed) activeColor else inactiveColor,
-                        topLeft = Offset(left, centerY - halfH),
-                        size = Size(barWidth, halfH * 2f),
-                        cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f),
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(Color(0xFFC4B5FD), Color(0xFFF9A8D4)),
+                            startX = 0f,
+                            endX = activeW.coerceAtLeast(1f),
+                        ),
+                        topLeft = Offset(0f, cy - trackHeight / 2f),
+                        size = Size(activeW, trackHeight),
+                        cornerRadius = corner,
                     )
                 }
+
+                // Glowing circular #F9A8D4 thumb
+                val thumbX = activeW.coerceIn(6.dp.toPx(), (size.width - 6.dp.toPx()).coerceAtLeast(6.dp.toPx()))
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color(0x70F9A8D4),
+                            Color.Transparent,
+                        ),
+                        center = Offset(thumbX, cy),
+                        radius = 12.dp.toPx(),
+                    ),
+                    radius = 12.dp.toPx(),
+                    center = Offset(thumbX, cy),
+                )
+                drawCircle(
+                    color = AurisColors.AlyaSakura,
+                    radius = if (isDragging) 7.5.dp.toPx() else 6.dp.toPx(),
+                    center = Offset(thumbX, cy),
+                )
             }
         }
 
@@ -1094,16 +1063,17 @@ private fun InteractiveWaveformSeekBar(
             Text(
                 text = formatTimeMs(shownPosMs),
                 style = AurisType.MonoData.copy(
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = AurisColors.Accent,
+                    fontSize = 11.sp,
+                    color = Color.White.copy(alpha = 0.52f),
+                    fontFeatureSettings = "tnum",
                 ),
             )
             Text(
-                text = if (durationMs > 0L) formatTimeMs(durationMs) else "0:00",
+                text = "-${formatTimeMs(remainingMs)}",
                 style = AurisType.MonoData.copy(
-                    fontSize = 12.sp,
-                    color = AurisColors.InkSecondary,
+                    fontSize = 11.sp,
+                    color = Color.White.copy(alpha = 0.52f),
+                    fontFeatureSettings = "tnum",
                 ),
             )
         }
@@ -1129,6 +1099,12 @@ private fun formatSleepTimerCountdown(ms: Long): String {
     }
 }
 
+private fun nextPlaybackSpeed(current: Float): Float {
+    val steps = listOf(0.75f, 1.0f, 1.25f, 1.5f)
+    val idx = steps.indexOfFirst { abs(it - current) < 0.03f }
+    return if (idx >= 0) steps[(idx + 1) % steps.size] else 1.0f
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SleepTimerSheet(
@@ -1140,16 +1116,15 @@ private fun SleepTimerSheet(
     onTurnOff: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK
     val active = sleepTimerEndOfTrack || sleepTimerRemainingMs != null
     val presets = listOf(15, 30, 45, 60)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = AurisColors.SurfaceElevated,
+        containerColor = AurisColors.OpaqueSheet,
         contentColor = AurisColors.Ink,
-        scrimColor = MaterialTheme.colorScheme.scrim,
+        scrimColor = Color.Black.copy(alpha = 0.65f),
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         dragHandle = {
             Box(
@@ -1220,7 +1195,6 @@ private fun SleepTimerSheet(
                     subtitle = "Fade out in the final 3 seconds",
                     icon = Icons.Rounded.Timer,
                     selected = false,
-                    isAmoled = isAmoled,
                     onClick = { onSelectMinutes(mins) },
                     testTag = "sleep_timer_${mins}m",
                 )
@@ -1231,17 +1205,15 @@ private fun SleepTimerSheet(
                 subtitle = "Stop cleanly when this song finishes",
                 icon = Icons.Rounded.MusicNote,
                 selected = sleepTimerEndOfTrack,
-                isAmoled = isAmoled,
                 onClick = onSelectEndOfTrack,
                 testTag = "sleep_timer_end_of_track",
             )
 
             SleepTimerOptionRow(
-                title = "Turn Off",
+                title = "Off",
                 subtitle = if (active) "Cancel active sleep timer" else "Timer is currently off",
                 icon = Icons.Rounded.Close,
-                selected = false,
-                isAmoled = isAmoled,
+                selected = !active,
                 accentTint = active,
                 onClick = onTurnOff,
                 testTag = "sleep_timer_off",
@@ -1258,7 +1230,6 @@ private fun SleepTimerOptionRow(
     subtitle: String,
     icon: ImageVector,
     selected: Boolean,
-    isAmoled: Boolean,
     accentTint: Boolean = false,
     onClick: () -> Unit,
     testTag: String,
@@ -1270,7 +1241,7 @@ private fun SleepTimerOptionRow(
             .defaultMinSize(minHeight = 52.dp)
             .softSurface(
                 shape = RoundedCornerShape(16.dp),
-                elevated = isAmoled || selected,
+                elevated = selected,
                 accentBorder = selected,
             )
             .testTag(testTag)
@@ -1337,13 +1308,9 @@ private fun PlaybackSpeedSheet(
     onSelectSpeed: (Float) -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK ||
-        AurisColors.theme == AurisPaletteTheme.AMOLED_GHOST
     val presets = listOf(
         0.75f to "Slower · Relaxed tempo",
-        0.9f to "Gentle · Slightly slower",
         1.0f to "Normal · Original studio speed",
-        1.1f to "Brisk · Subtle pace lift",
         1.25f to "Fast · Energetic tempo",
         1.5f to "Rapid · 1.5x speed",
     )
@@ -1351,9 +1318,9 @@ private fun PlaybackSpeedSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = AurisColors.SurfaceElevated,
+        containerColor = AurisColors.OpaqueSheet,
         contentColor = AurisColors.Ink,
-        scrimColor = MaterialTheme.colorScheme.scrim,
+        scrimColor = Color.Black.copy(alpha = 0.65f),
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         dragHandle = {
             Box(
@@ -1418,7 +1385,6 @@ private fun PlaybackSpeedSheet(
                     subtitle = desc,
                     icon = Icons.Rounded.Speed,
                     selected = selected,
-                    isAmoled = isAmoled,
                     onClick = { onSelectSpeed(speed) },
                     testTag = "playback_speed_${formatSpeedLabel(speed)}",
                 )
@@ -1444,9 +1410,9 @@ fun QueueOverlay(
     ModalBottomSheet(
         onDismissRequest = onClose,
         sheetState = sheetState,
-        containerColor = AurisColors.SurfaceElevated,
+        containerColor = AurisColors.OpaqueSheet,
         contentColor = AurisColors.Ink,
-        scrimColor = MaterialTheme.colorScheme.scrim,
+        scrimColor = Color.Black.copy(alpha = 0.65f),
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         dragHandle = {
             Box(
@@ -1649,17 +1615,20 @@ fun TrackMenuOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.scrim)
+            .background(Color.Black.copy(alpha = 0.65f))
             .clickable(onClick = onDismiss),
         contentAlignment = Alignment.BottomCenter,
     ) {
+        val sheetShape = RoundedCornerShape(24.dp)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 520.dp)
                 .padding(16.dp)
                 .navigationBarsPadding()
-                .softSurface(shape = RoundedCornerShape(24.dp), elevated = true, elevation = 12.dp)
+                .clip(sheetShape)
+                .background(AurisColors.OpaqueSheet, sheetShape)
+                .border(1.dp, AurisColors.BorderSubtle, sheetShape)
                 .clickable(enabled = false) {}
                 .padding(vertical = 18.dp),
         ) {
@@ -1774,17 +1743,20 @@ fun AddToPlaylistOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.scrim)
+            .background(Color.Black.copy(alpha = 0.65f))
             .clickable(onClick = onDismiss),
         contentAlignment = Alignment.BottomCenter,
     ) {
+        val sheetShape = RoundedCornerShape(24.dp)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 520.dp)
                 .padding(16.dp)
                 .navigationBarsPadding()
-                .softSurface(shape = RoundedCornerShape(24.dp), elevated = true, elevation = 12.dp)
+                .clip(sheetShape)
+                .background(AurisColors.OpaqueSheet, sheetShape)
+                .border(1.dp, AurisColors.BorderSubtle, sheetShape)
                 .clickable(enabled = false) {}
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
