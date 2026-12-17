@@ -1530,7 +1530,7 @@ private fun SettingsAccountSubScreen(
     if (confirmResetStats) {
         AlertDialog(
             onDismissRequest = { confirmResetStats = false },
-            containerColor = AurisColors.SurfaceElevated,
+            containerColor = AurisColors.OpaqueSheet,
             tonalElevation = 0.dp,
             titleContentColor = AurisColors.Ink,
             textContentColor = AurisColors.InkSecondary,
@@ -1772,7 +1772,7 @@ private fun SettingsLibrarySubScreen(
     if (confirmClearDownloads) {
         AlertDialog(
             onDismissRequest = { confirmClearDownloads = false },
-            containerColor = AurisColors.SurfaceElevated,
+            containerColor = AurisColors.OpaqueSheet,
             tonalElevation = 0.dp,
             titleContentColor = AurisColors.Ink,
             textContentColor = AurisColors.InkSecondary,
@@ -1839,7 +1839,7 @@ private fun SettingsLibrarySubScreen(
                 backupDialogTitle = null
                 backupDialogMessage = null
             },
-            containerColor = AurisColors.SurfaceElevated,
+            containerColor = AurisColors.OpaqueSheet,
             tonalElevation = 0.dp,
             titleContentColor = AurisColors.Ink,
             textContentColor = AurisColors.InkSecondary,

@@ -22,4 +22,5 @@ object AurisMotion {
     fun <T> sheet(): SpringSpec<T> = fluid(response = 0.48f, damping = 0.88f)
     fun <T> dial(): SpringSpec<T> = fluid(response = 0.24f, damping = 0.82f)
     fun <T> lyric(): SpringSpec<T> = fluid(response = 0.52f, damping = 0.92f)
+    fun <T> alyaSpring(): SpringSpec<T> = spring(dampingRatio = 0.72f, stiffness = 380f)
 }

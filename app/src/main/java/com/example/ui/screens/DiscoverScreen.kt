@@ -1,8 +1,12 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,11 +47,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -69,6 +77,7 @@ import com.example.ui.DetailLoadState
 import com.example.ui.design.GlassPillButton
 import com.example.ui.design.softSurface
 import com.example.ui.theme.AurisColors
+import com.example.ui.theme.AurisMotion
 import com.example.ui.theme.AurisPaletteTheme
 import com.example.ui.theme.AurisType
 
@@ -112,11 +121,11 @@ fun DiscoverScreen(
             .background(AurisColors.ScreenCanvas)
             .statusBarsPadding(),
     ) {
-        // Clean Top Bar (Theme & Settings >= 48.dp)
+        // Clean Top Bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 6.dp),
+                .padding(start = 20.dp, end = 14.dp, top = 8.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -125,37 +134,29 @@ fun DiscoverScreen(
                 style = AurisType.WordmarkScript.copy(
                     fontSize = 26.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = AurisColors.Ink,
+                    color = AurisColors.TextPrimary,
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                IconButton(
-                    onClick = onOpenSettings,
-                    modifier = Modifier
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        .testTag("top_settings_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Settings,
-                        contentDescription = "Settings",
-                        tint = AurisColors.Ink,
-                    )
-                }
-            }
+            DiscoverCircleAction(
+                icon = Icons.Rounded.Settings,
+                contentDescription = "Settings",
+                onClick = onOpenSettings,
+                testTag = "top_settings_button",
+            )
         }
 
-        // Clean 16.dp 8% White Search Bar (48.dp+ height)
+        // Sleek #151722 Search Pill supporting song search & Spotify/YT/Saavn link resolution
+        val searchShape = RoundedCornerShape(20.dp)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp, vertical = 6.dp)
                 .defaultMinSize(minHeight = 52.dp)
-                .softSurface(shape = RoundedCornerShape(16.dp), elevated = isAmoled)
+                .clip(searchShape)
+                .background(AurisColors.SurfaceCardToken, searchShape)
+                .border(1.dp, AurisColors.BorderSubtle, searchShape)
                 .padding(start = 16.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -269,10 +270,24 @@ fun DiscoverScreen(
                     ) {
                         items(SearchFilter.entries) { f ->
                             val active = f == filter
+                            val scale by animateFloatAsState(
+                                targetValue = if (active) 1.03f else 1f,
+                                animationSpec = AurisMotion.alyaSpring(),
+                                label = "search_filter_scale_${f.name}",
+                            )
+                            val labelColor by animateColorAsState(
+                                targetValue = if (active) AurisColors.OnAlyaAccent else Color.White.copy(alpha = 0.78f),
+                                animationSpec = AurisMotion.alyaSpring(),
+                                label = "search_filter_text_${f.name}",
+                            )
                             val chipShape = CircleShape
                             Box(
                                 modifier = Modifier
                                     .defaultMinSize(minHeight = 44.dp)
+                                    .graphicsLayer {
+                                        scaleX = scale
+                                        scaleY = scale
+                                    }
                                     .clip(chipShape)
                                     .then(
                                         if (active) {
@@ -283,7 +298,10 @@ fun DiscoverScreen(
                                                 .border(1.dp, AurisColors.BorderSubtle, chipShape)
                                         },
                                     )
-                                    .clickable { onSelectFilter(f) }
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                    ) { onSelectFilter(f) }
                                     .padding(horizontal = 16.dp, vertical = 10.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -292,7 +310,7 @@ fun DiscoverScreen(
                                     style = AurisType.CapsuleCaps.copy(
                                         fontSize = 13.sp,
                                         fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
-                                        color = if (active) AurisColors.OnAlyaAccent else Color.White.copy(alpha = 0.78f),
+                                        color = labelColor,
                                     ),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -328,6 +346,7 @@ fun DiscoverScreen(
                                     TrackListRow(
                                         track = t,
                                         isPlaying = t.id == currentTrackId,
+                                        openStyle = true,
                                         onClick = { onPlayTrack(t, results.localMatches) },
                                         onMoreClick = { onTrackMore(t) },
                                     )
@@ -342,7 +361,9 @@ fun DiscoverScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 20.dp)
-                                    .softSurface(shape = RoundedCornerShape(16.dp), elevated = isAmoled)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(AurisColors.SurfaceCardToken, RoundedCornerShape(18.dp))
+                                    .border(1.dp, AurisColors.BorderSubtle, RoundedCornerShape(18.dp))
                                     .padding(18.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
@@ -350,7 +371,7 @@ fun DiscoverScreen(
                                     text = searchState.error ?: "Nothing matched \"$query\".",
                                     style = AurisType.EditorialBody.copy(
                                         fontSize = 14.sp,
-                                        color = AurisColors.InkSecondary,
+                                        color = AurisColors.TextSecondary,
                                     ),
                                 )
                                 GlassPillButton(
@@ -378,6 +399,7 @@ fun DiscoverScreen(
                                 onOpenPlaylist = onOpenPlaylist,
                                 onOpenMood = onOpenMood,
                                 onMoreShelf = onOpenBrowse,
+                                openTrackRows = true,
                             )
                         }
                     }
@@ -391,16 +413,16 @@ fun DiscoverScreen(
                             .padding(horizontal = 20.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        GlassPillButton(
+                        DiscoverPortalPill(
                             text = "Charts",
-                            leadingIcon = Icons.Rounded.Leaderboard,
+                            icon = Icons.Rounded.Leaderboard,
                             onClick = onOpenCharts,
                             testTag = "discover_charts_button",
                             modifier = Modifier.weight(1f),
                         )
-                        GlassPillButton(
+                        DiscoverPortalPill(
                             text = "Moods",
-                            leadingIcon = Icons.Rounded.Explore,
+                            icon = Icons.Rounded.Explore,
                             onClick = onOpenMoods,
                             testTag = "discover_moods_button",
                             modifier = Modifier.weight(1f),
@@ -452,6 +474,7 @@ fun DiscoverScreen(
                         onOpenPlaylist = onOpenPlaylist,
                         onOpenMood = onOpenMood,
                         onMoreShelf = onOpenBrowse,
+                        openTrackRows = true,
                     )
                 }
             }
@@ -460,16 +483,121 @@ fun DiscoverScreen(
 }
 
 @Composable
+private fun DiscoverCircleAction(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    testTag: String,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.90f else 1f,
+        animationSpec = AurisMotion.alyaSpring(),
+        label = "discover_circle_scale",
+    )
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(CircleShape)
+            .testTag(testTag)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.08f), CircleShape)
+                .border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = AurisColors.TextPrimary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun DiscoverPortalPill(
+    text: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    testTag: String,
+    modifier: Modifier = Modifier,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = AurisMotion.alyaSpring(),
+        label = "portal_pill_scale",
+    )
+    Row(
+        modifier = modifier
+            .defaultMinSize(minHeight = 48.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(CircleShape)
+            .background(AurisColors.SurfaceCardToken, CircleShape)
+            .border(1.dp, AurisColors.BorderSubtle, CircleShape)
+            .testTag(testTag)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(horizontal = 18.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = AurisColors.AlyaAccentSolid,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = text,
+            style = AurisType.TrackTitle.copy(
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = AurisColors.TextPrimary,
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
 private fun RecentSearchChip(
     query: String,
-    isAmoled: Boolean,
+    @Suppress("UNUSED_PARAMETER") isAmoled: Boolean,
     onSelect: () -> Unit,
     onRemove: () -> Unit,
 ) {
     Row(
         modifier = Modifier
-            .defaultMinSize(minHeight = 48.dp)
-            .softSurface(shape = RoundedCornerShape(16.dp), elevated = isAmoled)
+            .defaultMinSize(minHeight = 44.dp)
+            .clip(CircleShape)
+            .background(AurisColors.SurfaceCardToken, CircleShape)
+            .border(1.dp, AurisColors.BorderSubtle, CircleShape)
             .clickable(onClick = onSelect)
             .padding(start = 14.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -477,24 +605,24 @@ private fun RecentSearchChip(
         Icon(
             imageVector = Icons.Rounded.History,
             contentDescription = null,
-            tint = AurisColors.InkSecondary,
+            tint = AurisColors.TextSecondary,
             modifier = Modifier.size(16.dp),
         )
         Spacer(Modifier.width(8.dp))
         Text(
             text = query,
-            style = AurisType.TrackTitle.copy(fontSize = 13.sp, color = AurisColors.Ink),
+            style = AurisType.TrackTitle.copy(fontSize = 13.sp, color = AurisColors.TextPrimary),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         IconButton(
             onClick = onRemove,
-            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+            modifier = Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 44.dp),
         ) {
             Icon(
                 imageVector = Icons.Rounded.Close,
                 contentDescription = "Remove $query",
-                tint = AurisColors.InkSecondary,
+                tint = AurisColors.TextSecondary,
                 modifier = Modifier.size(16.dp),
             )
         }

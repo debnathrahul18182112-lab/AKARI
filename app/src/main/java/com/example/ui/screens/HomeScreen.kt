@@ -2,10 +2,14 @@ package com.example.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -81,6 +85,7 @@ import com.example.ui.design.AurisArtwork
 import com.example.ui.design.GlassPillButton
 import com.example.ui.design.softSurface
 import com.example.ui.theme.AurisColors
+import com.example.ui.theme.AurisMotion
 import com.example.ui.theme.AurisPaletteTheme
 import com.example.ui.theme.AurisType
 
@@ -556,12 +561,27 @@ private fun HomeHeaderCircleAction(
     onClick: () -> Unit,
     testTag: String,
 ) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.90f else 1f,
+        animationSpec = AurisMotion.alyaSpring(),
+        label = "home_header_scale",
+    )
     Box(
         modifier = Modifier
             .size(48.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(CircleShape)
             .testTag(testTag)
-            .clickable(onClick = onClick),
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -674,12 +694,27 @@ private fun DiscoverWeeklyHeroCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                val playInteraction = remember { MutableInteractionSource() }
+                val playPressed by playInteraction.collectIsPressedAsState()
+                val playScale by animateFloatAsState(
+                    targetValue = if (playPressed) 0.90f else 1f,
+                    animationSpec = AurisMotion.alyaSpring(),
+                    label = "hero_play_scale",
+                )
                 Box(
                     modifier = Modifier
                         .size(40.dp)
+                        .graphicsLayer {
+                            scaleX = playScale
+                            scaleY = playScale
+                        }
                         .clip(CircleShape)
                         .background(deepButton, CircleShape)
-                        .clickable(onClick = onPlay),
+                        .clickable(
+                            interactionSource = playInteraction,
+                            indication = null,
+                            onClick = onPlay,
+                        ),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -691,12 +726,31 @@ private fun DiscoverWeeklyHeroCard(
                 }
 
                 if (heroTrack != null) {
+                    val likeInteraction = remember { MutableInteractionSource() }
+                    val likePressed by likeInteraction.collectIsPressedAsState()
+                    val likeScale by animateFloatAsState(
+                        targetValue = when {
+                            likePressed -> 0.88f
+                            isLiked -> 1.08f
+                            else -> 1f
+                        },
+                        animationSpec = AurisMotion.alyaSpring(),
+                        label = "hero_like_scale",
+                    )
                     Box(
                         modifier = Modifier
                             .size(36.dp)
+                            .graphicsLayer {
+                                scaleX = likeScale
+                                scaleY = likeScale
+                            }
                             .clip(CircleShape)
                             .background(deepButton.copy(alpha = 0.12f), CircleShape)
-                            .clickable(onClick = onToggleLike),
+                            .clickable(
+                                interactionSource = likeInteraction,
+                                indication = null,
+                                onClick = onToggleLike,
+                            ),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -708,12 +762,27 @@ private fun DiscoverWeeklyHeroCard(
                     }
                 }
 
+                val shuffleInteraction = remember { MutableInteractionSource() }
+                val shufflePressed by shuffleInteraction.collectIsPressedAsState()
+                val shuffleScale by animateFloatAsState(
+                    targetValue = if (shufflePressed) 0.90f else 1f,
+                    animationSpec = AurisMotion.alyaSpring(),
+                    label = "hero_shuffle_scale",
+                )
                 Box(
                     modifier = Modifier
                         .size(36.dp)
+                        .graphicsLayer {
+                            scaleX = shuffleScale
+                            scaleY = shuffleScale
+                        }
                         .clip(CircleShape)
                         .background(deepButton.copy(alpha = 0.12f), CircleShape)
-                        .clickable(onClick = onShuffle),
+                        .clickable(
+                            interactionSource = shuffleInteraction,
+                            indication = null,
+                            onClick = onShuffle,
+                        ),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -734,10 +803,24 @@ private fun MoodFilterPill(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
+    val scale by animateFloatAsState(
+        targetValue = if (selected) 1.03f else 1f,
+        animationSpec = AurisMotion.alyaSpring(),
+        label = "home_pill_scale_$label",
+    )
+    val labelColor by animateColorAsState(
+        targetValue = if (selected) AurisColors.OnAlyaAccent else Color.White.copy(alpha = 0.78f),
+        animationSpec = AurisMotion.alyaSpring(),
+        label = "home_pill_text_$label",
+    )
     val shape = CircleShape
     Box(
         modifier = Modifier
             .defaultMinSize(minHeight = 44.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(shape)
             .then(
                 if (selected) {
@@ -748,7 +831,11 @@ private fun MoodFilterPill(
                         .border(1.dp, AurisColors.BorderSubtle, shape)
                 },
             )
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            )
             .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -757,7 +844,7 @@ private fun MoodFilterPill(
             style = AurisType.CapsuleCaps.copy(
                 fontSize = 13.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                color = if (selected) AurisColors.OnAlyaAccent else Color.White.copy(alpha = 0.78f),
+                color = labelColor,
             ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

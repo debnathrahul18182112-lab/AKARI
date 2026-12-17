@@ -7,6 +7,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -19,6 +20,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -120,6 +123,7 @@ import com.example.ui.design.AurisArtwork
 import com.example.ui.design.GlassPillButton
 import com.example.ui.design.softSurface
 import com.example.ui.theme.AurisColors
+import com.example.ui.theme.AurisMotion
 import com.example.ui.theme.AurisType
 import com.example.ui.theme.LocalHapticsEnabled
 import kotlinx.coroutines.flow.StateFlow
@@ -532,14 +536,28 @@ fun NowPlayingSheet(
                         testTag = "np_shuffle_button",
                     )
 
+                    val prevInteraction = remember { MutableInteractionSource() }
+                    val prevPressed by prevInteraction.collectIsPressedAsState()
+                    val prevScale by animateFloatAsState(
+                        targetValue = if (prevPressed) 0.88f else 1f,
+                        animationSpec = AurisMotion.alyaSpring(),
+                        label = "np_prev_scale",
+                    )
                     Box(
                         modifier = Modifier
                             .size(48.dp)
+                            .graphicsLayer {
+                                scaleX = prevScale
+                                scaleY = prevScale
+                            }
                             .clip(CircleShape)
                             .background(Color.White.copy(alpha = 0.08f), CircleShape)
                             .border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape)
                             .testTag("np_prev_button")
-                            .clickable {
+                            .clickable(
+                                interactionSource = prevInteraction,
+                                indication = null,
+                            ) {
                                 if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                 onPrevious()
                             },
@@ -554,8 +572,20 @@ fun NowPlayingSheet(
                     }
 
                     // Expressive 64.dp glowing Alya-gradient Play/Pause orb with morphing corner radius
+                    val playOrbInteraction = remember { MutableInteractionSource() }
+                    val playOrbPressed by playOrbInteraction.collectIsPressedAsState()
+                    val playOrbScale by animateFloatAsState(
+                        targetValue = if (playOrbPressed) 0.92f else 1f,
+                        animationSpec = AurisMotion.alyaSpring(),
+                        label = "np_orb_press_scale",
+                    )
                     Box(
-                        modifier = Modifier.size(72.dp),
+                        modifier = Modifier
+                            .size(72.dp)
+                            .graphicsLayer {
+                                scaleX = playOrbScale
+                                scaleY = playOrbScale
+                            },
                         contentAlignment = Alignment.Center,
                     ) {
                         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -576,7 +606,10 @@ fun NowPlayingSheet(
                                 .clip(orbShape)
                                 .background(AurisColors.AlyaAccentGradient, orbShape)
                                 .testTag("np_play_pause_button")
-                                .clickable {
+                                .clickable(
+                                    interactionSource = playOrbInteraction,
+                                    indication = null,
+                                ) {
                                     if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                     onTogglePlayPause()
                                 },
@@ -599,14 +632,28 @@ fun NowPlayingSheet(
                         }
                     }
 
+                    val nextInteraction = remember { MutableInteractionSource() }
+                    val nextPressed by nextInteraction.collectIsPressedAsState()
+                    val nextScale by animateFloatAsState(
+                        targetValue = if (nextPressed) 0.88f else 1f,
+                        animationSpec = AurisMotion.alyaSpring(),
+                        label = "np_next_scale",
+                    )
                     Box(
                         modifier = Modifier
                             .size(48.dp)
+                            .graphicsLayer {
+                                scaleX = nextScale
+                                scaleY = nextScale
+                            }
                             .clip(CircleShape)
                             .background(Color.White.copy(alpha = 0.08f), CircleShape)
                             .border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape)
                             .testTag("np_next_button")
-                            .clickable {
+                            .clickable(
+                                interactionSource = nextInteraction,
+                                indication = null,
+                            ) {
                                 if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                 onNext()
                             },
@@ -855,9 +902,20 @@ private fun UtilityPillChip(
     modifier: Modifier = Modifier,
 ) {
     val shape = CircleShape
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.94f else 1f,
+        animationSpec = AurisMotion.alyaSpring(),
+        label = "np_util_pill_scale",
+    )
     Row(
         modifier = modifier
             .defaultMinSize(minHeight = 36.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(shape)
             .background(AurisColors.SurfaceCardToken, shape)
             .border(
@@ -866,6 +924,8 @@ private fun UtilityPillChip(
                 shape = shape,
             )
             .combinedClickable(
+                interactionSource = interaction,
+                indication = null,
                 enabled = enabled,
                 onClick = onClick,
                 onLongClick = onLongClick,

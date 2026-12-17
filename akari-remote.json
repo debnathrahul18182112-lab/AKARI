@@ -1,9 +1,9 @@
 {
   "githubOwner": "eclipse-lab-dev",
   "githubRepo": "eclipse-lab-dev/AKARI",
-  "latestVersion": "3.4.repair",
-  "latestVersionCode": 3810023,
-  "releaseNotes": "Alya Beat v3.4.repair: Redesigned Now Playing screen with blurred ambient wash, spinning circular album art, 3-line inline synced lyrics, Alya-gradient scrubber, morphing Play/Pause orb, and solid opaque sheets.",
+  "latestVersion": "4.0.0",
+  "latestVersionCode": 3810024,
+  "releaseNotes": "Alya Beat v4.0.0: Complete Alya Frost-Sakura Obsidian redesign with redesigned My Music library & Discover screens, solid #161824 Mini-Player, opaque #141621 sheets, and fluid spring transitions.",
   "apkUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk",
   "downloadUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk",
   "noticeTitle": "",

@@ -1,10 +1,10 @@
 {
-  "latestVersion": "3.4.repair",
-  "latestVersionCode": 3810023,
+  "latestVersion": "4.0.0",
+  "latestVersionCode": 3810024,
   "releaseNotes": [
-    "Redesigned Now Playing screen with blurred top artwork ambient wash, centered 236.dp spinning circular cover art, and 3-line live synced lyrics preview",
-    "Added interactive Alya-gradient scrubber with tabular elapsed/remaining timestamps and expressive 5-control transport with morphing Play/Pause orb",
-    "Added compact bottom utility strip (EQ, Speed cycle, Offline, Sleep Timer) and solid #141621 opaque lyrics, queue, and timer sheets"
+    "Redesigned My Music library with centered header, scrollable 8-pill filter bar (All Tracks, Playlists, Liked Songs, Downloads, Folders, Albums, Artists, Genres), and borderless 52.dp track rows",
+    "Polished Search & Discover with obsidian search pill, Charts & Moods chips, solid opaque sheets/dialogs, and solid #161824 Mini-Player dock",
+    "Added fluid Alya spring transitions across room tabs, filter pills, and interactive controls"
   ],
   "apkUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk",
   "downloadUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk"

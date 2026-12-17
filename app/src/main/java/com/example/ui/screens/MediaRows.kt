@@ -1,8 +1,11 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,10 +32,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,6 +56,7 @@ import com.example.ui.design.AurisArtwork
 import com.example.ui.design.formatTimeMs
 import com.example.ui.design.softSurface
 import com.example.ui.theme.AurisColors
+import com.example.ui.theme.AurisMotion
 import com.example.ui.theme.AurisPaletteTheme
 import com.example.ui.theme.AurisType
 
@@ -220,9 +227,24 @@ fun TrackListRow(
 
             Spacer(Modifier.width(6.dp))
 
+            val playInteraction = remember { MutableInteractionSource() }
+            val playPressed by playInteraction.collectIsPressedAsState()
+            val playScale by animateFloatAsState(
+                targetValue = when {
+                    playPressed -> 0.88f
+                    isPlaying -> 1.04f
+                    else -> 1f
+                },
+                animationSpec = AurisMotion.alyaSpring(),
+                label = "row_play_scale",
+            )
             Box(
                 modifier = Modifier
                     .size(36.dp)
+                    .graphicsLayer {
+                        scaleX = playScale
+                        scaleY = playScale
+                    }
                     .clip(CircleShape)
                     .background(
                         color = if (isPlaying) Color(0x26E9B8FF) else Color.White.copy(alpha = 0.08f),
@@ -233,7 +255,11 @@ fun TrackListRow(
                         color = if (isPlaying) AurisColors.AlyaAccentSolid.copy(alpha = 0.55f) else AurisColors.BorderSubtle,
                         shape = CircleShape,
                     )
-                    .clickable(onClick = onClick),
+                    .clickable(
+                        interactionSource = playInteraction,
+                        indication = null,
+                        onClick = onClick,
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -772,6 +798,7 @@ fun RenderUnifiedShelfRows(
     onOpenPlaylist: (PlaylistSummary) -> Unit,
     onOpenMood: (MoodGenreTile) -> Unit,
     onMoreShelf: ((String, String?, String) -> Unit)? = null,
+    openTrackRows: Boolean = false,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         EditorialSectionHeader(
@@ -788,6 +815,7 @@ fun RenderUnifiedShelfRows(
                 is ShelfItem.SongItem -> TrackListRow(
                     track = item.track,
                     isPlaying = item.track.id == currentTrackId,
+                    openStyle = openTrackRows,
                     onClick = { onPlayTrack(item.track, songs.ifEmpty { listOf(item.track) }) },
                     onMoreClick = { onTrackMore(item.track) },
                 )

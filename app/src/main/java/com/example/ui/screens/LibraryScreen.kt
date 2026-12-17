@@ -1,13 +1,21 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -56,10 +64,8 @@ import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -76,9 +82,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -91,12 +99,15 @@ import com.example.ui.design.AurisArtwork
 import com.example.ui.design.GlassPillButton
 import com.example.ui.design.softSurface
 import com.example.ui.theme.AurisColors
+import com.example.ui.theme.AurisMotion
 import com.example.ui.theme.AurisPaletteTheme
 import com.example.ui.theme.AurisType
 
 private enum class LibraryTab(val label: String) {
-    SONGS("Songs"),
+    SONGS("All Tracks"),
     PLAYLISTS("Playlists"),
+    LIKED("Liked Songs"),
+    DOWNLOADS("Downloads"),
     FOLDERS("Folders"),
     ALBUMS("Albums"),
     ARTISTS("Artists"),
@@ -163,6 +174,7 @@ fun LibraryScreen(
     savedArtists: List<ArtistSummary>,
     recentTracks: List<Track>,
     topTracks: List<Track>,
+    downloadedTracks: List<Track> = emptyList(),
     downloadedTracksCount: Int = 0,
     hasAudioPermission: Boolean,
     currentTrackId: String?,
@@ -199,21 +211,22 @@ fun LibraryScreen(
 
     val selectedTab = LibraryTab.entries[selectedTabIndex.coerceIn(0, LibraryTab.entries.lastIndex)]
     val sortMode = LibrarySortMode.byId(sortOrderId)
+    val resolvedDownloadsCount = maxOf(downloadedTracks.size, downloadedTracksCount)
 
     val allLibraryTracks = remember(localTracks, likedTracks) {
         (localTracks + likedTracks).distinctBy { it.id }
     }
 
     val sortedSongs = remember(allLibraryTracks, sortMode) {
-        when (sortMode) {
-            LibrarySortMode.TITLE_ASC -> allLibraryTracks.sortedBy { it.title.lowercase() }
-            LibrarySortMode.TITLE_DESC -> allLibraryTracks.sortedByDescending { it.title.lowercase() }
-            LibrarySortMode.ARTIST -> allLibraryTracks.sortedWith(
-                compareBy<Track> { it.artistText.lowercase() }.thenBy { it.title.lowercase() },
-            )
-            LibrarySortMode.RECENT -> allLibraryTracks.sortedByDescending { it.addedAtMs }
-            LibrarySortMode.DURATION -> allLibraryTracks.sortedByDescending { it.durationMs }
-        }
+        sortTrackList(allLibraryTracks, sortMode)
+    }
+
+    val sortedLikedTracks = remember(likedTracks, sortMode) {
+        sortTrackList(likedTracks, sortMode)
+    }
+
+    val sortedDownloadedTracks = remember(downloadedTracks, sortMode) {
+        sortTrackList(downloadedTracks, sortMode)
     }
 
     val albumEntries = remember(allLibraryTracks, savedAlbums, sortMode) {
@@ -373,231 +386,242 @@ fun LibraryScreen(
             .background(AurisColors.ScreenCanvas)
             .statusBarsPadding(),
     ) {
-        // Clean Top Bar (Theme icon shortcut, Search icon, Settings icon >= 48.dp)
-        Row(
+        // Centered "My Music" Header with Circular 40.dp Translucent Dark Controls
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+                .padding(horizontal = 14.dp, vertical = 8.dp),
         ) {
+            LibraryHeaderCircleAction(
+                icon = Icons.Rounded.Settings,
+                contentDescription = "Settings",
+                onClick = onOpenSettings,
+                testTag = "top_settings_button",
+                modifier = Modifier.align(Alignment.CenterStart),
+            )
+
             Text(
-                text = "Library",
-                style = AurisType.WordmarkScript.copy(
-                    fontSize = 26.sp,
+                text = "My Music",
+                style = AurisType.SectionHeader.copy(
+                    fontSize = 18.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = AurisColors.Ink,
+                    color = AurisColors.TextPrimary,
                 ),
+                textAlign = TextAlign.Center,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.align(Alignment.Center),
             )
+
             Row(
+                modifier = Modifier.align(Alignment.CenterEnd),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                IconButton(
+                LibraryHeaderCircleAction(
+                    icon = Icons.Rounded.Search,
+                    contentDescription = "Search",
                     onClick = onOpenSearch,
-                    modifier = Modifier
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        .testTag("library_search_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = "Search",
-                        tint = AurisColors.Ink,
-                    )
-                }
-                IconButton(
-                    onClick = onOpenSettings,
-                    modifier = Modifier
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        .testTag("top_settings_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Settings,
-                        contentDescription = "Settings",
-                        tint = AurisColors.Ink,
+                    testTag = "library_search_button",
+                )
+                if (selectedTab != LibraryTab.PLAYLISTS) {
+                    LibraryHeaderCircleAction(
+                        icon = if (activeGridFlag) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
+                        contentDescription = if (activeGridFlag) "Switch to list view" else "Switch to grid view",
+                        onClick = toggleActiveGrid,
+                        testTag = "library_view_toggle_button",
                     )
                 }
             }
         }
 
-        // Scrollable 6-Tab Bar with active white underline indicator
+        // Horizontally Scrollable Alya Filter Pill Strip
         LibraryTabBar(
             tabs = LibraryTab.entries,
             selectedIndex = selectedTabIndex,
             onSelectTab = { selectedTabIndex = it },
         )
 
-        LazyColumn(
+        AnimatedContent(
+            targetState = selectedTab,
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth()
-                .testTag("library_list"),
-            contentPadding = PaddingValues(top = 12.dp, bottom = bottomContentPadding),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            if (selectedTab != LibraryTab.PLAYLISTS) {
-                val countLabel = when (selectedTab) {
-                    LibraryTab.SONGS -> formatCount(sortedSongs.size, "Song", "Songs")
-                    LibraryTab.FOLDERS -> formatCount(folderEntries.size, "Folder", "Folders")
-                    LibraryTab.ALBUMS -> formatCount(albumEntries.size, "Album", "Albums")
-                    LibraryTab.ARTISTS -> formatCount(artistEntries.size, "Artist", "Artists")
-                    LibraryTab.GENRES -> formatCount(genreEntries.size, "Genre", "Genres")
-                    LibraryTab.PLAYLISTS -> ""
+                .fillMaxWidth(),
+            transitionSpec = {
+                fadeIn(animationSpec = AurisMotion.alyaSpring())
+                    .togetherWith(fadeOut(animationSpec = tween(120)))
+            },
+            label = "library_tab_content",
+        ) { activeTab ->
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("library_list"),
+                contentPadding = PaddingValues(top = 12.dp, bottom = bottomContentPadding),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (activeTab != LibraryTab.PLAYLISTS) {
+                    val countLabel = when (activeTab) {
+                        LibraryTab.SONGS -> formatCount(sortedSongs.size, "Song", "Songs")
+                        LibraryTab.LIKED -> formatCount(sortedLikedTracks.size, "Liked Song", "Liked Songs")
+                        LibraryTab.DOWNLOADS -> formatCount(sortedDownloadedTracks.size, "Download", "Downloads")
+                        LibraryTab.FOLDERS -> formatCount(folderEntries.size, "Folder", "Folders")
+                        LibraryTab.ALBUMS -> formatCount(albumEntries.size, "Album", "Albums")
+                        LibraryTab.ARTISTS -> formatCount(artistEntries.size, "Artist", "Artists")
+                        LibraryTab.GENRES -> formatCount(genreEntries.size, "Genre", "Genres")
+                        LibraryTab.PLAYLISTS -> ""
+                    }
+                    item(key = "controls_row_${activeTab.name}") {
+                        LibraryHeaderControlsRow(
+                            countText = countLabel,
+                            sortMode = sortMode,
+                            sortMenuExpanded = showSortMenu,
+                            onOpenSortMenu = { showSortMenu = true },
+                            onDismissSortMenu = { showSortMenu = false },
+                            onSelectSort = { mode ->
+                                onChangeSortOrder(mode.id)
+                                showSortMenu = false
+                            },
+                        )
+                    }
                 }
-                item(key = "controls_row_${selectedTab.name}") {
-                    LibraryHeaderControlsRow(
-                        countText = countLabel,
-                        isGridView = activeGridFlag,
-                        sortMode = sortMode,
-                        sortMenuExpanded = showSortMenu,
-                        onOpenSortMenu = { showSortMenu = true },
-                        onDismissSortMenu = { showSortMenu = false },
-                        onSelectSort = { mode ->
-                            onChangeSortOrder(mode.id)
-                            showSortMenu = false
-                        },
-                        onToggleView = toggleActiveGrid,
-                    )
-                }
-            }
 
-            when (selectedTab) {
-                // 1. SONGS TAB
-                LibraryTab.SONGS -> {
-                    if (sortedSongs.isNotEmpty()) {
-                        item(key = "songs_play_shuffle") {
-                            LibraryPlayShuffleRow(
-                                onPlayAll = { onPlayQueue(sortedSongs, false) },
-                                onShuffle = { onPlayQueue(sortedSongs, true) },
-                            )
+                when (activeTab) {
+                    // 1. ALL TRACKS TAB
+                    LibraryTab.SONGS -> {
+                        if (sortedSongs.isNotEmpty()) {
+                            item(key = "songs_play_shuffle") {
+                                LibraryPlayShuffleRow(
+                                    onPlayAll = { onPlayQueue(sortedSongs, false) },
+                                    onShuffle = { onPlayQueue(sortedSongs, true) },
+                                )
+                            }
+                        }
+
+                        if (!hasAudioPermission) {
+                            item(key = "songs_local_perm") {
+                                LocalPermissionBanner(onRequestAudioPermission = onRequestAudioPermission)
+                            }
+                        }
+
+                        if (sortedSongs.isEmpty() && hasAudioPermission) {
+                            item(key = "songs_empty") {
+                                EmptyLibraryCard(
+                                    title = "No songs yet",
+                                    body = "Local audio files in your Music folders and liked songs will appear here.",
+                                )
+                            }
+                        } else if (activeGridFlag) {
+                            val rows = sortedSongs.chunked(2)
+                            items(rows.size, key = { idx -> "song_grid_$idx" }) { idx ->
+                                val pair = rows[idx]
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 20.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    TrackGridCard(
+                                        track = pair[0],
+                                        isPlaying = pair[0].id == currentTrackId,
+                                        onClick = { onPlayTrack(pair[0], sortedSongs) },
+                                        onMoreClick = { onTrackMore(pair[0]) },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    if (pair.size > 1) {
+                                        TrackGridCard(
+                                            track = pair[1],
+                                            isPlaying = pair[1].id == currentTrackId,
+                                            onClick = { onPlayTrack(pair[1], sortedSongs) },
+                                            onMoreClick = { onTrackMore(pair[1]) },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    } else {
+                                        Spacer(Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        } else {
+                            items(sortedSongs, key = { "song_${it.id}" }) { track ->
+                                TrackListRow(
+                                    track = track,
+                                    isPlaying = track.id == currentTrackId,
+                                    openStyle = true,
+                                    onClick = { onPlayTrack(track, sortedSongs) },
+                                    onMoreClick = { onTrackMore(track) },
+                                )
+                            }
                         }
                     }
 
-                    if (!hasAudioPermission) {
-                        item(key = "songs_local_perm") {
-                            LocalPermissionBanner(onRequestAudioPermission = onRequestAudioPermission)
-                        }
-                    }
-
-                    if (sortedSongs.isEmpty() && hasAudioPermission) {
-                        item(key = "songs_empty") {
-                            EmptyLibraryCard(
-                                title = "No songs yet",
-                                body = "Local audio files in your Music folders and liked songs will appear here.",
-                            )
-                        }
-                    } else if (activeGridFlag) {
-                        val rows = sortedSongs.chunked(2)
-                        items(rows.size, key = { idx -> "song_grid_$idx" }) { idx ->
-                            val pair = rows[idx]
+                    // 2. PLAYLISTS TAB
+                    LibraryTab.PLAYLISTS -> {
+                        item(key = "playlists_header_row") {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 20.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    .padding(start = 20.dp, end = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                TrackGridCard(
-                                    track = pair[0],
-                                    isPlaying = pair[0].id == currentTrackId,
-                                    onClick = { onPlayTrack(pair[0], sortedSongs) },
-                                    onMoreClick = { onTrackMore(pair[0]) },
-                                    modifier = Modifier.weight(1f),
+                                Text(
+                                    text = formatCount(5 + playlists.size, "Playlist", "Playlists"),
+                                    style = AurisType.SectionHeader.copy(
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = AurisColors.TextSecondary,
+                                    ),
                                 )
-                                if (pair.size > 1) {
-                                    TrackGridCard(
-                                        track = pair[1],
-                                        isPlaying = pair[1].id == currentTrackId,
-                                        onClick = { onPlayTrack(pair[1], sortedSongs) },
-                                        onMoreClick = { onTrackMore(pair[1]) },
-                                        modifier = Modifier.weight(1f),
+                                IconButton(
+                                    onClick = { showCreateDialog = true },
+                                    modifier = Modifier
+                                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                        .testTag("library_create_playlist_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Add,
+                                        contentDescription = "New playlist",
+                                        tint = AurisColors.TextPrimary,
                                     )
-                                } else {
-                                    Spacer(Modifier.weight(1f))
                                 }
                             }
                         }
-                    } else {
-                        items(sortedSongs, key = { "song_${it.id}" }) { track ->
-                            TrackListRow(
-                                track = track,
-                                isPlaying = track.id == currentTrackId,
-                                onClick = { onPlayTrack(track, sortedSongs) },
-                                onMoreClick = { onTrackMore(track) },
-                            )
-                        }
-                    }
-                }
 
-                // 2. PLAYLISTS TAB
-                LibraryTab.PLAYLISTS -> {
-                    item(key = "playlists_header_row") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 20.dp, end = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                text = formatCount(5 + playlists.size, "Playlist", "Playlists"),
-                                style = AurisType.SectionHeader.copy(
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = AurisColors.InkSecondary,
-                                ),
-                            )
-                            IconButton(
-                                onClick = { showCreateDialog = true },
-                                modifier = Modifier
-                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                    .testTag("library_create_playlist_button"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Add,
-                                    contentDescription = "New playlist",
-                                    tint = AurisColors.Ink,
+                        // 5 Pinned Smart Playlists
+                        item(key = "smart_playlists") {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SmartPlaylistRow(
+                                    title = SmartPlaylistKind.FAVOURITES.title,
+                                    countText = formatCount(likedTracks.size, "song", "songs"),
+                                    icon = Icons.Rounded.Favorite,
+                                    onClick = { onOpenSmartPlaylist(SmartPlaylistKind.FAVOURITES) },
+                                )
+                                SmartPlaylistRow(
+                                    title = SmartPlaylistKind.DOWNLOADS.title,
+                                    countText = formatCount(resolvedDownloadsCount, "song", "songs"),
+                                    icon = Icons.Rounded.DownloadDone,
+                                    onClick = { onOpenSmartPlaylist(SmartPlaylistKind.DOWNLOADS) },
+                                )
+                                SmartPlaylistRow(
+                                    title = SmartPlaylistKind.RECENTLY_ADDED.title,
+                                    countText = formatCount(allLibraryTracks.size, "song", "songs"),
+                                    icon = Icons.Rounded.Schedule,
+                                    onClick = { onOpenSmartPlaylist(SmartPlaylistKind.RECENTLY_ADDED) },
+                                )
+                                SmartPlaylistRow(
+                                    title = SmartPlaylistKind.RECENTLY_PLAYED.title,
+                                    countText = formatCount(recentTracks.size, "song", "songs"),
+                                    icon = Icons.Rounded.History,
+                                    onClick = { onOpenSmartPlaylist(SmartPlaylistKind.RECENTLY_PLAYED) },
+                                )
+                                SmartPlaylistRow(
+                                    title = SmartPlaylistKind.TOP_TRACKS.title,
+                                    countText = formatCount(topTracks.size, "song", "songs"),
+                                    icon = Icons.Rounded.TrendingUp,
+                                    onClick = { onOpenSmartPlaylist(SmartPlaylistKind.TOP_TRACKS) },
                                 )
                             }
                         }
-                    }
-
-                    // 5 Pinned Smart Playlists
-                    item(key = "smart_playlists") {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SmartPlaylistRow(
-                                title = SmartPlaylistKind.FAVOURITES.title,
-                                countText = formatCount(likedTracks.size, "song", "songs"),
-                                icon = Icons.Rounded.Favorite,
-                                onClick = { onOpenSmartPlaylist(SmartPlaylistKind.FAVOURITES) },
-                            )
-                            SmartPlaylistRow(
-                                title = SmartPlaylistKind.DOWNLOADS.title,
-                                countText = formatCount(downloadedTracksCount, "song", "songs"),
-                                icon = Icons.Rounded.DownloadDone,
-                                onClick = { onOpenSmartPlaylist(SmartPlaylistKind.DOWNLOADS) },
-                            )
-                            SmartPlaylistRow(
-                                title = SmartPlaylistKind.RECENTLY_ADDED.title,
-                                countText = formatCount(allLibraryTracks.size, "song", "songs"),
-                                icon = Icons.Rounded.Schedule,
-                                onClick = { onOpenSmartPlaylist(SmartPlaylistKind.RECENTLY_ADDED) },
-                            )
-                            SmartPlaylistRow(
-                                title = SmartPlaylistKind.RECENTLY_PLAYED.title,
-                                countText = formatCount(recentTracks.size, "song", "songs"),
-                                icon = Icons.Rounded.History,
-                                onClick = { onOpenSmartPlaylist(SmartPlaylistKind.RECENTLY_PLAYED) },
-                            )
-                            SmartPlaylistRow(
-                                title = SmartPlaylistKind.TOP_TRACKS.title,
-                                countText = formatCount(topTracks.size, "song", "songs"),
-                                icon = Icons.Rounded.TrendingUp,
-                                onClick = { onOpenSmartPlaylist(SmartPlaylistKind.TOP_TRACKS) },
-                            )
-                        }
-                    }
 
                     item(key = "playlists_bridge_row") {
                         Box(modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) {
@@ -641,7 +665,129 @@ fun LibraryScreen(
                     }
                 }
 
-                // 3. FOLDERS TAB
+                // 3. LIKED SONGS TAB
+                LibraryTab.LIKED -> {
+                    if (sortedLikedTracks.isNotEmpty()) {
+                        item(key = "liked_play_shuffle") {
+                            LibraryPlayShuffleRow(
+                                onPlayAll = { onPlayQueue(sortedLikedTracks, false) },
+                                onShuffle = { onPlayQueue(sortedLikedTracks, true) },
+                            )
+                        }
+                    }
+
+                    if (sortedLikedTracks.isEmpty()) {
+                        item(key = "liked_empty") {
+                            EmptyLibraryCard(
+                                title = "No liked songs yet",
+                                body = "Tap the heart button while listening to collect your favourites here.",
+                            )
+                        }
+                    } else if (activeGridFlag) {
+                        val rows = sortedLikedTracks.chunked(2)
+                        items(rows.size, key = { idx -> "liked_grid_$idx" }) { idx ->
+                            val pair = rows[idx]
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                TrackGridCard(
+                                    track = pair[0],
+                                    isPlaying = pair[0].id == currentTrackId,
+                                    onClick = { onPlayTrack(pair[0], sortedLikedTracks) },
+                                    onMoreClick = { onTrackMore(pair[0]) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (pair.size > 1) {
+                                    TrackGridCard(
+                                        track = pair[1],
+                                        isPlaying = pair[1].id == currentTrackId,
+                                        onClick = { onPlayTrack(pair[1], sortedLikedTracks) },
+                                        onMoreClick = { onTrackMore(pair[1]) },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                } else {
+                                    Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    } else {
+                        items(sortedLikedTracks, key = { "liked_${it.id}" }) { track ->
+                            TrackListRow(
+                                track = track,
+                                isPlaying = track.id == currentTrackId,
+                                openStyle = true,
+                                onClick = { onPlayTrack(track, sortedLikedTracks) },
+                                onMoreClick = { onTrackMore(track) },
+                            )
+                        }
+                    }
+                }
+
+                // 4. DOWNLOADS TAB
+                LibraryTab.DOWNLOADS -> {
+                    if (sortedDownloadedTracks.isNotEmpty()) {
+                        item(key = "downloads_play_shuffle") {
+                            LibraryPlayShuffleRow(
+                                onPlayAll = { onPlayQueue(sortedDownloadedTracks, false) },
+                                onShuffle = { onPlayQueue(sortedDownloadedTracks, true) },
+                            )
+                        }
+                    }
+
+                    if (sortedDownloadedTracks.isEmpty()) {
+                        item(key = "downloads_empty") {
+                            EmptyLibraryCard(
+                                title = "No offline downloads yet",
+                                body = "Save tracks from Now Playing or track options for zero-data offline listening.",
+                            )
+                        }
+                    } else if (activeGridFlag) {
+                        val rows = sortedDownloadedTracks.chunked(2)
+                        items(rows.size, key = { idx -> "dl_grid_$idx" }) { idx ->
+                            val pair = rows[idx]
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                TrackGridCard(
+                                    track = pair[0],
+                                    isPlaying = pair[0].id == currentTrackId,
+                                    onClick = { onPlayTrack(pair[0], sortedDownloadedTracks) },
+                                    onMoreClick = { onTrackMore(pair[0]) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (pair.size > 1) {
+                                    TrackGridCard(
+                                        track = pair[1],
+                                        isPlaying = pair[1].id == currentTrackId,
+                                        onClick = { onPlayTrack(pair[1], sortedDownloadedTracks) },
+                                        onMoreClick = { onTrackMore(pair[1]) },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                } else {
+                                    Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    } else {
+                        items(sortedDownloadedTracks, key = { "dl_${it.id}" }) { track ->
+                            TrackListRow(
+                                track = track,
+                                isPlaying = track.id == currentTrackId,
+                                openStyle = true,
+                                onClick = { onPlayTrack(track, sortedDownloadedTracks) },
+                                onMoreClick = { onTrackMore(track) },
+                            )
+                        }
+                    }
+                }
+
+                // 5. FOLDERS TAB
                 LibraryTab.FOLDERS -> {
                     item(key = "folders_manage_row") {
                         Row(
@@ -998,6 +1144,7 @@ fun LibraryScreen(
                         }
                     }
                 }
+                }
             }
         }
     }
@@ -1014,166 +1161,216 @@ fun LibraryScreen(
 }
 
 @Composable
+private fun LibraryHeaderCircleAction(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    testTag: String,
+    modifier: Modifier = Modifier,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.90f else 1f,
+        animationSpec = AurisMotion.alyaSpring(),
+        label = "lib_header_btn_scale",
+    )
+    Box(
+        modifier = modifier
+            .size(48.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(CircleShape)
+            .testTag(testTag)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.08f), CircleShape)
+                .border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = AurisColors.TextPrimary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+@Composable
 private fun LibraryTabBar(
     tabs: List<LibraryTab>,
     selectedIndex: Int,
     onSelectTab: (Int) -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(20.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            tabs.forEachIndexed { idx, tab ->
-                val selected = idx == selectedIndex
-                Column(
-                    modifier = Modifier
-                        .width(IntrinsicSize.Max)
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag("library_tab_${tab.name.lowercase()}")
-                        .clickable { onSelectTab(idx) }
-                        .padding(horizontal = 4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = tab.label,
-                        style = AurisType.TrackTitle.copy(
-                            fontSize = 15.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (selected) AurisColors.Ink else AurisColors.InkSecondary,
-                        ),
-                        maxLines = 1,
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        tabs.forEachIndexed { idx, tab ->
+            val selected = idx == selectedIndex
+            val scale by animateFloatAsState(
+                targetValue = if (selected) 1.03f else 1f,
+                animationSpec = AurisMotion.alyaSpring(),
+                label = "lib_pill_scale_${tab.name}",
+            )
+            val labelColor by animateColorAsState(
+                targetValue = if (selected) AurisColors.OnAlyaAccent else Color.White.copy(alpha = 0.78f),
+                animationSpec = AurisMotion.alyaSpring(),
+                label = "lib_pill_text_${tab.name}",
+            )
+            val pillShape = CircleShape
+            Box(
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 40.dp)
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                    .clip(pillShape)
+                    .then(
+                        if (selected) {
+                            Modifier.background(AurisColors.AlyaAccentGradient, pillShape)
+                        } else {
+                            Modifier
+                                .background(AurisColors.SurfaceCardToken, pillShape)
+                                .border(1.dp, AurisColors.BorderSubtle, pillShape)
+                        },
                     )
-                    Spacer(Modifier.height(10.dp))
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(2.5.dp)
-                            .clip(CircleShape)
-                            .background(if (selected) Color.White else Color.Transparent),
-                    )
-                }
+                    .testTag("library_tab_${tab.name.lowercase()}")
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { onSelectTab(idx) }
+                    .padding(horizontal = 16.dp, vertical = 9.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = tab.label,
+                    style = AurisType.CapsuleCaps.copy(
+                        fontSize = 13.sp,
+                        letterSpacing = 0.2.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                        color = labelColor,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
-        HorizontalDivider(color = AurisColors.Hairline)
     }
 }
 
 @Composable
 private fun LibraryHeaderControlsRow(
     countText: String,
-    isGridView: Boolean,
     sortMode: LibrarySortMode,
     sortMenuExpanded: Boolean,
     onOpenSortMenu: () -> Unit,
     onDismissSortMenu: () -> Unit,
     onSelectSort: (LibrarySortMode) -> Unit,
-    onToggleView: () -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 20.dp, end = 8.dp),
+            .padding(start = 20.dp, end = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Text(
             text = countText,
             style = AurisType.SectionHeader.copy(
-                fontSize = 15.sp,
+                fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = AurisColors.InkSecondary,
+                color = AurisColors.TextSecondary,
             ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
 
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            Box {
-                Row(
-                    modifier = Modifier
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        .clip(RoundedCornerShape(24.dp))
-                        .testTag("library_sort_button")
-                        .clickable(onClick = onOpenSortMenu)
-                        .padding(horizontal = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.SwapVert,
-                        contentDescription = "Sort library items",
-                        tint = AurisColors.Ink,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Text(
-                        text = sortMode.label,
-                        style = AurisType.TrackSubtitle.copy(
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = AurisColors.InkSecondary,
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                DropdownMenu(
-                    expanded = sortMenuExpanded,
-                    onDismissRequest = onDismissSortMenu,
-                    containerColor = AurisColors.SurfaceElevated,
-                    modifier = Modifier.background(AurisColors.SurfaceElevated),
-                ) {
-                    LibrarySortMode.entries.forEach { mode ->
-                        val active = mode == sortMode
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = mode.label,
-                                    style = AurisType.TrackTitle.copy(
-                                        fontSize = 14.sp,
-                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (active) AurisColors.Accent else AurisColors.Ink,
-                                    ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            },
-                            trailingIcon = if (active) {
-                                {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = null,
-                                        tint = AurisColors.Accent,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
-                            } else null,
-                            onClick = { onSelectSort(mode) },
-                            modifier = Modifier
-                                .defaultMinSize(minHeight = 48.dp)
-                                .testTag("library_sort_option_${mode.id}"),
-                        )
-                    }
-                }
-            }
-
-            IconButton(
-                onClick = onToggleView,
+        Box {
+            Row(
                 modifier = Modifier
-                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                    .testTag("library_view_toggle_button"),
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 40.dp)
+                    .clip(CircleShape)
+                    .background(AurisColors.SurfaceCardToken, CircleShape)
+                    .border(1.dp, AurisColors.BorderSubtle, CircleShape)
+                    .testTag("library_sort_button")
+                    .clickable(onClick = onOpenSortMenu)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 Icon(
-                    imageVector = if (isGridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
-                    contentDescription = if (isGridView) "Switch to list view" else "Switch to grid view",
-                    tint = AurisColors.Ink,
+                    imageVector = Icons.Rounded.SwapVert,
+                    contentDescription = "Sort library items",
+                    tint = AurisColors.AlyaAccentSolid,
+                    modifier = Modifier.size(16.dp),
                 )
+                Text(
+                    text = sortMode.label,
+                    style = AurisType.TrackSubtitle.copy(
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = AurisColors.TextPrimary,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            DropdownMenu(
+                expanded = sortMenuExpanded,
+                onDismissRequest = onDismissSortMenu,
+                containerColor = AurisColors.OpaqueSheet,
+                modifier = Modifier.background(AurisColors.OpaqueSheet),
+            ) {
+                LibrarySortMode.entries.forEach { mode ->
+                    val active = mode == sortMode
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = mode.label,
+                                style = AurisType.TrackTitle.copy(
+                                    fontSize = 14.sp,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (active) AurisColors.AlyaAccentSolid else AurisColors.TextPrimary,
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        trailingIcon = if (active) {
+                            {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = AurisColors.AlyaAccentSolid,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        } else null,
+                        onClick = { onSelectSort(mode) },
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("library_sort_option_${mode.id}"),
+                    )
+                }
             }
         }
     }
@@ -1194,14 +1391,14 @@ fun LibraryPlayShuffleRow(
         LibraryActionPill(
             text = "Play",
             icon = Icons.Rounded.PlayArrow,
-            iconTint = AurisColors.Accent,
+            primaryGradient = true,
             onClick = onPlayAll,
             modifier = Modifier.weight(1f),
         )
         LibraryActionPill(
             text = "Shuffle",
             icon = Icons.Rounded.Shuffle,
-            iconTint = AurisColors.Ink,
+            primaryGradient = false,
             onClick = onShuffle,
             modifier = Modifier.weight(1f),
         )
@@ -1212,17 +1409,41 @@ fun LibraryPlayShuffleRow(
 private fun LibraryActionPill(
     text: String,
     icon: ImageVector,
-    iconTint: Color,
+    primaryGradient: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK
-    val shape = RoundedCornerShape(24.dp)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = AurisMotion.alyaSpring(),
+        label = "lib_action_pill_scale",
+    )
+    val shape = CircleShape
+    val contentTint = if (primaryGradient) AurisColors.OnAlyaAccent else AurisColors.TextPrimary
     Row(
         modifier = modifier
             .height(48.dp)
-            .softSurface(shape = shape, elevated = isAmoled)
-            .clickable(onClick = onClick)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(shape)
+            .then(
+                if (primaryGradient) {
+                    Modifier.background(AurisColors.AlyaAccentGradient, shape)
+                } else {
+                    Modifier
+                        .background(AurisColors.SurfaceCardToken, shape)
+                        .border(1.dp, AurisColors.BorderSubtle, shape)
+                },
+            )
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            )
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
@@ -1230,7 +1451,7 @@ private fun LibraryActionPill(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = iconTint,
+            tint = contentTint,
             modifier = Modifier.size(20.dp),
         )
         Spacer(Modifier.width(8.dp))
@@ -1238,8 +1459,8 @@ private fun LibraryActionPill(
             text = text,
             style = AurisType.TrackTitle.copy(
                 fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = AurisColors.Ink,
+                fontWeight = if (primaryGradient) FontWeight.Bold else FontWeight.SemiBold,
+                color = contentTint,
             ),
             maxLines = 1,
         )
@@ -1379,8 +1600,8 @@ private fun UserPlaylistRow(
             DropdownMenu(
                 expanded = menuOpen,
                 onDismissRequest = { menuOpen = false },
-                containerColor = AurisColors.SurfaceElevated,
-                modifier = Modifier.background(AurisColors.SurfaceElevated),
+                containerColor = AurisColors.OpaqueSheet,
+                modifier = Modifier.background(AurisColors.OpaqueSheet),
             ) {
                 DropdownMenuItem(
                     text = { Text("Open playlist", style = AurisType.TrackTitle) },
@@ -1496,8 +1717,8 @@ private fun AlbumCoverGridCard(
                 DropdownMenu(
                     expanded = menuOpen,
                     onDismissRequest = { menuOpen = false },
-                    containerColor = AurisColors.SurfaceElevated,
-                    modifier = Modifier.background(AurisColors.SurfaceElevated),
+                    containerColor = AurisColors.OpaqueSheet,
+                    modifier = Modifier.background(AurisColors.OpaqueSheet),
                 ) {
                     DropdownMenuItem(
                         text = { Text("Play", style = AurisType.TrackTitle) },
@@ -1588,8 +1809,8 @@ private fun AlbumListRow(
             DropdownMenu(
                 expanded = menuOpen,
                 onDismissRequest = { menuOpen = false },
-                containerColor = AurisColors.SurfaceElevated,
-                modifier = Modifier.background(AurisColors.SurfaceElevated),
+                containerColor = AurisColors.OpaqueSheet,
+                modifier = Modifier.background(AurisColors.OpaqueSheet),
             ) {
                 DropdownMenuItem(
                     text = { Text("Play", style = AurisType.TrackTitle) },
@@ -1750,12 +1971,13 @@ private fun CollectionGridCard(
 
 @Composable
 private fun LocalPermissionBanner(onRequestAudioPermission: () -> Unit) {
-    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp)
-            .softSurface(shape = RoundedCornerShape(16.dp), elevated = isAmoled)
+            .clip(RoundedCornerShape(18.dp))
+            .background(AurisColors.SurfaceCardToken, RoundedCornerShape(18.dp))
+            .border(1.dp, AurisColors.BorderSubtle, RoundedCornerShape(18.dp))
             .padding(18.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -1766,7 +1988,7 @@ private fun LocalPermissionBanner(onRequestAudioPermission: () -> Unit) {
         Spacer(Modifier.height(6.dp))
         Text(
             text = "Allow audio library access so Alya Beat can organize your local FLAC, WAV, AAC, and MP3 tracks.",
-            style = AurisType.EditorialBody.copy(fontSize = 13.sp, color = AurisColors.InkSecondary),
+            style = AurisType.EditorialBody.copy(fontSize = 13.sp, color = AurisColors.TextSecondary),
         )
         Spacer(Modifier.height(14.dp))
         GlassPillButton(
@@ -1809,7 +2031,7 @@ fun CreatePlaylistDialog(
     var note by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = AurisColors.SurfaceElevated,
+        containerColor = AurisColors.OpaqueSheet,
         tonalElevation = 0.dp,
         titleContentColor = AurisColors.Ink,
         textContentColor = AurisColors.InkSecondary,
@@ -1864,6 +2086,16 @@ fun CreatePlaylistDialog(
             }
         },
     )
+}
+
+private fun sortTrackList(tracks: List<Track>, sortMode: LibrarySortMode): List<Track> = when (sortMode) {
+    LibrarySortMode.TITLE_ASC -> tracks.sortedBy { it.title.lowercase() }
+    LibrarySortMode.TITLE_DESC -> tracks.sortedByDescending { it.title.lowercase() }
+    LibrarySortMode.ARTIST -> tracks.sortedWith(
+        compareBy<Track> { it.artistText.lowercase() }.thenBy { it.title.lowercase() },
+    )
+    LibrarySortMode.RECENT -> tracks.sortedByDescending { it.addedAtMs }
+    LibrarySortMode.DURATION -> tracks.sortedByDescending { it.durationMs }
 }
 
 private fun formatCount(count: Int, singular: String, plural: String): String =

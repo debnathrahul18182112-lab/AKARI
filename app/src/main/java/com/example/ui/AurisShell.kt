@@ -8,14 +8,18 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import com.example.R
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -23,6 +27,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -493,114 +498,125 @@ fun AurisShell(vm: AurisViewModel) {
                 )
             }
         } else {
-            when (selectedRoom) {
-                RoomTab.LISTEN -> HomeScreen(
-                    homeState = homeState,
-                    activeMoodChip = activeMoodChip,
-                    localTracks = localTracks,
-                    recentTracks = recentTracks,
-                    playlists = playlists,
-                    currentTrackId = currentTrackId,
-                    remoteConfig = remoteConfig,
-                    remoteFeaturedShelf = remoteFeaturedShelf,
-                    onSelectChip = vm::loadHome,
-                    onRefresh = { vm.loadHome(activeMoodChip) },
-                    onLoadMore = vm::loadMoreHome,
-                    onPlayTrack = vm::playTrack,
-                    onTrackMore = vm::openTrackMenu,
-                    onOpenAlbum = { alb -> vm.openDetail(DetailRoute.Album(alb.id, alb.title)) },
-                    onOpenArtist = { art -> vm.openDetail(DetailRoute.Artist(art.id, art.name)) },
-                    onOpenPlaylist = { pl -> vm.openDetail(DetailRoute.Playlist(pl.id, pl.isLocal, pl.title)) },
-                    onOpenMood = { m -> vm.openDetail(DetailRoute.Browse(m.browseId, m.params, m.title)) },
-                    onOpenBrowse = { bid, p, t -> vm.openDetail(DetailRoute.Browse(bid, p, t)) },
-                    onOpenCharts = { vm.openDetail(DetailRoute.Charts) },
-                    onOpenMoods = { vm.openDetail(DetailRoute.Moods) },
-                    onOpenTheme = { vm.openDetail(DetailRoute.Theme) },
-                    onOpenSearch = { vm.selectRoom(RoomTab.DISCOVER) },
-                    onOpenSettings = { vm.openDetail(DetailRoute.Settings) },
-                    googleEmail = settings.googleEmail,
-                    googleDisplayName = settings.googleDisplayName,
-                    googlePhotoUrl = settings.googlePhotoUrl,
-                    likedIds = likedIds,
-                    hasMiniPlayer = hasMiniPlayer,
-                    onToggleLike = vm::toggleLike,
-                    onPlayQueue = { list, shuf -> vm.playQueue(list, 0, shuf) },
-                    onOpenProfile = { vm.selectRoom(RoomTab.PROFILE) },
-                )
-                RoomTab.DISCOVER -> DiscoverScreen(
-                    query = searchQuery,
-                    filter = searchFilter,
-                    suggestions = searchSuggestions,
-                    recentSearches = recentSearches,
-                    searchState = searchState,
-                    exploreShelves = exploreShelves,
-                    currentTrackId = currentTrackId,
-                    onQueryChange = vm::onSearchQueryChanged,
-                    onSubmitSearch = { q -> vm.submitSearch(q) },
-                    onSelectFilter = vm::setSearchFilter,
-                    onRemoveRecent = vm::removeRecentSearch,
-                    onClearRecent = vm::clearRecentSearches,
-                    onOpenCharts = { vm.openDetail(DetailRoute.Charts) },
-                    onOpenMoods = { vm.openDetail(DetailRoute.Moods) },
-                    onPlayTrack = vm::playTrack,
-                    onTrackMore = vm::openTrackMenu,
-                    onOpenAlbum = { alb -> vm.openDetail(DetailRoute.Album(alb.id, alb.title)) },
-                    onOpenArtist = { art -> vm.openDetail(DetailRoute.Artist(art.id, art.name)) },
-                    onOpenPlaylist = { pl -> vm.openDetail(DetailRoute.Playlist(pl.id, pl.isLocal, pl.title)) },
-                    onOpenMood = { m -> vm.openDetail(DetailRoute.Browse(m.browseId, m.params, m.title)) },
-                    onOpenBrowse = { bid, p, t -> vm.openDetail(DetailRoute.Browse(bid, p, t)) },
-                    onOpenTheme = { vm.openDetail(DetailRoute.Theme) },
-                    onOpenSettings = { vm.openDetail(DetailRoute.Settings) },
-                    hasMiniPlayer = hasMiniPlayer,
-                )
-                RoomTab.LIBRARY -> LibraryScreen(
-                    playlists = playlists,
-                    likedTracks = likedTracks,
-                    localTracks = localTracks,
-                    savedAlbums = savedAlbums,
-                    savedArtists = savedArtists,
-                    recentTracks = recentTracks,
-                    topTracks = listeningStats.topTracks.map { it.track },
-                    downloadedTracksCount = downloadedTracks.size,
-                    hasAudioPermission = hasAudioPermission,
-                    currentTrackId = currentTrackId,
-                    sortOrderId = settings.librarySortOrder,
-                    isGridView = settings.libraryGridView,
-                    isAlbumsGridView = settings.albumsGridView,
-                    onChangeSortOrder = { order -> vm.updateSettings { it.copy(librarySortOrder = order) } },
-                    onToggleGridView = { grid -> vm.updateSettings { it.copy(libraryGridView = grid) } },
-                    onToggleAlbumsGridView = { grid -> vm.updateSettings { it.copy(albumsGridView = grid) } },
-                    onRequestAudioPermission = requestAudioPerm,
-                    onCreatePlaylist = { title, note -> vm.createPlaylist(title, note) },
-                    onDeletePlaylist = vm::deletePlaylist,
-                    onOpenPlaylist = { pl -> vm.openDetail(DetailRoute.Playlist(pl.id, pl.isLocal, pl.title)) },
-                    onOpenSmartPlaylist = { kind -> vm.openDetail(DetailRoute.SmartPlaylist(kind)) },
-                    onOpenAlbum = { alb -> vm.openDetail(DetailRoute.Album(alb.id, alb.title)) },
-                    onOpenArtist = { art -> vm.openDetail(DetailRoute.Artist(art.id, art.name)) },
-                    onOpenFolder = { path, name -> vm.openDetail(DetailRoute.Folder(path, name)) },
-                    onOpenGenre = { genre -> vm.openDetail(DetailRoute.Genre(genre)) },
-                    onOpenMusicFolders = { vm.openDetail(DetailRoute.MusicFolders) },
-                    onOpenSpotifyBridge = vm::openSpotifyBridge,
-                    onOpenTheme = { vm.openDetail(DetailRoute.Theme) },
-                    onOpenSearch = { vm.selectRoom(RoomTab.DISCOVER) },
-                    onOpenSettings = { vm.openDetail(DetailRoute.Settings) },
-                    onPlayTrack = vm::playTrack,
-                    onPlayQueue = { list, shuf -> vm.playQueue(list, 0, shuf) },
-                    onTrackMore = vm::openTrackMenu,
-                    hasMiniPlayer = hasMiniPlayer,
-                )
-                RoomTab.PROFILE -> ProfileScreen(
-                    settings = settings,
-                    stats = listeningStats,
-                    currentTrackId = currentTrackId,
-                    onUpdateSettings = vm::updateSettings,
-                    onOpenArtist = { id, name -> vm.openDetail(DetailRoute.Artist(id, name)) },
-                    onPlayTrack = vm::playTrack,
-                    onTrackMore = vm::openTrackMenu,
-                    onOpenTheme = { vm.openDetail(DetailRoute.Theme) },
-                    onOpenSettings = { vm.openDetail(DetailRoute.Settings) },
-                    hasMiniPlayer = hasMiniPlayer,
-                )
+            AnimatedContent(
+                targetState = selectedRoom,
+                transitionSpec = {
+                    (fadeIn(animationSpec = AurisMotion.alyaSpring()) +
+                        scaleIn(initialScale = 0.985f, animationSpec = AurisMotion.alyaSpring()))
+                        .togetherWith(fadeOut(animationSpec = tween(140)))
+                },
+                label = "room_tab_transition",
+            ) { room ->
+                when (room) {
+                    RoomTab.LISTEN -> HomeScreen(
+                        homeState = homeState,
+                        activeMoodChip = activeMoodChip,
+                        localTracks = localTracks,
+                        recentTracks = recentTracks,
+                        playlists = playlists,
+                        currentTrackId = currentTrackId,
+                        remoteConfig = remoteConfig,
+                        remoteFeaturedShelf = remoteFeaturedShelf,
+                        onSelectChip = vm::loadHome,
+                        onRefresh = { vm.loadHome(activeMoodChip) },
+                        onLoadMore = vm::loadMoreHome,
+                        onPlayTrack = vm::playTrack,
+                        onTrackMore = vm::openTrackMenu,
+                        onOpenAlbum = { alb -> vm.openDetail(DetailRoute.Album(alb.id, alb.title)) },
+                        onOpenArtist = { art -> vm.openDetail(DetailRoute.Artist(art.id, art.name)) },
+                        onOpenPlaylist = { pl -> vm.openDetail(DetailRoute.Playlist(pl.id, pl.isLocal, pl.title)) },
+                        onOpenMood = { m -> vm.openDetail(DetailRoute.Browse(m.browseId, m.params, m.title)) },
+                        onOpenBrowse = { bid, p, t -> vm.openDetail(DetailRoute.Browse(bid, p, t)) },
+                        onOpenCharts = { vm.openDetail(DetailRoute.Charts) },
+                        onOpenMoods = { vm.openDetail(DetailRoute.Moods) },
+                        onOpenTheme = { vm.openDetail(DetailRoute.Theme) },
+                        onOpenSearch = { vm.selectRoom(RoomTab.DISCOVER) },
+                        onOpenSettings = { vm.openDetail(DetailRoute.Settings) },
+                        googleEmail = settings.googleEmail,
+                        googleDisplayName = settings.googleDisplayName,
+                        googlePhotoUrl = settings.googlePhotoUrl,
+                        likedIds = likedIds,
+                        hasMiniPlayer = hasMiniPlayer,
+                        onToggleLike = vm::toggleLike,
+                        onPlayQueue = { list, shuf -> vm.playQueue(list, 0, shuf) },
+                        onOpenProfile = { vm.selectRoom(RoomTab.PROFILE) },
+                    )
+                    RoomTab.DISCOVER -> DiscoverScreen(
+                        query = searchQuery,
+                        filter = searchFilter,
+                        suggestions = searchSuggestions,
+                        recentSearches = recentSearches,
+                        searchState = searchState,
+                        exploreShelves = exploreShelves,
+                        currentTrackId = currentTrackId,
+                        onQueryChange = vm::onSearchQueryChanged,
+                        onSubmitSearch = { q -> vm.submitSearch(q) },
+                        onSelectFilter = vm::setSearchFilter,
+                        onRemoveRecent = vm::removeRecentSearch,
+                        onClearRecent = vm::clearRecentSearches,
+                        onOpenCharts = { vm.openDetail(DetailRoute.Charts) },
+                        onOpenMoods = { vm.openDetail(DetailRoute.Moods) },
+                        onPlayTrack = vm::playTrack,
+                        onTrackMore = vm::openTrackMenu,
+                        onOpenAlbum = { alb -> vm.openDetail(DetailRoute.Album(alb.id, alb.title)) },
+                        onOpenArtist = { art -> vm.openDetail(DetailRoute.Artist(art.id, art.name)) },
+                        onOpenPlaylist = { pl -> vm.openDetail(DetailRoute.Playlist(pl.id, pl.isLocal, pl.title)) },
+                        onOpenMood = { m -> vm.openDetail(DetailRoute.Browse(m.browseId, m.params, m.title)) },
+                        onOpenBrowse = { bid, p, t -> vm.openDetail(DetailRoute.Browse(bid, p, t)) },
+                        onOpenTheme = { vm.openDetail(DetailRoute.Theme) },
+                        onOpenSettings = { vm.openDetail(DetailRoute.Settings) },
+                        hasMiniPlayer = hasMiniPlayer,
+                    )
+                    RoomTab.LIBRARY -> LibraryScreen(
+                        playlists = playlists,
+                        likedTracks = likedTracks,
+                        localTracks = localTracks,
+                        savedAlbums = savedAlbums,
+                        savedArtists = savedArtists,
+                        recentTracks = recentTracks,
+                        topTracks = listeningStats.topTracks.map { it.track },
+                        downloadedTracks = downloadedTracks,
+                        downloadedTracksCount = downloadedTracks.size,
+                        hasAudioPermission = hasAudioPermission,
+                        currentTrackId = currentTrackId,
+                        sortOrderId = settings.librarySortOrder,
+                        isGridView = settings.libraryGridView,
+                        isAlbumsGridView = settings.albumsGridView,
+                        onChangeSortOrder = { order -> vm.updateSettings { it.copy(librarySortOrder = order) } },
+                        onToggleGridView = { grid -> vm.updateSettings { it.copy(libraryGridView = grid) } },
+                        onToggleAlbumsGridView = { grid -> vm.updateSettings { it.copy(albumsGridView = grid) } },
+                        onRequestAudioPermission = requestAudioPerm,
+                        onCreatePlaylist = { title, note -> vm.createPlaylist(title, note) },
+                        onDeletePlaylist = vm::deletePlaylist,
+                        onOpenPlaylist = { pl -> vm.openDetail(DetailRoute.Playlist(pl.id, pl.isLocal, pl.title)) },
+                        onOpenSmartPlaylist = { kind -> vm.openDetail(DetailRoute.SmartPlaylist(kind)) },
+                        onOpenAlbum = { alb -> vm.openDetail(DetailRoute.Album(alb.id, alb.title)) },
+                        onOpenArtist = { art -> vm.openDetail(DetailRoute.Artist(art.id, art.name)) },
+                        onOpenFolder = { path, name -> vm.openDetail(DetailRoute.Folder(path, name)) },
+                        onOpenGenre = { genre -> vm.openDetail(DetailRoute.Genre(genre)) },
+                        onOpenMusicFolders = { vm.openDetail(DetailRoute.MusicFolders) },
+                        onOpenSpotifyBridge = vm::openSpotifyBridge,
+                        onOpenTheme = { vm.openDetail(DetailRoute.Theme) },
+                        onOpenSearch = { vm.selectRoom(RoomTab.DISCOVER) },
+                        onOpenSettings = { vm.openDetail(DetailRoute.Settings) },
+                        onPlayTrack = vm::playTrack,
+                        onPlayQueue = { list, shuf -> vm.playQueue(list, 0, shuf) },
+                        onTrackMore = vm::openTrackMenu,
+                        hasMiniPlayer = hasMiniPlayer,
+                    )
+                    RoomTab.PROFILE -> ProfileScreen(
+                        settings = settings,
+                        stats = listeningStats,
+                        currentTrackId = currentTrackId,
+                        onUpdateSettings = vm::updateSettings,
+                        onOpenArtist = { id, name -> vm.openDetail(DetailRoute.Artist(id, name)) },
+                        onPlayTrack = vm::playTrack,
+                        onTrackMore = vm::openTrackMenu,
+                        onOpenTheme = { vm.openDetail(DetailRoute.Theme) },
+                        onOpenSettings = { vm.openDetail(DetailRoute.Settings) },
+                        hasMiniPlayer = hasMiniPlayer,
+                    )
+                }
             }
         }
 
@@ -877,8 +893,8 @@ private fun MiniPlayerBar(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(Color(0xF01C1E2A), shape)
-            .border(1.dp, Color.White.copy(alpha = 0.12f), shape)
+            .background(Color(0xFF161824), shape)
+            .border(1.dp, Color.White.copy(alpha = 0.10f), shape)
             .testTag("mini_player_bar")
             .pointerInput(Unit) {
                 detectVerticalDragGestures(
@@ -962,12 +978,27 @@ private fun MiniPlayerBar(
 
         Spacer(Modifier.width(4.dp))
 
+        val miniPlayInteraction = remember { MutableInteractionSource() }
+        val miniPlayPressed by miniPlayInteraction.collectIsPressedAsState()
+        val miniPlayScale by animateFloatAsState(
+            targetValue = if (miniPlayPressed) 0.88f else 1f,
+            animationSpec = AurisMotion.alyaSpring(),
+            label = "mini_play_scale",
+        )
         Box(
             modifier = Modifier
                 .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                .graphicsLayer {
+                    scaleX = miniPlayScale
+                    scaleY = miniPlayScale
+                }
                 .clip(CircleShape)
                 .testTag("mini_play_pause_button")
-                .clickable(onClick = onTogglePlayPause),
+                .clickable(
+                    interactionSource = miniPlayInteraction,
+                    indication = null,
+                    onClick = onTogglePlayPause,
+                ),
             contentAlignment = Alignment.Center,
         ) {
             // Subtle Alya Frost-Sakura ambient halo behind the Play/Pause button
@@ -1044,7 +1075,7 @@ private fun FloatingGlassDock(
         val tabW = maxWidth / tabs.size
         val pillOffset by animateDpAsState(
             targetValue = tabW * selectedRoom.ordinal,
-            animationSpec = AurisMotion.snappy(),
+            animationSpec = AurisMotion.alyaSpring(),
             label = "dock_pill",
         )
 
@@ -1088,17 +1119,17 @@ private fun DockTabItem(
 ) {
     val iconColor by animateColorAsState(
         targetValue = if (active) activeContentTint else AurisColors.TextSecondary,
-        animationSpec = AurisMotion.snappy(),
+        animationSpec = AurisMotion.alyaSpring(),
         label = "dock_icon_tint",
     )
     val labelColor by animateColorAsState(
         targetValue = if (active) activeContentTint else AurisColors.InkTertiary,
-        animationSpec = AurisMotion.snappy(),
+        animationSpec = AurisMotion.alyaSpring(),
         label = "dock_label_tint",
     )
     val scale by animateFloatAsState(
         targetValue = if (active) 1.06f else 1.0f,
-        animationSpec = AurisMotion.snappy(),
+        animationSpec = AurisMotion.alyaSpring(),
         label = "dock_item_scale",
     )
 

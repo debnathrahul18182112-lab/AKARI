@@ -16,11 +16,14 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -97,6 +100,7 @@ import com.example.ui.design.GlassSegments
 import com.example.ui.design.LightCross
 import com.example.ui.design.softSurface
 import com.example.ui.theme.AurisColors
+import com.example.ui.theme.AurisMotion
 import com.example.ui.theme.AurisPaletteTheme
 import com.example.ui.theme.AurisType
 import java.io.File
@@ -158,11 +162,11 @@ fun ProfileScreen(
             .background(AurisColors.ScreenCanvas)
             .statusBarsPadding(),
     ) {
-        // Clean Top Bar (Theme & Settings >= 48.dp)
+        // Clean Top Bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 6.dp),
+                .padding(start = 20.dp, end = 14.dp, top = 8.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -171,25 +175,47 @@ fun ProfileScreen(
                 style = AurisType.WordmarkScript.copy(
                     fontSize = 26.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = AurisColors.Ink,
+                    color = AurisColors.TextPrimary,
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            val settingsInteraction = remember { MutableInteractionSource() }
+            val settingsPressed by settingsInteraction.collectIsPressedAsState()
+            val settingsScale by animateFloatAsState(
+                targetValue = if (settingsPressed) 0.90f else 1f,
+                animationSpec = AurisMotion.alyaSpring(),
+                label = "profile_settings_scale",
+            )
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .graphicsLayer {
+                        scaleX = settingsScale
+                        scaleY = settingsScale
+                    }
+                    .clip(CircleShape)
+                    .testTag("top_settings_button")
+                    .clickable(
+                        interactionSource = settingsInteraction,
+                        indication = null,
+                        onClick = onOpenSettings,
+                    ),
+                contentAlignment = Alignment.Center,
             ) {
-                IconButton(
-                    onClick = onOpenSettings,
+                Box(
                     modifier = Modifier
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        .testTag("top_settings_button"),
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.08f), CircleShape)
+                        .border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape),
+                    contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Settings,
                         contentDescription = "Settings",
-                        tint = AurisColors.Ink,
+                        tint = AurisColors.TextPrimary,
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }
@@ -373,6 +399,7 @@ fun ProfileScreen(
                         track = item.track,
                         indexLabel = "%02d".format(item.playCount),
                         isPlaying = item.track.id == currentTrackId,
+                        openStyle = true,
                         onClick = { onPlayTrack(item.track, stats.topTracks.map { it.track }) },
                         onMoreClick = { onTrackMore(item.track) },
                     )
