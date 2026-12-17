@@ -588,7 +588,7 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
 
-                val remote = bundle.remote ?: SearchResults(query = trimmed, activeFilter = filter)
+                val remote = bundle.remote ?: SearchResults(query = trimmed)
                 val seenTrackIds = HashSet<String>()
                 val seenKeys = HashSet<String>()
                 val cleanedYtShelves = remote.shelves.mapNotNull { shelf ->
@@ -688,7 +688,7 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 _searchState.value = DetailLoadState(
                     loading = false,
-                    data = SearchResults(query = trimmed, activeFilter = filter, localMatches = local),
+                    data = SearchResults(query = trimmed, localMatches = local),
                     error = if (local.isEmpty()) "Could not reach search sources. Check your connection and retry." else null,
                 )
             }
