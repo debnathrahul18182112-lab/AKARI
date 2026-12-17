@@ -12,6 +12,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import com.example.BuildConfig
+import com.example.data.BackupSummary
 import com.example.data.EqualiserStore
 import com.example.remote.DynamicLabsScreen
 import com.example.ui.account.GoogleAccountSyncHelper
@@ -64,11 +65,13 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sync
@@ -182,6 +185,11 @@ fun SettingsScreen(
     onClearAudioCache: () -> Unit = {},
     onRefreshAudioCacheSize: () -> Unit = {},
     onResetListeningStats: () -> Unit = {},
+    downloadedTracksCount: Int = 0,
+    downloadedTotalBytes: Long = 0L,
+    onClearOfflineDownloads: () -> Unit = {},
+    onExportBackup: (Uri, (Result<BackupSummary>) -> Unit) -> Unit = { _, _ -> },
+    onRestoreBackup: (Uri, (Result<BackupSummary>) -> Unit) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
     val eclipseRemoteConfig by EclipseRemoteManager.config.collectAsState()
@@ -323,8 +331,13 @@ fun SettingsScreen(
                     SettingsDestination.LibraryPrivacy -> SettingsLibrarySubScreen(
                         innerPadding = innerPadding,
                         settings = settings,
+                        downloadedTracksCount = downloadedTracksCount,
+                        downloadedTotalBytes = downloadedTotalBytes,
                         onOpenSpotifyBridge = onOpenSpotifyBridge,
                         onOpenMusicFolders = onOpenMusicFolders,
+                        onClearOfflineDownloads = onClearOfflineDownloads,
+                        onExportBackup = onExportBackup,
+                        onRestoreBackup = onRestoreBackup,
                         onClearHistory = {
                             onClearHistory()
                             Toast.makeText(context, "Listening history cleared", Toast.LENGTH_SHORT).show()
@@ -1059,6 +1072,36 @@ private fun SettingsAudioSubScreen(
                         )
                     }
                 }
+                HorizontalDivider(color = AurisColors.Hairline)
+                Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Volume Boost", style = AurisType.TrackTitle)
+                        Text(
+                            text = if (settings.volumeBoostDb <= 0.05f) {
+                                "Off (0 dB)"
+                            } else {
+                                "+${"%.1f".format(settings.volumeBoostDb)} dB"
+                            },
+                            style = AurisType.MonoData.copy(color = AurisColors.Accent),
+                        )
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "Hardware loudness enhancer (0 to +6 dB) with safe limiter",
+                        style = AurisType.TrackSubtitle,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    NeonSlider(
+                        value = settings.volumeBoostDb.coerceIn(0f, 6f),
+                        onValueChange = { v -> onUpdateSettings { it.copy(volumeBoostDb = v.coerceIn(0f, 6f)) } },
+                        valueRange = 0f..6f,
+                        useSecondaryAccent = false,
+                        tickCount = 12,
+                    )
+                }
             }
         }
 
@@ -1111,6 +1154,13 @@ private fun SettingsAudioSubScreen(
                     subtitle = "Show Latin script beneath non-Latin verses",
                     checked = settings.romaniseLyrics,
                     onCheckedChange = { v -> onUpdateSettings { it.copy(romaniseLyrics = v) } },
+                )
+                HorizontalDivider(color = AurisColors.Hairline)
+                SettingsToggleRow(
+                    title = "Skip Non-Music Segments (SponsorBlock)",
+                    subtitle = "Auto-skip intros, outros, and off-topic sections on YouTube tracks",
+                    checked = settings.sponsorBlockEnabled,
+                    onCheckedChange = { v -> onUpdateSettings { it.copy(sponsorBlockEnabled = v) } },
                 )
                 HorizontalDivider(color = AurisColors.Hairline)
                 SettingsNavRow(
@@ -1469,11 +1519,64 @@ private fun SettingsAccountSubScreen(
 private fun SettingsLibrarySubScreen(
     innerPadding: PaddingValues,
     settings: AurisSettings,
+    downloadedTracksCount: Int,
+    downloadedTotalBytes: Long,
     onOpenSpotifyBridge: () -> Unit,
     onOpenMusicFolders: () -> Unit,
+    onClearOfflineDownloads: () -> Unit,
+    onExportBackup: (Uri, (Result<BackupSummary>) -> Unit) -> Unit,
+    onRestoreBackup: (Uri, (Result<BackupSummary>) -> Unit) -> Unit,
     onClearHistory: () -> Unit,
     onClearSearches: () -> Unit,
 ) {
+    val context = LocalContext.current
+    var backupDialogTitle by remember { mutableStateOf<String?>(null) }
+    var backupDialogMessage by remember { mutableStateOf<String?>(null) }
+    var confirmClearDownloads by remember { mutableStateOf(false) }
+
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        onExportBackup(uri) { result ->
+            result.onSuccess { summary ->
+                backupDialogTitle = "Backup Exported"
+                backupDialogMessage = "Saved ${summary.playlistsCount} playlists, ${summary.favouritesCount} favourites, and your Theme & Audio preferences."
+            }.onFailure { err ->
+                Toast.makeText(
+                    context,
+                    err.message ?: "Could not export backup file",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+    }
+
+    val restoreBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        onRestoreBackup(uri) { result ->
+            result.onSuccess { summary ->
+                backupDialogTitle = "Backup Restored"
+                backupDialogMessage = "Merged ${summary.playlistsCount} playlists and ${summary.favouritesCount} favourites safely without erasing existing songs, plus restored your saved preferences."
+            }.onFailure { err ->
+                Toast.makeText(
+                    context,
+                    err.message ?: "Selected file is not a valid Alya Beat backup",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+    }
+
+    val downloadsMb = downloadedTotalBytes / (1024.0 * 1024.0)
+    val downloadsSummary = if (downloadedTracksCount == 0) {
+        "No songs saved offline yet"
+    } else {
+        "$downloadedTracksCount ${if (downloadedTracksCount == 1) "song" else "songs"} • ${"%.1f".format(downloadsMb)} MB"
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -1505,6 +1608,69 @@ private fun SettingsLibrarySubScreen(
             }
         }
 
+        item(key = "backup_restore_group") {
+            SettingsCardGroup(title = "BACKUP & RESTORE") {
+                SettingsNavRow(
+                    title = "Export Backup (JSON)",
+                    subtitle = "Save your playlists, favourites, and Theme & Audio settings",
+                    icon = Icons.Rounded.UploadFile,
+                    onClick = { exportBackupLauncher.launch("AlyaBeat-Backup.json") },
+                    testTag = "settings_export_backup_row",
+                )
+                HorizontalDivider(color = AurisColors.Hairline)
+                SettingsNavRow(
+                    title = "Restore Backup (JSON)",
+                    subtitle = "Merge playlists, favourites, and settings from a backup file",
+                    icon = Icons.Rounded.Restore,
+                    onClick = { restoreBackupLauncher.launch(arrayOf("application/json", "*/*")) },
+                    testTag = "settings_restore_backup_row",
+                )
+            }
+        }
+
+        item(key = "offline_downloads_group") {
+            SettingsCardGroup(title = "OFFLINE DOWNLOADS") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 12.dp),
+                    ) {
+                        Text(
+                            text = "Saved Offline Songs",
+                            style = AurisType.TrackTitle,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = downloadsSummary,
+                            style = AurisType.TrackSubtitle,
+                        )
+                    }
+                    GlassPillButton(
+                        text = "Clear Offline Downloads",
+                        leadingIcon = Icons.Rounded.Download,
+                        filled = false,
+                        onClick = {
+                            if (downloadedTracksCount > 0) {
+                                confirmClearDownloads = true
+                            } else {
+                                onClearOfflineDownloads()
+                            }
+                        },
+                        testTag = "settings_clear_offline_downloads_button",
+                    )
+                }
+            }
+        }
+
         item(key = "privacy_group") {
             SettingsCardGroup(title = "PRIVACY & CACHE") {
                 Row(
@@ -1526,6 +1692,119 @@ private fun SettingsLibrarySubScreen(
                 }
             }
         }
+    }
+
+    if (confirmClearDownloads) {
+        AlertDialog(
+            onDismissRequest = { confirmClearDownloads = false },
+            containerColor = AurisColors.SurfaceElevated,
+            tonalElevation = 0.dp,
+            titleContentColor = AurisColors.Ink,
+            textContentColor = AurisColors.InkSecondary,
+            title = {
+                Text(
+                    text = "Clear Offline Downloads?",
+                    style = AurisType.SectionEditorial.copy(
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                )
+            },
+            text = {
+                Text(
+                    text = "This removes all $downloadedTracksCount downloaded offline songs from device storage. Your playlists and liked tracks remain safe.",
+                    style = AurisType.TrackSubtitle.copy(
+                        fontSize = 13.sp,
+                        color = AurisColors.InkSecondary,
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmClearDownloads = false
+                        onClearOfflineDownloads()
+                    },
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("confirm_clear_offline_downloads_button"),
+                ) {
+                    Text(
+                        text = "Clear",
+                        style = AurisType.TrackTitle.copy(
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = AurisColors.Accent,
+                        ),
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { confirmClearDownloads = false },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text(
+                        text = "Cancel",
+                        style = AurisType.TrackTitle.copy(
+                            fontSize = 14.sp,
+                            color = AurisColors.InkSecondary,
+                        ),
+                    )
+                }
+            },
+        )
+    }
+
+    val dialogTitle = backupDialogTitle
+    val dialogMessage = backupDialogMessage
+    if (dialogTitle != null && dialogMessage != null) {
+        AlertDialog(
+            onDismissRequest = {
+                backupDialogTitle = null
+                backupDialogMessage = null
+            },
+            containerColor = AurisColors.SurfaceElevated,
+            tonalElevation = 0.dp,
+            titleContentColor = AurisColors.Ink,
+            textContentColor = AurisColors.InkSecondary,
+            title = {
+                Text(
+                    text = dialogTitle,
+                    style = AurisType.SectionEditorial.copy(
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                )
+            },
+            text = {
+                Text(
+                    text = dialogMessage,
+                    style = AurisType.TrackSubtitle.copy(
+                        fontSize = 13.sp,
+                        color = AurisColors.InkSecondary,
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        backupDialogTitle = null
+                        backupDialogMessage = null
+                    },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text(
+                        text = "Done",
+                        style = AurisType.TrackTitle.copy(
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = AurisColors.Accent,
+                        ),
+                    )
+                }
+            },
+        )
     }
 }
 

@@ -2,6 +2,7 @@ package com.example.ui
 
 import android.app.Application
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.AndroidViewModel
@@ -9,6 +10,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.AurisApp
 import com.example.BuildConfig
 import com.example.data.AurisSettings
+import com.example.data.BackupRestoreHelper
+import com.example.data.BackupSummary
 import com.example.data.SpotifyLinkedEntry
 import com.example.lyrics.LyricsDocument
 import com.example.sources.RemoteConfigPayload
@@ -62,6 +65,7 @@ enum class RoomTab(val label: String) {
 
 enum class SmartPlaylistKind(val id: String, val title: String, val subtitle: String) {
     FAVOURITES("smart_favourites", "Favourites", "Songs you've loved"),
+    DOWNLOADS("smart_downloads", "Downloads", "Saved for offline playback"),
     RECENTLY_ADDED("smart_recently_added", "Recently Added", "Latest additions to your library"),
     RECENTLY_PLAYED("smart_recently_played", "Recently Played", "Your listening history"),
     TOP_TRACKS("smart_top_tracks", "Top Tracks", "Your most played recordings"),
@@ -117,6 +121,10 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
     val visualizerLevels: StateFlow<FloatArray> = app.playbackController.visualizerLevels
     val sleepTimerRemainingMs: StateFlow<Long?> = app.playbackController.sleepTimerRemainingMs
     val sleepTimerEndOfTrack: StateFlow<Boolean> = app.playbackController.sleepTimerEndOfTrack
+    val downloadedTracks: StateFlow<List<Track>> = app.offlineDownloadManager.downloadedTracks
+    val downloadedIds: StateFlow<Set<String>> = app.offlineDownloadManager.downloadedIds
+    val downloadProgress: StateFlow<Map<String, Float>> = app.offlineDownloadManager.downloadProgress
+    val downloadedTotalBytes: StateFlow<Long> = app.offlineDownloadManager.downloadedTotalBytes
 
     val likedTracks: StateFlow<List<Track>> = app.libraryRepository.likedTracks
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -838,6 +846,58 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
     fun setSleepTimerMinutes(minutes: Int) = app.playbackController.setSleepTimerMinutes(minutes)
     fun setSleepTimerEndOfTrack() = app.playbackController.setSleepTimerEndOfTrack()
     fun cancelSleepTimer() = app.playbackController.cancelSleepTimer()
+    fun setPlaybackSpeed(speed: Float) = app.playbackController.setPlaybackSpeed(speed)
+
+    // Offline Song Downloads
+    fun isOfflineDownloadsEnabled(): Boolean = app.offlineDownloadManager.isDownloadsEnabled()
+
+    fun toggleDownload(track: Track) {
+        if (!app.offlineDownloadManager.isDownloadsEnabled()) {
+            Toast.makeText(app, "Offline downloads are currently disabled.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (app.offlineDownloadManager.isDownloaded(track.id)) {
+            app.offlineDownloadManager.deleteDownload(track.id)
+            Toast.makeText(app, "Removed \"${track.title}\" from offline downloads", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(app, "Downloading \"${track.title}\"…", Toast.LENGTH_SHORT).show()
+            app.offlineDownloadManager.downloadTrack(track) { _, message ->
+                viewModelScope.launch(Dispatchers.Main) {
+                    Toast.makeText(app, message, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    fun clearAllDownloads() {
+        app.offlineDownloadManager.clearAllDownloads()
+        Toast.makeText(app, "Offline downloads cleared", Toast.LENGTH_SHORT).show()
+    }
+
+    // JSON Backup & Restore
+    fun exportBackup(uri: Uri, onComplete: (Result<BackupSummary>) -> Unit) {
+        viewModelScope.launch {
+            val result = BackupRestoreHelper.exportToUri(
+                context = app,
+                uri = uri,
+                libraryRepository = app.libraryRepository,
+                settings = settings.value,
+            )
+            onComplete(result)
+        }
+    }
+
+    fun restoreBackup(uri: Uri, onComplete: (Result<BackupSummary>) -> Unit) {
+        viewModelScope.launch {
+            val result = BackupRestoreHelper.restoreFromUri(
+                context = app,
+                uri = uri,
+                libraryRepository = app.libraryRepository,
+                settingsStore = app.settingsStore,
+            )
+            onComplete(result)
+        }
+    }
 
     // Library mutations
     fun toggleLike(track: Track) {

@@ -15,6 +15,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
@@ -32,6 +33,7 @@ import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.example.data.LibraryRepository
+import com.example.data.OfflineDownloadManager
 import com.example.data.SettingsStore
 import com.example.model.HeardFormat
 import com.example.model.PlayableStream
@@ -77,6 +79,8 @@ class PlaybackController(
     private val libraryRepository: LibraryRepository,
     private val settingsStore: SettingsStore,
     private val equaliserProcessor: EqualiserProcessor,
+    private val offlineDownloadManager: OfflineDownloadManager,
+    private val sponsorBlockClient: SponsorBlockClient,
 ) {
     private val _state = MutableStateFlow(PlaybackState())
     val state: StateFlow<PlaybackState> = _state.asStateFlow()
@@ -111,8 +115,14 @@ class PlaybackController(
     private var prefetchJob: Job? = null
     private var stageNextJob: Job? = null
     private var sleepTimerJob: Job? = null
+    private var sponsorFetchJob: Job? = null
     @Volatile
     private var sleepTimerFadeMultiplier: Float = 1f
+    @Volatile
+    private var sponsorSegmentsTrackId: String? = null
+    @Volatile
+    private var activeSponsorSegments: List<SponsorSegment> = emptyList()
+    private val skippedSponsorSegments = ConcurrentHashMap.newKeySet<String>()
     private var prefetchedForTrackId: String? = null
     private var consecutiveFailures: Int = 0
     private var lastRecordedTrackId: String? = null
@@ -372,6 +382,11 @@ class PlaybackController(
         exoPlayer?.removeListener(playerListener)
         exoPlayer = player
         player.addListener(playerListener)
+        val speed = _state.value.playbackSpeed
+        if (speed != 1.0f) {
+            player.setPlaybackParameters(PlaybackParameters(speed))
+        }
+        ensureNormalVolumeIfNotFading()
     }
 
     fun detachPlayer() {
@@ -461,9 +476,18 @@ class PlaybackController(
         }
     }
 
+    fun setPlaybackSpeed(speed: Float) {
+        val clamped = speed.coerceIn(0.5f, 2.0f)
+        _state.update { it.copy(playbackSpeed = clamped) }
+        scope.launch(Dispatchers.Main) {
+            exoPlayer?.setPlaybackParameters(PlaybackParameters(clamped))
+        }
+    }
+
     fun ensureNormalVolumeIfNotFading() {
         val rem = _sleepTimerRemainingMs.value
-        if (rem == null || rem > SLEEP_FADE_MS) {
+        val fadingSleep = (_sleepTimerEndOfTrack.value || rem != null) && (rem != null && rem <= SLEEP_FADE_MS)
+        if (!fadingSleep) {
             sleepTimerFadeMultiplier = 1f
             exoPlayer?.volume = 1f
         }
@@ -897,6 +921,10 @@ class PlaybackController(
             prefetchedForTrackId = null
             bufferingStallMs = 0L
             stallRecoveryTrackId = null
+            sponsorFetchJob?.cancel()
+            sponsorSegmentsTrackId = null
+            activeSponsorSegments = emptyList()
+            skippedSponsorSegments.clear()
         }
 
         loadJob = scope.launch {
@@ -916,6 +944,32 @@ class PlaybackController(
 
             val metadata = buildMediaMetadata(track)
 
+            // 1. Offline downloaded file takes highest priority (instant zero-network playback)
+            val offlineFile = offlineDownloadManager.getOfflineFile(track.id)
+            if (offlineFile != null) {
+                val offlineItem = MediaItem.Builder()
+                    .setMediaId(track.id)
+                    .setUri(Uri.fromFile(offlineFile))
+                    .setMediaMetadata(metadata)
+                    .build()
+                val extractors = DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)
+                val offlineSource = ProgressiveMediaSource.Factory(DefaultDataSource.Factory(context), extractors)
+                    .createMediaSource(offlineItem)
+                _state.update { it.copy(activeSource = SourceOrigin.LOCAL) }
+                withContext(Dispatchers.Main) {
+                    if (_state.value.currentTrack?.id != track.id) return@withContext
+                    ensureNormalVolumeIfNotFading()
+                    player.setMediaSource(offlineSource, startPositionMs)
+                    player.prepare()
+                    if (autoPlay) player.play()
+                }
+                if (track.source == SourceOrigin.YTMUSIC) {
+                    refreshSponsorSegmentsIfNeeded(track, SourceOrigin.YTMUSIC)
+                }
+                prefetchUpcomingTracks()
+                return@launch
+            }
+
             if (track.source == SourceOrigin.LOCAL && !track.localUri.isNullOrBlank()) {
                 val item = MediaItem.Builder()
                     .setMediaId(track.id)
@@ -925,7 +979,7 @@ class PlaybackController(
                 _state.update { it.copy(activeSource = SourceOrigin.LOCAL) }
                 withContext(Dispatchers.Main) {
                     if (_state.value.currentTrack?.id != track.id) return@withContext
-                    player.volume = 1f
+                    ensureNormalVolumeIfNotFading()
                     player.setMediaItem(item, startPositionMs)
                     player.prepare()
                     if (autoPlay) player.play()
@@ -975,7 +1029,7 @@ class PlaybackController(
 
             withContext(Dispatchers.Main) {
                 if (_state.value.currentTrack?.id != track.id) return@withContext
-                player.volume = 1f
+                ensureNormalVolumeIfNotFading()
                 if (startPositionMs > 0L) {
                     player.setMediaSource(mediaSource, startPositionMs)
                 } else {
@@ -996,8 +1050,72 @@ class PlaybackController(
                     )
                 }
             }
+            refreshSponsorSegmentsIfNeeded(track, resolvedSource)
             // Start lookahead pre-resolve of next 2 tracks immediately
             prefetchUpcomingTracks()
+        }
+    }
+
+    suspend fun resolveStreamForDownload(track: Track): PlayableStream? {
+        val s = settingsStore.state.value
+        val quality = effectiveAudioQuality(s.dataSaver, s.audioQuality)
+        val primary = withTimeoutOrNull(12_000L) {
+            resolveStreamWithCrossFallback(
+                track = track,
+                dataSaver = s.dataSaver,
+                audioQuality = quality,
+                preferAlternateSource = false,
+                bypassCache = false,
+            )
+        }
+        if (primary != null && primary.manifest == StreamManifest.NONE && primary.url.isNotBlank()) {
+            return primary
+        }
+        // Fallback to direct progressive Saavn or YouTube audio stream
+        val saavnFallback = withTimeoutOrNull(5_000L) {
+            runCatching {
+                saavnClient.resolveByQuery(
+                    track.title,
+                    track.artistText,
+                    track.durationMs,
+                    dataSaver = s.dataSaver,
+                    bypassCache = false,
+                    audioQuality = quality,
+                )
+            }.getOrNull()
+        }
+        if (saavnFallback != null && saavnFallback.manifest == StreamManifest.NONE) return saavnFallback
+
+        if (track.source == SourceOrigin.YTMUSIC) {
+            val ytFallback = withTimeoutOrNull(6_000L) {
+                runCatching {
+                    ytStreamResolver.resolve(track.id, s.dataSaver, bypassCache = false, audioQuality = quality)
+                }.getOrNull()
+            }
+            if (ytFallback != null && ytFallback.manifest == StreamManifest.NONE) return ytFallback
+        }
+        return null
+    }
+
+    private fun refreshSponsorSegmentsIfNeeded(track: Track, resolvedSource: SourceOrigin) {
+        sponsorFetchJob?.cancel()
+        activeSponsorSegments = emptyList()
+        skippedSponsorSegments.clear()
+        sponsorSegmentsTrackId = track.id
+
+        val s = settingsStore.state.value
+        if (!s.sponsorBlockEnabled || !sponsorBlockClient.isFeatureEnabled()) return
+        if (resolvedSource != SourceOrigin.YTMUSIC) return
+        if (com.example.sources.MultiSourceClient.isExternalCatalogId(track.id)) return
+
+        sponsorFetchJob = scope.launch(Dispatchers.IO) {
+            val segments = sponsorBlockClient.fetchSkipSegments(track.id)
+            if (segments.isNotEmpty() &&
+                sponsorSegmentsTrackId == track.id &&
+                _state.value.currentTrack?.id == track.id
+            ) {
+                activeSponsorSegments = segments
+            }
         }
     }
 
@@ -1419,6 +1537,30 @@ class PlaybackController(
                     }
 
                     if (player.isPlaying) {
+                        // SponsorBlock non-music auto-skip (once per segment)
+                        if (current != null &&
+                            sponsorSegmentsTrackId == current.id &&
+                            activeSponsorSegments.isNotEmpty() &&
+                            settingsStore.state.value.sponsorBlockEnabled &&
+                            sponsorBlockClient.isFeatureEnabled()
+                        ) {
+                            val match = activeSponsorSegments.firstOrNull { seg ->
+                                seg.uuid !in skippedSponsorSegments &&
+                                    pos >= seg.startMs &&
+                                    pos < seg.endMs - 250L
+                            }
+                            if (match != null) {
+                                skippedSponsorSegments.add(match.uuid)
+                                val seekTarget = if (dur > 0L && match.endMs >= dur - 500L) {
+                                    (dur - 200L).coerceAtLeast(pos)
+                                } else {
+                                    match.endMs
+                                }
+                                player.seekTo(seekTarget)
+                                _state.update { it.copy(positionMs = seekTarget) }
+                            }
+                        }
+
                         playedAccumulatedMs += 250L
                         if (current != null &&
                             playedAccumulatedMs >= 10_000L &&
@@ -1554,7 +1696,8 @@ class PlaybackController(
                 val s = settingsStore.state.value
                 val dataSaver = s.dataSaver
                 val audioQuality = effectiveAudioQuality(dataSaver, s.audioQuality)
-                val resolvedStream = if (nextTrack.source == SourceOrigin.LOCAL) {
+                val offlineNextFile = offlineDownloadManager.getOfflineFile(nextTrack.id)
+                val resolvedStream = if (offlineNextFile != null || nextTrack.source == SourceOrigin.LOCAL) {
                     null
                 } else {
                     getFreshCachedStream(nextTrack.id, dataSaver, audioQuality)
@@ -1568,11 +1711,21 @@ class PlaybackController(
                             )
                         }
                 }
-                if (nextTrack.source != SourceOrigin.LOCAL && resolvedStream == null) return@launch
+                if (offlineNextFile == null && nextTrack.source != SourceOrigin.LOCAL && resolvedStream == null) return@launch
 
                 val nextMeta = buildMediaMetadata(nextTrack)
-                val nextMediaSource = resolvedStream?.let { buildMediaSource(nextTrack.id, it, nextMeta) }
-                val nextLocalItem = if (nextTrack.source == SourceOrigin.LOCAL && !nextTrack.localUri.isNullOrBlank()) {
+                val nextOfflineSource = offlineNextFile?.let { file ->
+                    val item = MediaItem.Builder()
+                        .setMediaId(nextTrack.id)
+                        .setUri(Uri.fromFile(file))
+                        .setMediaMetadata(nextMeta)
+                        .build()
+                    val extractors = DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)
+                    ProgressiveMediaSource.Factory(DefaultDataSource.Factory(context), extractors)
+                        .createMediaSource(item)
+                }
+                val nextMediaSource = nextOfflineSource ?: resolvedStream?.let { buildMediaSource(nextTrack.id, it, nextMeta) }
+                val nextLocalItem = if (offlineNextFile == null && nextTrack.source == SourceOrigin.LOCAL && !nextTrack.localUri.isNullOrBlank()) {
                     MediaItem.Builder()
                         .setMediaId(nextTrack.id)
                         .setUri(Uri.parse(nextTrack.localUri))
@@ -1620,8 +1773,13 @@ class PlaybackController(
         if (nextIdx !in st.queue.indices) return
         val nextTrack = st.queue[nextIdx]
         val usedStream = stagedNextStream
-        val resolvedSource = usedStream?.resolvedSource
-            ?: if (nextTrack.source == SourceOrigin.LOCAL) SourceOrigin.LOCAL else nextTrack.source
+        val isOfflineFile = offlineDownloadManager.getOfflineFile(nextTrack.id) != null
+        val resolvedSource = when {
+            isOfflineFile -> SourceOrigin.LOCAL
+            usedStream?.resolvedSource != null -> usedStream.resolvedSource
+            nextTrack.source == SourceOrigin.LOCAL -> SourceOrigin.LOCAL
+            else -> nextTrack.source
+        }
         val inferredFormat = usedStream?.let(::heardFormatFromStream) ?: HeardFormat()
 
         clearStagedNextState()
@@ -1646,6 +1804,10 @@ class PlaybackController(
             )
         }
         persistQueue(st.queue, nextIdx)
+        refreshSponsorSegmentsIfNeeded(
+            track = nextTrack,
+            resolvedSource = if (isOfflineFile && nextTrack.source == SourceOrigin.YTMUSIC) SourceOrigin.YTMUSIC else resolvedSource,
+        )
 
         // Trim finished item(s) before currentMediaItemIndex without interrupting playback
         exoPlayer?.let { player ->

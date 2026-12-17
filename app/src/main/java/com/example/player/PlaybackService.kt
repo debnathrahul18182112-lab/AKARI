@@ -8,11 +8,13 @@ import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.AudioManager
+import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.PowerManager
 import android.util.LruCache
+import kotlin.math.roundToInt
 import androidx.annotation.OptIn
 import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
@@ -60,6 +62,8 @@ class PlaybackService : MediaSessionService() {
     private var sessionPlayer: AkariSessionPlayer? = null
     private var cpuWakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
+    private var loudnessEnhancer: LoudnessEnhancer? = null
+    private var boundAudioSessionId: Int = C.AUDIO_SESSION_ID_UNSET
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var releaseLocksJob: Job? = null
     private var artworkFetchJob: Job? = null
@@ -90,6 +94,9 @@ class PlaybackService : MediaSessionService() {
 
     private val keepAliveListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (isPlaying) {
+                (application as? AurisApp)?.playbackController?.ensureNormalVolumeIfNotFading()
+            }
             updateLocks()
             refreshSessionNotification()
         }
@@ -101,6 +108,10 @@ class PlaybackService : MediaSessionService() {
 
         override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
             refreshSessionNotification()
+        }
+
+        override fun onAudioSessionIdChanged(audioSessionId: Int) {
+            attachOrUpdateLoudnessEnhancer(audioSessionId)
         }
     }
 
@@ -218,6 +229,13 @@ class PlaybackService : MediaSessionService() {
             .build()
 
         app.playbackController.attachPlayer(exo)
+        attachOrUpdateLoudnessEnhancer(exo.audioSessionId)
+
+        serviceScope.launch {
+            app.settingsStore.state.collect { s ->
+                applyLoudnessBoost(s.volumeBoostDb)
+            }
+        }
 
         // Keep CPU & Wi-Fi awake AND sync MediaSession metadata, album art Bitmap & HyperOS Hyper Island immediately
         serviceScope.launch {
@@ -248,6 +266,32 @@ class PlaybackService : MediaSessionService() {
                     refreshSessionNotification(forceForeground = st.isPlaying || st.isBuffering)
                 }
             }
+        }
+    }
+
+    private fun attachOrUpdateLoudnessEnhancer(audioSessionId: Int) {
+        if (audioSessionId == C.AUDIO_SESSION_ID_UNSET || audioSessionId <= 0) return
+        val boostDb = (application as? AurisApp)?.settingsStore?.state?.value?.volumeBoostDb ?: 0f
+        if (boundAudioSessionId == audioSessionId && loudnessEnhancer != null) {
+            applyLoudnessBoost(boostDb)
+            return
+        }
+        runCatching { loudnessEnhancer?.release() }
+        loudnessEnhancer = null
+        boundAudioSessionId = C.AUDIO_SESSION_ID_UNSET
+
+        val created = runCatching { LoudnessEnhancer(audioSessionId) }.getOrNull() ?: return
+        loudnessEnhancer = created
+        boundAudioSessionId = audioSessionId
+        applyLoudnessBoost(boostDb)
+    }
+
+    private fun applyLoudnessBoost(boostDb: Float) {
+        val enhancer = loudnessEnhancer ?: return
+        val targetGainMb = (boostDb.coerceIn(0f, 6f) * 100f).roundToInt()
+        runCatching {
+            enhancer.setTargetGain(targetGainMb)
+            enhancer.enabled = targetGainMb > 0
         }
     }
 
@@ -387,6 +431,9 @@ class PlaybackService : MediaSessionService() {
         serviceScope.cancel()
         player?.removeListener(keepAliveListener)
         player?.volume = 1f
+        runCatching { loudnessEnhancer?.release() }
+        loudnessEnhancer = null
+        boundAudioSessionId = C.AUDIO_SESSION_ID_UNSET
         val app = application as? AurisApp
         app?.playbackController?.detachPlayer()
         mediaSession?.release()

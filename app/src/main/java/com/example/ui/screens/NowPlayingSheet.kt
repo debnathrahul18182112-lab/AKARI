@@ -42,6 +42,8 @@ import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -61,6 +63,7 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -121,6 +124,7 @@ import kotlinx.coroutines.flow.StateFlow
 import java.io.File
 import java.util.Random
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -138,6 +142,9 @@ fun NowPlayingSheet(
     wallpaperDim: Float = 0.58f,
     sleepTimerRemainingMs: Long? = null,
     sleepTimerEndOfTrack: Boolean = false,
+    downloadedIds: Set<String> = emptySet(),
+    downloadProgress: Map<String, Float> = emptyMap(),
+    offlineDownloadsEnabled: Boolean = true,
     onClose: () -> Unit,
     onCycleTreatment: () -> Unit,
     onTogglePlayPause: () -> Unit,
@@ -154,6 +161,8 @@ fun NowPlayingSheet(
     onSetSleepTimerMinutes: (Int) -> Unit = {},
     onSetSleepTimerEndOfTrack: () -> Unit = {},
     onCancelSleepTimer: () -> Unit = {},
+    onToggleDownload: (Track) -> Unit = {},
+    onSelectPlaybackSpeed: (Float) -> Unit = {},
     onOpenMore: (Track) -> Unit,
     onOpenArtist: (String, String) -> Unit,
 ) {
@@ -164,7 +173,11 @@ fun NowPlayingSheet(
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var menuExpanded by remember { mutableStateOf(false) }
     var showSleepTimerSheet by remember { mutableStateOf(false) }
+    var showPlaybackSpeedSheet by remember { mutableStateOf(false) }
     val sleepTimerActive = sleepTimerEndOfTrack || sleepTimerRemainingMs != null
+    val isDownloaded = track.id in downloadedIds
+    val trackDownloadProgress = downloadProgress[track.id]
+    val speedActive = abs(playback.playbackSpeed - 1.0f) > 0.01f
 
     val customWallpaperFile = remember(wallpaperPath) {
         if (wallpaperPath.isNotBlank()) File(wallpaperPath).takeIf { it.exists() } else null
@@ -368,6 +381,79 @@ fun NowPlayingSheet(
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("np_sleep_timer_menu_item"),
                         )
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = "Playback Speed",
+                                    style = AurisType.TrackTitle.copy(
+                                        fontSize = 14.sp,
+                                        color = if (speedActive) AurisColors.Accent else AurisColors.Ink,
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Speed,
+                                    contentDescription = null,
+                                    tint = if (speedActive) AurisColors.Accent else AurisColors.Ink,
+                                )
+                            },
+                            trailingIcon = if (speedActive) {
+                                {
+                                    Text(
+                                        text = "${formatSpeedLabel(playback.playbackSpeed)}x",
+                                        style = AurisType.MonoData.copy(
+                                            fontSize = 12.sp,
+                                            color = AurisColors.Accent,
+                                        ),
+                                    )
+                                }
+                            } else null,
+                            onClick = {
+                                menuExpanded = false
+                                showPlaybackSpeedSheet = true
+                            },
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("np_playback_speed_menu_item"),
+                        )
+                        if (offlineDownloadsEnabled) {
+                            val downloadLabel = when {
+                                trackDownloadProgress != null ->
+                                    "Downloading ${(trackDownloadProgress * 100f).roundToInt().coerceIn(1, 99)}%"
+                                isDownloaded -> "Downloaded"
+                                else -> "Download"
+                            }
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = downloadLabel,
+                                        style = AurisType.TrackTitle.copy(
+                                            fontSize = 14.sp,
+                                            color = if (isDownloaded || trackDownloadProgress != null) AurisColors.Accent else AurisColors.Ink,
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = if (isDownloaded) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
+                                        contentDescription = null,
+                                        tint = if (isDownloaded || trackDownloadProgress != null) AurisColors.Accent else AurisColors.Ink,
+                                    )
+                                },
+                                onClick = {
+                                    menuExpanded = false
+                                    onToggleDownload(track)
+                                },
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("np_download_menu_item"),
+                            )
+                        }
                         DropdownMenuItem(
                             text = {
                                 Text(
@@ -755,6 +841,17 @@ fun NowPlayingSheet(
                 onTurnOff = {
                     onCancelSleepTimer()
                     showSleepTimerSheet = false
+                },
+            )
+        }
+
+        if (showPlaybackSpeedSheet) {
+            PlaybackSpeedSheet(
+                currentSpeed = playback.playbackSpeed,
+                onDismiss = { showPlaybackSpeedSheet = false },
+                onSelectSpeed = { speed ->
+                    onSelectPlaybackSpeed(speed)
+                    showPlaybackSpeedSheet = false
                 },
             )
         }
@@ -1243,6 +1340,118 @@ private fun SleepTimerOptionRow(
     }
 }
 
+private fun formatSpeedLabel(speed: Float): String {
+    return when {
+        abs(speed - 0.75f) < 0.02f -> "0.75"
+        abs(speed - 0.9f) < 0.02f -> "0.9"
+        abs(speed - 1.0f) < 0.02f -> "1.0"
+        abs(speed - 1.1f) < 0.02f -> "1.1"
+        abs(speed - 1.25f) < 0.02f -> "1.25"
+        abs(speed - 1.5f) < 0.02f -> "1.5"
+        else -> "%.2f".format(speed).trimEnd('0').trimEnd('.')
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PlaybackSpeedSheet(
+    currentSpeed: Float,
+    onDismiss: () -> Unit,
+    onSelectSpeed: (Float) -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK ||
+        AurisColors.theme == AurisPaletteTheme.AMOLED_GHOST
+    val presets = listOf(
+        0.75f to "Slower · Relaxed tempo",
+        0.9f to "Gentle · Slightly slower",
+        1.0f to "Normal · Original studio speed",
+        1.1f to "Brisk · Subtle pace lift",
+        1.25f to "Fast · Energetic tempo",
+        1.5f to "Rapid · 1.5x speed",
+    )
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = AurisColors.SurfaceElevated,
+        contentColor = AurisColors.Ink,
+        scrimColor = MaterialTheme.colorScheme.scrim,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        dragHandle = {
+            Box(
+                modifier = Modifier
+                    .padding(top = 12.dp, bottom = 6.dp)
+                    .size(width = 40.dp, height = 4.dp)
+                    .clip(CircleShape)
+                    .background(AurisColors.HairlineStrong),
+            )
+        },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "PLAYBACK SPEED",
+                        style = AurisType.MicroCaps.copy(fontSize = 12.sp, color = AurisColors.Accent),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "Current: ${formatSpeedLabel(currentSpeed)}x",
+                        style = AurisType.SectionEditorial.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onDismiss)
+                        .testTag("playback_speed_close_button"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Close playback speed",
+                        tint = AurisColors.Ink,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+
+            HorizontalDivider(color = AurisColors.Hairline)
+
+            presets.forEach { (speed, desc) ->
+                val selected = abs(currentSpeed - speed) < 0.02f
+                SleepTimerOptionRow(
+                    title = "${formatSpeedLabel(speed)}x",
+                    subtitle = desc,
+                    icon = Icons.Rounded.Speed,
+                    selected = selected,
+                    isAmoled = isAmoled,
+                    onClick = { onSelectSpeed(speed) },
+                    testTag = "playback_speed_${formatSpeedLabel(speed)}",
+                )
+            }
+
+            Spacer(Modifier.height(6.dp))
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun QueueOverlay(
@@ -1445,11 +1654,15 @@ fun QueueOverlay(
 fun TrackMenuOverlay(
     track: Track,
     isLiked: Boolean,
+    isDownloaded: Boolean = false,
+    downloadProgress: Float? = null,
+    offlineDownloadsEnabled: Boolean = true,
     onDismiss: () -> Unit,
     onPlayNext: () -> Unit,
     onAddToQueue: () -> Unit,
     onToggleLike: () -> Unit,
     onAddToPlaylist: () -> Unit,
+    onToggleDownload: (() -> Unit)? = null,
     onStartRadio: () -> Unit,
     onShareCard: () -> Unit,
     onGoToAlbum: ((String, String) -> Unit)? = null,
@@ -1514,6 +1727,19 @@ fun TrackMenuOverlay(
                 if (isLiked) "Remove from Favourites" else "Add to Favourites",
             ) { onToggleLike(); onDismiss() }
             MenuActionRow(Icons.AutoMirrored.Rounded.PlaylistAdd, "Add to playlist") { onAddToPlaylist() }
+            if (offlineDownloadsEnabled && onToggleDownload != null) {
+                val dlLabel = when {
+                    downloadProgress != null ->
+                        "Downloading ${(downloadProgress * 100f).roundToInt().coerceIn(1, 99)}%"
+                    isDownloaded -> "Downloaded"
+                    else -> "Download"
+                }
+                MenuActionRow(
+                    icon = if (isDownloaded) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
+                    label = dlLabel,
+                    tint = if (isDownloaded || downloadProgress != null) AurisColors.Accent else AurisColors.Ink,
+                ) { onToggleDownload(); onDismiss() }
+            }
             MenuActionRow(Icons.Rounded.Radio, "Start radio") { onStartRadio(); onDismiss() }
             MenuActionRow(Icons.Rounded.Share, "Share song card") { onShareCard() }
             if (track.albumId != null && onGoToAlbum != null) {
@@ -1534,7 +1760,12 @@ fun TrackMenuOverlay(
 }
 
 @Composable
-private fun MenuActionRow(icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun MenuActionRow(
+    icon: ImageVector,
+    label: String,
+    tint: Color = AurisColors.Ink,
+    onClick: () -> Unit,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1543,11 +1774,11 @@ private fun MenuActionRow(icon: ImageVector, label: String, onClick: () -> Unit)
             .padding(horizontal = 22.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(imageVector = icon, contentDescription = null, tint = AurisColors.Ink, modifier = Modifier.size(20.dp))
+        Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(16.dp))
         Text(
             text = label,
-            style = AurisType.TrackTitle,
+            style = AurisType.TrackTitle.copy(color = tint),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

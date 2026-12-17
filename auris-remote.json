@@ -1,9 +1,9 @@
 {
   "githubOwner": "eclipse-lab-dev",
   "githubRepo": "eclipse-lab-dev/AKARI",
-  "latestVersion": "3.1.8",
-  "latestVersionCode": 3810017,
-  "releaseNotes": "Alya Beat v3.1.8: Display rebrand, streamlined Google Account Profile & Settings, multi-client YouTube fallback with silent retries, 300 MB audio disk cache, and Audio Quality selector.",
+  "latestVersion": "3.1.9",
+  "latestVersionCode": 3810018,
+  "releaseNotes": "Alya Beat v3.1.9: Crisp launcher icons, 1-Tap Offline Song Downloads, SponsorBlock auto-skip, Playback Speed control, JSON Backup & Restore, and louder Volume Boost audio optimization.",
   "apkUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk",
   "downloadUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk",
   "noticeTitle": "",

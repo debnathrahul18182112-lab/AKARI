@@ -176,12 +176,12 @@ class EqualiserProcessor : BaseAudioProcessor() {
 
         val coeffs = combinedFilters.map { BiquadCoeffs.design(it, sr) }
 
-        // Smart dynamic headroom: protects peaks without making the mix feel quiet
+        // Gentle headroom scaling (max 3.0 dB cut) paired with soft-knee limiter keeps EQ punchy and loud
         val eqPeak = if (!profile.isFlat) profile.peakBoostDb(sr).coerceAtLeast(0.0) else 0.0
         val studioBoost = if (studio.enabled) {
-            maxOf(studio.vocalClarityDb.toDouble(), studio.bassDepthDb.toDouble()) * 0.42
+            maxOf(studio.vocalClarityDb.toDouble(), studio.bassDepthDb.toDouble()) * 0.35
         } else 0.0
-        val totalAttenuationDb = (eqPeak * 0.75 + studioBoost).coerceAtMost(8.5)
+        val totalAttenuationDb = (eqPeak * 0.35 + studioBoost).coerceAtMost(3.0)
         val preGain = if (totalAttenuationDb > 0.1) 10.0.pow(-totalAttenuationDb / 20.0) else 1.0
 
         val width = if (studio.enabled) studio.stereoWidth.coerceIn(0f, 1f).toDouble() else 0.0

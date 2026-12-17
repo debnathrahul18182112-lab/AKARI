@@ -64,6 +64,9 @@ data class AurisSettings(
     val googlePhotoUrl: String = "",
     // Phase 8 Audio Quality ("low", "balanced", "high")
     val audioQuality: String = "high",
+    // Phase 9 SponsorBlock non-music auto-skip & Volume Boost (0..6 dB)
+    val sponsorBlockEnabled: Boolean = true,
+    val volumeBoostDb: Float = 0f,
 ) {
     companion object {
         val DEFAULT_LYRIC_PROVIDERS = setOf(
@@ -171,6 +174,8 @@ class SettingsStore(context: Context) {
         googleDisplayName = prefs.getString("google_display_name", "") ?: "",
         googlePhotoUrl = prefs.getString("google_photo_url", "") ?: "",
         audioQuality = resolvedAudioQuality,
+        sponsorBlockEnabled = prefs.getBoolean("sponsorblock_enabled", true),
+        volumeBoostDb = prefs.getFloat("volume_boost_db", 0f).coerceIn(0f, 6f),
     )
     }
 
@@ -219,6 +224,8 @@ class SettingsStore(context: Context) {
             .putString("google_display_name", updated.googleDisplayName)
             .putString("google_photo_url", updated.googlePhotoUrl)
             .putString("audio_quality", updated.audioQuality)
+            .putBoolean("sponsorblock_enabled", updated.sponsorBlockEnabled)
+            .putFloat("volume_boost_db", updated.volumeBoostDb.coerceIn(0f, 6f))
             .apply()
     }
 

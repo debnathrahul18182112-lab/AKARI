@@ -10,9 +10,23 @@ import com.example.model.Track
 import com.example.model.TrackStat
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.util.Calendar
 import java.util.UUID
+
+data class BackupPlaylistData(
+    val id: String,
+    val title: String,
+    val note: String,
+    val createdAtMs: Long,
+    val tracks: List<Track>,
+)
+
+data class LibraryBackupSnapshot(
+    val playlists: List<BackupPlaylistData>,
+    val favourites: List<Track>,
+)
 
 class LibraryRepository(private val dao: AurisDao) {
 
@@ -259,6 +273,92 @@ class LibraryRepository(private val dao: AurisDao) {
     }
 
     suspend fun loadQueue(): List<Track> = dao.loadSavedQueue().map { it.toDomain() }
+
+    suspend fun getBackupSnapshot(): LibraryBackupSnapshot {
+        val playlists = dao.observePlaylists().first()
+        val allEntries = dao.observeAllPlaylistEntries().first()
+        val allTracks = dao.observeAllTracks().first().associateBy { it.id }
+        val entriesByPlaylist = allEntries.groupBy { it.playlistId }
+        val backupPlaylists = playlists.map { pl ->
+            val tracks = entriesByPlaylist[pl.id].orEmpty()
+                .mapNotNull { allTracks[it.trackId]?.toDomain() }
+            BackupPlaylistData(
+                id = pl.id,
+                title = pl.title,
+                note = pl.note,
+                createdAtMs = pl.createdAtMs,
+                tracks = tracks,
+            )
+        }
+        val favourites = dao.observeLikedTracks().first().map { it.toDomain() }
+        return LibraryBackupSnapshot(
+            playlists = backupPlaylists,
+            favourites = favourites,
+        )
+    }
+
+    /**
+     * Safely merges backed-up playlists & favourites without wiping existing data.
+     */
+    suspend fun mergeBackupData(
+        playlistsToMerge: List<BackupPlaylistData>,
+        favouritesToMerge: List<Track>,
+    ): Pair<Int, Int> {
+        var favouritesAdded = 0
+        val existingLiked = dao.observeLikedIds().first().toHashSet()
+        favouritesToMerge.forEach { track ->
+            dao.upsertTrack(TrackEntity.fromDomain(track))
+            if (existingLiked.add(track.id)) {
+                dao.insertLikeIfAbsent(LikedTrackEntity(trackId = track.id))
+                favouritesAdded++
+            }
+        }
+
+        val existingPlaylists = dao.observePlaylists().first()
+        val existingById = existingPlaylists.associateBy { it.id }
+        val existingByTitle = existingPlaylists.associateBy { it.title.trim().lowercase() }
+        val existingEntries = dao.observeAllPlaylistEntries().first().groupBy { it.playlistId }
+        var playlistsMerged = 0
+
+        playlistsToMerge.forEach { incoming ->
+            val cleanTitle = incoming.title.trim().ifBlank { "Imported Playlist" }
+            val matched = existingById[incoming.id] ?: existingByTitle[cleanTitle.lowercase()]
+            val targetId = if (matched != null) {
+                matched.id
+            } else {
+                val newId = incoming.id.takeIf { it.isNotBlank() } ?: "local_pl_${UUID.randomUUID().toString().take(8)}"
+                dao.upsertPlaylist(
+                    PlaylistEntity(
+                        id = newId,
+                        title = cleanTitle,
+                        note = incoming.note.trim(),
+                        createdAtMs = incoming.createdAtMs.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                    ),
+                )
+                newId
+            }
+
+            val currentTrackIds = existingEntries[targetId].orEmpty().map { it.trackId }.toHashSet()
+            var nextPos = dao.maxPlaylistPosition(targetId) + 1
+            if (incoming.tracks.isNotEmpty()) {
+                dao.upsertTracks(incoming.tracks.map { TrackEntity.fromDomain(it) })
+                incoming.tracks.forEach { track ->
+                    if (currentTrackIds.add(track.id)) {
+                        dao.insertPlaylistTrack(
+                            PlaylistTrackEntity(
+                                playlistId = targetId,
+                                trackId = track.id,
+                                position = nextPos++,
+                            ),
+                        )
+                    }
+                }
+            }
+            playlistsMerged++
+        }
+
+        return playlistsMerged to favouritesAdded
+    }
 
     private fun computeStats(
         history: List<PlayHistoryEntity>,

@@ -193,6 +193,11 @@ fun AurisShell(vm: AurisViewModel) {
     val ytSyncToast by vm.ytSyncToast.collectAsStateWithLifecycle()
     val ytSignedIn = !ytAccountCookies.isNullOrBlank()
     val audioCacheSizeBytes by vm.audioCacheSizeBytes.collectAsStateWithLifecycle()
+    val downloadedTracks by vm.downloadedTracks.collectAsStateWithLifecycle()
+    val downloadedIds by vm.downloadedIds.collectAsStateWithLifecycle()
+    val downloadProgress by vm.downloadProgress.collectAsStateWithLifecycle()
+    val downloadedTotalBytes by vm.downloadedTotalBytes.collectAsStateWithLifecycle()
+    val offlineDownloadsEnabled = remember(remoteConfig) { vm.isOfflineDownloadsEnabled() }
 
     val audioPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -336,6 +341,7 @@ fun AurisShell(vm: AurisViewModel) {
                 is DetailRoute.SmartPlaylist -> {
                     val smartTracks = when (activeDetail.kind) {
                         SmartPlaylistKind.FAVOURITES -> likedTracks
+                        SmartPlaylistKind.DOWNLOADS -> downloadedTracks
                         SmartPlaylistKind.RECENTLY_ADDED -> (localTracks + likedTracks)
                             .distinctBy { it.id }
                             .sortedByDescending { it.addedAtMs }
@@ -463,6 +469,11 @@ fun AurisShell(vm: AurisViewModel) {
                     onClearAudioCache = vm::clearAudioCache,
                     onRefreshAudioCacheSize = vm::refreshAudioCacheSize,
                     onResetListeningStats = vm::resetListeningStats,
+                    downloadedTracksCount = downloadedTracks.size,
+                    downloadedTotalBytes = downloadedTotalBytes,
+                    onClearOfflineDownloads = vm::clearAllDownloads,
+                    onExportBackup = vm::exportBackup,
+                    onRestoreBackup = vm::restoreBackup,
                 )
                 DetailRoute.Theme -> ThemeScreen(
                     settings = settings,
@@ -555,6 +566,7 @@ fun AurisShell(vm: AurisViewModel) {
                     savedArtists = savedArtists,
                     recentTracks = recentTracks,
                     topTracks = listeningStats.topTracks.map { it.track },
+                    downloadedTracksCount = downloadedTracks.size,
                     hasAudioPermission = hasAudioPermission,
                     currentTrackId = currentTrackId,
                     sortOrderId = settings.librarySortOrder,
@@ -689,6 +701,9 @@ fun AurisShell(vm: AurisViewModel) {
                 wallpaperDim = settings.wallpaperDim,
                 sleepTimerRemainingMs = sleepTimerRemainingMs,
                 sleepTimerEndOfTrack = sleepTimerEndOfTrack,
+                downloadedIds = downloadedIds,
+                downloadProgress = downloadProgress,
+                offlineDownloadsEnabled = offlineDownloadsEnabled,
                 onClose = { vm.setNowPlayingOpen(false) },
                 onCycleTreatment = vm::cycleArtworkTreatment,
                 onTogglePlayPause = vm::togglePlayPause,
@@ -708,6 +723,8 @@ fun AurisShell(vm: AurisViewModel) {
                 onSetSleepTimerMinutes = vm::setSleepTimerMinutes,
                 onSetSleepTimerEndOfTrack = vm::setSleepTimerEndOfTrack,
                 onCancelSleepTimer = vm::cancelSleepTimer,
+                onToggleDownload = vm::toggleDownload,
+                onSelectPlaybackSpeed = vm::setPlaybackSpeed,
                 onOpenMore = vm::openTrackMenu,
                 onOpenArtist = { id, name -> vm.openDetail(DetailRoute.Artist(id, name)) },
             )
@@ -770,11 +787,15 @@ fun AurisShell(vm: AurisViewModel) {
             TrackMenuOverlay(
                 track = t,
                 isLiked = t.id in likedIds,
+                isDownloaded = t.id in downloadedIds,
+                downloadProgress = downloadProgress[t.id],
+                offlineDownloadsEnabled = offlineDownloadsEnabled,
                 onDismiss = vm::closeTrackMenu,
                 onPlayNext = { vm.playNext(t) },
                 onAddToQueue = { vm.addToQueue(t) },
                 onToggleLike = { vm.toggleLike(t) },
                 onAddToPlaylist = { vm.openAddToPlaylist(t) },
+                onToggleDownload = { vm.toggleDownload(t) },
                 onStartRadio = { vm.startRadio(t) },
                 onShareCard = { vm.openShareTrackCard(t) },
                 onGoToAlbum = { id, title -> vm.openDetail(DetailRoute.Album(id, title)) },

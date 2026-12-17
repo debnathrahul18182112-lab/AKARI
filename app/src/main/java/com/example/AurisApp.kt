@@ -9,12 +9,14 @@ import androidx.media3.datasource.cache.SimpleCache
 import com.example.data.AurisDatabase
 import com.example.data.EqualiserStore
 import com.example.data.LibraryRepository
+import com.example.data.OfflineDownloadManager
 import com.example.data.SettingsStore
 import com.example.data.YtAccountStore
 import com.example.data.YtHistorySync
 import com.example.lyrics.LyricsRepository
 import com.example.player.EqualiserProcessor
 import com.example.player.PlaybackController
+import com.example.player.SponsorBlockClient
 import com.example.player.StudioAudioConfig
 import com.example.remote.EclipseRemoteManager
 import com.example.sources.LocalAudioSource
@@ -78,6 +80,10 @@ class AurisApp : Application() {
         private set
     lateinit var lyricsRepository: LyricsRepository
         private set
+    lateinit var sponsorBlockClient: SponsorBlockClient
+        private set
+    lateinit var offlineDownloadManager: OfflineDownloadManager
+        private set
     lateinit var playbackController: PlaybackController
         private set
 
@@ -137,6 +143,12 @@ class AurisApp : Application() {
         multiSourceClient = MultiSourceClient(httpClient)
         remoteConfigClient = RemoteConfigClient(httpClient)
         lyricsRepository = LyricsRepository(this, httpClient, ytMusicClient)
+        sponsorBlockClient = SponsorBlockClient()
+        offlineDownloadManager = OfflineDownloadManager(
+            context = this,
+            scope = appScope,
+            streamResolver = { track -> playbackController.resolveStreamForDownload(track) },
+        )
         playbackController = PlaybackController(
             context = this,
             scope = appScope,
@@ -148,6 +160,8 @@ class AurisApp : Application() {
             libraryRepository = libraryRepository,
             settingsStore = settingsStore,
             equaliserProcessor = equaliserProcessor,
+            offlineDownloadManager = offlineDownloadManager,
+            sponsorBlockClient = sponsorBlockClient,
         )
 
         // Pre-warm InnerTube visitor tokens on startup so the first song tap starts immediately

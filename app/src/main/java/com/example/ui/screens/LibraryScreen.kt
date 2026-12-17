@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -160,6 +161,7 @@ fun LibraryScreen(
     savedArtists: List<ArtistSummary>,
     recentTracks: List<Track>,
     topTracks: List<Track>,
+    downloadedTracksCount: Int = 0,
     hasAudioPermission: Boolean,
     currentTrackId: String?,
     sortOrderId: String,
@@ -546,7 +548,7 @@ fun LibraryScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Text(
-                                text = formatCount(4 + playlists.size, "Playlist", "Playlists"),
+                                text = formatCount(5 + playlists.size, "Playlist", "Playlists"),
                                 style = AurisType.SectionHeader.copy(
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -568,7 +570,7 @@ fun LibraryScreen(
                         }
                     }
 
-                    // 4 Pinned Smart Playlists
+                    // 5 Pinned Smart Playlists
                     item(key = "smart_playlists") {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             SmartPlaylistRow(
@@ -576,6 +578,12 @@ fun LibraryScreen(
                                 countText = formatCount(likedTracks.size, "song", "songs"),
                                 icon = Icons.Rounded.Favorite,
                                 onClick = { onOpenSmartPlaylist(SmartPlaylistKind.FAVOURITES) },
+                            )
+                            SmartPlaylistRow(
+                                title = SmartPlaylistKind.DOWNLOADS.title,
+                                countText = formatCount(downloadedTracksCount, "song", "songs"),
+                                icon = Icons.Rounded.DownloadDone,
+                                onClick = { onOpenSmartPlaylist(SmartPlaylistKind.DOWNLOADS) },
                             )
                             SmartPlaylistRow(
                                 title = SmartPlaylistKind.RECENTLY_ADDED.title,

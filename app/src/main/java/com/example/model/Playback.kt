@@ -69,6 +69,7 @@ data class PlaybackState(
     val repeatMode: RepeatMode = RepeatMode.OFF,
     val heardFormat: HeardFormat = HeardFormat(),
     val activeSource: SourceOrigin? = null,
+    val playbackSpeed: Float = 1.0f,
     val error: String? = null,
 ) {
     val currentTrack: Track?
