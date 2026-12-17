@@ -36,6 +36,11 @@ import java.util.concurrent.TimeUnit
 
 @OptIn(UnstableApi::class)
 class AurisApp : Application() {
+    companion object {
+        @Volatile
+        var hasPlayedSplash: Boolean = false
+    }
+
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     lateinit var httpClient: OkHttpClient

@@ -694,7 +694,7 @@ fun NowPlayingSheet(
                     ) {
                         if (playback.isBuffering) {
                             CircularProgressIndicator(
-                                color = Color.White,
+                                color = MaterialTheme.colorScheme.onPrimary,
                                 strokeWidth = 2.4.dp,
                                 modifier = Modifier.size(26.dp),
                             )
@@ -702,7 +702,7 @@ fun NowPlayingSheet(
                             Icon(
                                 imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                 contentDescription = if (playback.isPlaying) "Pause" else "Play",
-                                tint = Color.White,
+                                tint = MaterialTheme.colorScheme.onPrimary,
                                 modifier = Modifier.size(32.dp),
                             )
                         }
@@ -827,7 +827,7 @@ private fun CircularArtWithProgressRing(
                 center = Offset(dotX, dotY),
             )
             drawCircle(
-                color = Color.White,
+                color = if (accent == Color.White) Color.Black else Color.White,
                 radius = 1.8.dp.toPx(),
                 center = Offset(dotX, dotY),
             )

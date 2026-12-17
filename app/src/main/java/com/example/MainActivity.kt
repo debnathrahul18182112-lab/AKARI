@@ -7,9 +7,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -19,6 +24,7 @@ import com.example.remote.EclipseRemoteManager
 import com.example.remote.MaintenanceGate
 import com.example.ui.AurisShell
 import com.example.ui.AurisViewModel
+import com.example.ui.screens.SplashOverlay
 import com.example.ui.theme.AurisTheme
 import com.example.update.InAppUpdater
 
@@ -62,6 +68,21 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val splashDurationMs = remember {
+                EclipseRemoteManager.getVar("splash_duration_ms", "1200")
+                    .trim()
+                    .toLongOrNull()
+                    ?.coerceIn(600L, 2500L)
+                    ?: 1200L
+            }
+            var showSplash by remember {
+                val shouldShow = !AurisApp.hasPlayedSplash &&
+                    settings.splashAnimationEnabled &&
+                    EclipseRemoteManager.isFeatureEnabled("splash_animation_enabled", true)
+                AurisApp.hasPlayedSplash = true
+                mutableStateOf(shouldShow)
+            }
+
             AurisTheme(
                 themeId = settings.themeId,
                 fontStyleId = settings.fontStyleId,
@@ -69,8 +90,16 @@ class MainActivity : ComponentActivity() {
                 reduceMotion = settings.reduceMotion,
                 hapticsEnabled = settings.hapticsEnabled,
             ) {
-                MaintenanceGate {
-                    AurisShell(vm = vm)
+                Box(modifier = Modifier.fillMaxSize()) {
+                    MaintenanceGate {
+                        AurisShell(vm = vm)
+                    }
+                    if (showSplash) {
+                        SplashOverlay(
+                            durationMs = splashDurationMs,
+                            onFinished = { showSplash = false },
+                        )
+                    }
                 }
             }
         }

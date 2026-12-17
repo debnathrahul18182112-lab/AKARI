@@ -347,7 +347,7 @@ fun PillToggle(
                     .offset(x = thumbOffset)
                     .size(24.dp)
                     .clip(CircleShape)
-                    .background(if (checked) Color.White else AurisColors.Ink),
+                    .background(if (checked) MaterialTheme.colorScheme.onPrimary else AurisColors.Ink),
             )
         }
     }
@@ -455,19 +455,19 @@ fun NeonSlider(
                 )
             }
 
-            // Glowing neon thumb
+            // Glowing thumb
             drawCircle(
                 color = primary.copy(alpha = 0.34f),
                 radius = 12.dp.toPx(),
                 center = Offset(thumbX, cy),
             )
             drawCircle(
-                color = Color.White,
+                color = if (primary == Color.White) Color(0xFFE4E4E7) else Color.White,
                 radius = 8.dp.toPx(),
                 center = Offset(thumbX, cy),
             )
             drawCircle(
-                color = primary,
+                color = if (primary == Color.White) Color.Black else primary,
                 radius = 4.dp.toPx(),
                 center = Offset(thumbX, cy),
             )

@@ -206,31 +206,31 @@ enum class AurisPaletteTheme(
         ),
     ),
 
-    // Preset 7: AMOLED Ghost (pure #000000, #0A0A0C / #121216 cards, 1dp #1F2937 borders, white & ice-blue #93C5FD accents)
+    // Default: AMOLED Ghost (100% pure Black & White monochrome, zero blue/red tint)
     AMOLED_GHOST(
         id = "amoled_ghost",
         label = "AMOLED Ghost",
-        tagline = "Pure OLED black with #1F2937 borders and ice-blue accents",
+        tagline = "Pure #000000 OLED monochrome with crisp white highlights",
         palette = AurisPalette(
             canvasTop = Color(0xFF000000),
             canvasMid = Color(0xFF000000),
             canvasBottom = Color(0xFF000000),
             canvas = Color(0xFF000000),
             primary = Color(0xFFFFFFFF),
-            secondary = Color(0xFFCBD5E1),
-            tertiary = Color(0xFF94A3B8),
-            faint = Color(0xFF1F2937),
+            secondary = Color(0xFFA1A1AA),
+            tertiary = Color(0xFF71717A),
+            faint = Color(0xFF222228),
             surface = Color(0xFF0A0A0C),
             surfaceRaised = Color(0xFF121216),
-            hairline = Color(0xFF1F2937),
-            edge = Color(0xFF1F2937),
+            hairline = Color(0xFF222228),
+            edge = Color(0xFF222228),
             glassTint = Color(0xFF0A0A0C),
-            accent = Color(0xFF93C5FD),
-            glowSecondary = Color(0xFFFFFFFF),
-            softHighlight = Color(0xFF1F2937),
+            accent = Color(0xFFFFFFFF),
+            glowSecondary = Color(0xFFE4E4E7),
+            softHighlight = Color(0xFF222228),
             softShadow = Color(0xFF000000),
-            primaryContainer = Color(0xFF121826),
-            onPrimaryContainer = Color(0xFFDBEAFE),
+            primaryContainer = Color(0xFF18181B),
+            onPrimaryContainer = Color(0xFFFFFFFF),
         ),
     ),
 
@@ -264,25 +264,25 @@ enum class AurisPaletteTheme(
 
     companion object {
         val coreThemes: List<AurisPaletteTheme> = listOf(
+            AMOLED_GHOST,
             CRIMSON,
+            OBSIDIAN_BLUE,
             BLUE,
             PURPLE,
             GREEN,
             ORANGE,
             AMOLED_BLACK,
-            AMOLED_GHOST,
-            OBSIDIAN_BLUE,
         )
 
         fun byId(id: String?): AurisPaletteTheme = when (id) {
+            CRIMSON.id -> CRIMSON
+            OBSIDIAN_BLUE.id -> OBSIDIAN_BLUE
             BLUE.id -> BLUE
             PURPLE.id -> PURPLE
             GREEN.id -> GREEN
             ORANGE.id -> ORANGE
             AMOLED_BLACK.id -> AMOLED_BLACK
-            AMOLED_GHOST.id -> AMOLED_GHOST
-            OBSIDIAN_BLUE.id -> OBSIDIAN_BLUE
-            else -> CRIMSON
+            else -> AMOLED_GHOST
         }
     }
 }
@@ -343,7 +343,7 @@ enum class AurisWallpaperPreset(
  * subscribes to [theme] and [animatedPalette], so switching themes animates smoothly.
  */
 object AurisColors {
-    var theme by mutableStateOf(AurisPaletteTheme.CRIMSON)
+    var theme by mutableStateOf(AurisPaletteTheme.AMOLED_GHOST)
     var animatedPalette by mutableStateOf<AurisPalette?>(null)
     var remoteAccentOverride by mutableStateOf<Color?>(null)
     var hasCustomWallpaper by mutableStateOf(false)

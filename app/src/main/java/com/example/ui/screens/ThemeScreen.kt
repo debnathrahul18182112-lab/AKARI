@@ -414,9 +414,8 @@ private fun ThemeColorSwatchTile(
     val isGhost = preset == AurisPaletteTheme.AMOLED_GHOST
     val ringColor by animateColorAsState(
         targetValue = when {
-            selected && isGhost -> Color.White
             selected -> Color.White
-            isGhost -> Color(0xFF1F2937)
+            isGhost -> Color(0xFF222228)
             else -> AurisColors.HairlineStrong
         },
         animationSpec = tween(220),
@@ -458,27 +457,17 @@ private fun ThemeColorSwatchTile(
                 Icon(
                     imageVector = Icons.Rounded.Check,
                     contentDescription = "${preset.label} selected",
-                    tint = if (isGhost) Color(0xFF93C5FD) else Color.White,
+                    tint = Color.White,
                     modifier = Modifier.size(24.dp),
                 )
             } else if (isGhost) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(9.dp)
-                            .clip(CircleShape)
-                            .background(Color.White, CircleShape),
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(9.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFF93C5FD), CircleShape),
-                    )
-                }
+                Box(
+                    modifier = Modifier
+                        .size(14.dp)
+                        .clip(CircleShape)
+                        .background(Color.White, CircleShape)
+                        .border(1.dp, Color(0xFF222228), CircleShape),
+                )
             } else if (isAmoled) {
                 Box(
                     modifier = Modifier

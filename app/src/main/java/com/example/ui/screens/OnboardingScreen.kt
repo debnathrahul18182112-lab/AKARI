@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -33,6 +34,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.design.LightCross
+import com.example.ui.theme.AurisColors
+import com.example.ui.theme.AurisPaletteTheme
 import com.example.ui.theme.LocalHapticsEnabled
 import com.example.ui.theme.PlusJakartaSans
 
@@ -42,35 +45,28 @@ fun OnboardingScreen(
 ) {
     val view = LocalView.current
     val haptics = LocalHapticsEnabled.current
-
-    val crimsonGradient = Brush.verticalGradient(
-        colors = listOf(
-            Color(0xFF4F0611),
-            Color(0xFF1F0109),
-            Color(0xFF000000),
-        ),
-    )
-    val crimsonAccent = Color(0xFFD9122F)
-    val secondaryInk = Color(0xFFB8AEB0)
+    val accent = AurisColors.Accent
+    val isGhost = AurisColors.theme == AurisPaletteTheme.AMOLED_GHOST
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(crimsonGradient),
+            .background(AurisColors.BackgroundBrush),
     ) {
-        // Subtle radial Crimson ambiance behind the AKARI brandmark
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            crimsonAccent.copy(alpha = 0.22f),
-                            Color.Transparent,
+        if (!isGhost) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                accent.copy(alpha = 0.22f),
+                                Color.Transparent,
+                            ),
                         ),
                     ),
-                ),
-        )
+            )
+        }
 
         Column(
             modifier = Modifier
@@ -93,11 +89,11 @@ fun OnboardingScreen(
                     modifier = Modifier
                         .size(88.dp)
                         .clip(RoundedCornerShape(24.dp))
-                        .background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(24.dp))
-                        .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(24.dp)),
+                        .background(AurisColors.Surface, RoundedCornerShape(24.dp))
+                        .border(1.dp, AurisColors.Hairline, RoundedCornerShape(24.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    LightCross(size = 44.dp, tint = Color.White, glow = true)
+                    LightCross(size = 44.dp, tint = AurisColors.Ink, glow = true)
                 }
 
                 Spacer(Modifier.height(18.dp))
@@ -108,7 +104,7 @@ fun OnboardingScreen(
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 26.sp,
                     letterSpacing = 2.sp,
-                    color = Color.White,
+                    color = AurisColors.Ink,
                 )
 
                 Spacer(Modifier.height(28.dp))
@@ -119,7 +115,7 @@ fun OnboardingScreen(
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 32.sp,
                     lineHeight = 40.sp,
-                    color = Color.White,
+                    color = AurisColors.Ink,
                     textAlign = TextAlign.Center,
                 )
 
@@ -131,7 +127,7 @@ fun OnboardingScreen(
                     fontWeight = FontWeight.Normal,
                     fontSize = 15.sp,
                     lineHeight = 22.sp,
-                    color = secondaryInk,
+                    color = AurisColors.InkSecondary,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(horizontal = 8.dp),
                 )
@@ -143,7 +139,7 @@ fun OnboardingScreen(
                     .defaultMinSize(minHeight = 54.dp)
                     .testTag("onboarding_enter_button")
                     .clip(CircleShape)
-                    .background(crimsonAccent, CircleShape)
+                    .background(accent, CircleShape)
                     .clickable {
                         if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                         onEnter()
@@ -156,7 +152,7 @@ fun OnboardingScreen(
                     fontFamily = PlusJakartaSans,
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.sp,
-                    color = Color.White,
+                    color = MaterialTheme.colorScheme.onPrimary,
                 )
             }
         }

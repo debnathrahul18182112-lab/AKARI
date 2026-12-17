@@ -18,7 +18,7 @@ private val TransitionSpec = tween<Color>(durationMillis = 320)
 
 @Composable
 fun AurisTheme(
-    themeId: String = AurisPaletteTheme.CRIMSON.id,
+    themeId: String = AurisPaletteTheme.AMOLED_GHOST.id,
     fontStyleId: String = "modern",
     liquidGlass: Boolean = true,
     reduceMotion: Boolean = false,
@@ -85,7 +85,7 @@ fun AurisTheme(
 
     // Keep Material 3 dialogs, menus, and bottom sheets cleanly opaque (#141012 / #121216)
     val onPrimaryColor = if (activeTheme == AurisPaletteTheme.AMOLED_GHOST) {
-        Color(0xFF05080F)
+        Color(0xFF000000)
     } else {
         Color.White
     }

@@ -37,13 +37,14 @@ data class AurisSettings(
     val addonBaseUrl: String = "",
     val cardMetallicSilver: Boolean = false,
     val spotifyLinks: List<SpotifyLinkedEntry> = emptyList(),
-    val themeId: String = "crimson",
+    val themeId: String = AurisPaletteTheme.AMOLED_GHOST.id,
     val fontStyleId: String = "modern",
     // Wallpapers (Built-in presets + Custom Photo Picker)
     val wallpaperPresetId: String = "none",
     val wallpaperPath: String = "",
     val wallpaperDim: Float = 0.58f,
     val autoMatchWallpaperTheme: Boolean = true,
+    val splashAnimationEnabled: Boolean = true,
     // Studio Audio & Voice Quality DSP
     val studioAudioEnabled: Boolean = true,
     val vocalClarityDb: Float = 2.0f,
@@ -116,12 +117,13 @@ class SettingsStore(context: Context) {
         addonBaseUrl = prefs.getString("addon_url", "") ?: "",
         cardMetallicSilver = prefs.getBoolean("card_silver", false),
         spotifyLinks = decodeSpotifyLinks(prefs.getStringSet("spotify_links", emptySet()).orEmpty()),
-        themeId = AurisPaletteTheme.byId(prefs.getString("theme_id", AurisPaletteTheme.CRIMSON.id)).id,
+        themeId = AurisPaletteTheme.byId(prefs.getString("theme_id", AurisPaletteTheme.AMOLED_GHOST.id)).id,
         fontStyleId = prefs.getString("font_style_id", "modern") ?: "modern",
         wallpaperPresetId = AurisWallpaperPreset.byId(prefs.getString("wallpaper_preset_id", AurisWallpaperPreset.NONE.id)).id,
         wallpaperPath = prefs.getString("wallpaper_path", "") ?: "",
         wallpaperDim = prefs.getFloat("wallpaper_dim", 0.58f).coerceIn(0.20f, 0.88f),
         autoMatchWallpaperTheme = prefs.getBoolean("auto_match_wallpaper_theme", true),
+        splashAnimationEnabled = prefs.getBoolean("splash_animation_enabled", true),
         studioAudioEnabled = prefs.getBoolean("studio_audio_enabled", true),
         vocalClarityDb = prefs.getFloat("vocal_clarity_db", 2.0f).coerceIn(0f, 6f),
         bassDepthDb = prefs.getFloat("bass_depth_db", 1.5f).coerceIn(0f, 6f),
@@ -173,6 +175,7 @@ class SettingsStore(context: Context) {
             .putString("wallpaper_path", updated.wallpaperPath)
             .putFloat("wallpaper_dim", updated.wallpaperDim)
             .putBoolean("auto_match_wallpaper_theme", updated.autoMatchWallpaperTheme)
+            .putBoolean("splash_animation_enabled", updated.splashAnimationEnabled)
             .putBoolean("studio_audio_enabled", updated.studioAudioEnabled)
             .putFloat("vocal_clarity_db", updated.vocalClarityDb)
             .putFloat("bass_depth_db", updated.bassDepthDb)

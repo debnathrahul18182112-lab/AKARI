@@ -847,6 +847,13 @@ private fun SettingsAppearanceSubScreen(
                     checked = settings.fullScreen,
                     onCheckedChange = { v -> onUpdateSettings { it.copy(fullScreen = v) } },
                 )
+                HorizontalDivider(color = AurisColors.Hairline)
+                SettingsToggleRow(
+                    title = "App Open Animation",
+                    subtitle = "Play smooth 3D launch splash on cold start",
+                    checked = settings.splashAnimationEnabled,
+                    onCheckedChange = { v -> onUpdateSettings { it.copy(splashAnimationEnabled = v) } },
+                )
             }
         }
     }
@@ -1861,7 +1868,7 @@ private fun ThemePickerRow(
                                         width = if (isSelected) 2.5.dp else 1.dp,
                                         color = when {
                                             isSelected -> Color.White
-                                            isGhost -> Color(0xFF1F2937)
+                                            isGhost -> Color(0xFF222228)
                                             else -> AurisColors.HairlineStrong
                                         },
                                         shape = CircleShape,
@@ -1872,27 +1879,17 @@ private fun ThemePickerRow(
                                     Icon(
                                         imageVector = Icons.Rounded.Check,
                                         contentDescription = "Selected",
-                                        tint = if (isGhost) Color(0xFF93C5FD) else Color.White,
+                                        tint = Color.White,
                                         modifier = Modifier.size(20.dp),
                                     )
                                 } else if (isGhost) {
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(8.dp)
-                                                .clip(CircleShape)
-                                                .background(Color.White, CircleShape),
-                                        )
-                                        Box(
-                                            modifier = Modifier
-                                                .size(8.dp)
-                                                .clip(CircleShape)
-                                                .background(Color(0xFF93C5FD), CircleShape),
-                                        )
-                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(12.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.White, CircleShape)
+                                            .border(1.dp, Color(0xFF222228), CircleShape),
+                                    )
                                 } else if (isAmoled) {
                                     Box(
                                         modifier = Modifier

@@ -180,7 +180,7 @@ fun LyricsOverlay(
                                     style = AurisType.CapsuleCaps.copy(
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (romanise) Color.White else AurisColors.Ink,
+                                        color = if (romanise) androidx.compose.material3.MaterialTheme.colorScheme.onPrimary else AurisColors.Ink,
                                     ),
                                 )
                             }

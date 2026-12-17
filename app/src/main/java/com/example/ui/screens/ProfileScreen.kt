@@ -562,10 +562,11 @@ private fun OrbitRingGauge(
             .padding(18.dp),
         contentAlignment = Alignment.Center,
     ) {
-        val fg = if (pressed) Color(0xFFF8FAFC) else AurisColors.Accent
-        val textFg = if (pressed) Color(0xFFF8FAFC) else AurisColors.Ink
-        val subFg = if (pressed) Color(0xFFE2E8F0) else AurisColors.InkSecondary
-        val bgTrack = if (pressed) Color(0x33FFFFFF) else AurisColors.Hairline
+        val onAccent = MaterialTheme.colorScheme.onPrimary
+        val fg = if (pressed) onAccent else AurisColors.Accent
+        val textFg = if (pressed) onAccent else AurisColors.Ink
+        val subFg = if (pressed) onAccent.copy(alpha = 0.78f) else AurisColors.InkSecondary
+        val bgTrack = if (pressed) onAccent.copy(alpha = 0.22f) else AurisColors.Hairline
 
         Box(modifier = Modifier.size(116.dp), contentAlignment = Alignment.Center) {
             Canvas(modifier = Modifier.fillMaxSize()) {
