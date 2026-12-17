@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Leaderboard
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.CircularProgressIndicator
@@ -95,7 +96,8 @@ fun DiscoverScreen(
     onOpenSettings: () -> Unit = {},
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
-    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK
+    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK ||
+        AurisColors.theme == AurisPaletteTheme.AMOLED_GHOST
 
     Column(
         modifier = Modifier
@@ -264,7 +266,7 @@ fun DiscoverScreen(
             }
 
             // Active Search Results
-            if (query.isNotBlank() && (searchState.loading || searchState.data != null)) {
+            if (query.isNotBlank() && (searchState.loading || searchState.data != null || searchState.error != null)) {
                 item(key = "search_filters") {
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 20.dp),
@@ -335,11 +337,33 @@ fun DiscoverScreen(
                     val shelves = results?.shelves.orEmpty()
                     if (shelves.isEmpty() && results?.localMatches.isNullOrEmpty()) {
                         item(key = "no_results") {
-                            Text(
-                                text = "Nothing matched \"$query\".",
-                                style = AurisType.EditorialBody.copy(color = AurisColors.InkSecondary),
-                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
-                            )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp)
+                                    .softSurface(shape = RoundedCornerShape(16.dp), elevated = isAmoled)
+                                    .padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Text(
+                                    text = searchState.error ?: "Nothing matched \"$query\".",
+                                    style = AurisType.EditorialBody.copy(
+                                        fontSize = 14.sp,
+                                        color = AurisColors.InkSecondary,
+                                    ),
+                                )
+                                GlassPillButton(
+                                    text = "Retry",
+                                    leadingIcon = Icons.Rounded.Refresh,
+                                    filled = true,
+                                    onClick = {
+                                        keyboard?.hide()
+                                        onSubmitSearch(query)
+                                    },
+                                    testTag = "discover_retry_button",
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
                         }
                     } else {
                         items(shelves, key = { it.id }) { shelf ->

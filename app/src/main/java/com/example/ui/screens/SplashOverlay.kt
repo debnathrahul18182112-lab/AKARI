@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.graphics.BitmapFactory
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -28,11 +29,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -175,6 +177,12 @@ fun SplashOverlay(
                     )
                 }
 
+                val context = LocalContext.current
+                val launcherBitmap = remember(context) {
+                    runCatching {
+                        BitmapFactory.decodeResource(context.resources, R.mipmap.ic_launcher)?.asImageBitmap()
+                    }.getOrNull()
+                }
                 Box(
                     modifier = Modifier
                         .size(96.dp)
@@ -186,17 +194,18 @@ fun SplashOverlay(
                             cameraDistance = 12f * density
                         }
                         .clip(RoundedCornerShape(24.dp))
-                        .background(AurisColors.Surface, RoundedCornerShape(24.dp))
-                        .border(1.dp, AurisColors.Hairline, RoundedCornerShape(24.dp))
-                        .padding(16.dp),
+                        .background(Color.Black, RoundedCornerShape(24.dp))
+                        .border(1.dp, AurisColors.Hairline, RoundedCornerShape(24.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Image(
-                        painter = painterResource(R.drawable.ic_auris_logo),
-                        contentDescription = "Alya Beat logo",
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    if (launcherBitmap != null) {
+                        Image(
+                            bitmap = launcherBitmap,
+                            contentDescription = "Alya Beat icon",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
             }
 

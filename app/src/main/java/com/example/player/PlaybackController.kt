@@ -155,6 +155,7 @@ class PlaybackController(
             if (isPlaying) {
                 interruptedByNetwork = false
                 bufferingStallMs = 0L
+                ensureNormalVolumeIfNotFading()
             } else {
                 equaliserProcessor.resetVisualizer()
             }

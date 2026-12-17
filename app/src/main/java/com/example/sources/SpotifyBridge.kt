@@ -1,7 +1,9 @@
 package com.example.sources
 
+import com.example.model.ArtistRef
 import com.example.model.SearchFilter
 import com.example.model.ShelfItem
+import com.example.model.SourceOrigin
 import com.example.model.Track
 import com.example.ytmusic.YtMusicClient
 import kotlinx.coroutines.Dispatchers
@@ -9,6 +11,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -54,8 +57,8 @@ data class SpotifyImportResult(
  *   - Amazon Music (music.amazon.com, music.amazon.in, music.amazon.*)
  *   - Gaana (gaana.com)
  *
- * Extracts public track/playlist metadata and matches every song to a free
- * playable stream across YouTube Music AND JioSaavn 320 kbps.
+ * Extracts public track/playlist metadata and matches every song to a verified
+ * stream across YouTube Music AND JioSaavn 320 kbps.
  */
 class SpotifyBridge(
     private val http: OkHttpClient,
@@ -71,6 +74,9 @@ class SpotifyBridge(
             text.contains("music.youtube.com/", ignoreCase = true) ||
             text.contains("youtu.be/", ignoreCase = true) ||
             text.contains("youtube.com/watch", ignoreCase = true) ||
+            text.contains("youtube.com/shorts/", ignoreCase = true) ||
+            text.contains("youtube.com/live/", ignoreCase = true) ||
+            text.contains("youtube.com/embed/", ignoreCase = true) ||
             text.contains("jiosaavn.com/", ignoreCase = true) ||
             text.contains("music.amazon.", ignoreCase = true) ||
             text.contains("gaana.com/", ignoreCase = true) ||
@@ -84,35 +90,32 @@ class SpotifyBridge(
         onProgress("Reading music link…", 0, 0)
         val trimmed = rawInput.trim()
 
-        // 1. Direct YouTube / YouTube Music link
-        YT_VIDEO_REGEX.find(trimmed)?.let { m ->
-            val videoId = m.groupValues[1]
-            onProgress("Loading YouTube Music track…", 0, 1)
-            val fetched = ytMusicClient.search(videoId, SearchFilter.SONGS)
-                .shelves.flatMap { it.items }
-                .filterIsInstance<ShelfItem.SongItem>()
-                .map { it.track }
-                .firstOrNull()
-                ?: ytMusicClient.upNextRadio(videoId).firstOrNull()
-            if (fetched != null) {
-                return@withContext SpotifyImportResult(
-                    ref = SpotifyLinkRef(SpotifyLinkKind.TRACK, videoId, "https://music.youtube.com/watch?v=$videoId", "YouTube Music"),
-                    title = fetched.title,
-                    subtitle = fetched.artistText,
-                    artworkUrl = fetched.artworkUrl,
-                    matchedTracks = listOf(fetched),
-                    totalSeeds = 1,
-                )
-            }
+        // 1. Direct YouTube / YouTube Music link — always bind to the exact videoId from the URL
+        extractYouTubeVideoId(trimmed)?.let { videoId ->
+            onProgress("Loading exact YouTube Music track…", 0, 1)
+            val exactTrack = resolveDirectYouTubeTrack(videoId)
+            return@withContext SpotifyImportResult(
+                ref = SpotifyLinkRef(
+                    kind = SpotifyLinkKind.TRACK,
+                    id = videoId,
+                    canonicalUrl = "https://music.youtube.com/watch?v=$videoId",
+                    platform = "YouTube Music",
+                ),
+                title = exactTrack.title,
+                subtitle = exactTrack.artistText,
+                artworkUrl = exactTrack.artworkUrl,
+                matchedTracks = listOf(exactTrack),
+                totalSeeds = 1,
+            )
         }
 
         // 2. Spotify link
         val spotifyRef = parseOrResolveSpotifyLink(trimmed)
         if (spotifyRef != null) {
             onProgress("Fetching Spotify tracklist…", 0, 0)
-            val extracted = fetchFromSpotifyEmbed(spotifyRef)
-                ?: fetchFromOEmbedFallback(spotifyRef)
-                ?: return@withContext null
+            val extracted = withTimeoutOrNull(SOURCE_TIMEOUT_MS) {
+                fetchFromSpotifyEmbed(spotifyRef) ?: fetchFromOEmbedFallback(spotifyRef)
+            } ?: return@withContext null
             return@withContext matchExtractedSeeds(spotifyRef, extracted, onProgress)
         }
 
@@ -125,7 +128,9 @@ class SpotifyBridge(
             else -> "Music Link"
         }
         onProgress("Reading $platform link…", 0, 0)
-        val extracted = fetchFromPublicOgPage(webUrl, platform) ?: return@withContext null
+        val extracted = withTimeoutOrNull(SOURCE_TIMEOUT_MS) {
+            fetchFromPublicOgPage(webUrl, platform)
+        } ?: return@withContext null
         val kind = if (webUrl.contains("/playlist", true) || webUrl.contains("/album", true)) {
             SpotifyLinkKind.PLAYLIST
         } else {
@@ -140,6 +145,65 @@ class SpotifyBridge(
         matchExtractedSeeds(ref, extracted, onProgress)
     }
 
+    private fun extractYouTubeVideoId(input: String): String? {
+        YT_WATCH_QUERY_REGEX.find(input)?.groupValues?.getOrNull(1)?.let { return it }
+        YT_PATH_ID_REGEX.find(input)?.groupValues?.getOrNull(1)?.let { return it }
+        return null
+    }
+
+    private suspend fun resolveDirectYouTubeTrack(videoId: String): Track = coroutineScope {
+        val radioExactDeferred = async(Dispatchers.IO) {
+            withTimeoutOrNull(5_500L) {
+                runCatching {
+                    ytMusicClient.upNextRadio(videoId).firstOrNull { it.id == videoId }
+                }.getOrNull()
+            }
+        }
+        val oembedDeferred = async(Dispatchers.IO) {
+            withTimeoutOrNull(5_000L) {
+                fetchYouTubeOEmbed(videoId)
+            }
+        }
+
+        val radioExact = radioExactDeferred.await()
+        if (radioExact != null) return@coroutineScope radioExact
+
+        val oembed = oembedDeferred.await()
+        Track(
+            id = videoId,
+            title = oembed?.title?.takeIf { it.isNotBlank() } ?: "YouTube Track ($videoId)",
+            artists = listOf(ArtistRef(name = oembed?.author?.takeIf { it.isNotBlank() } ?: "YouTube Music")),
+            artworkUrl = oembed?.thumbnailUrl ?: "https://i.ytimg.com/vi/$videoId/hqdefault.jpg",
+            source = SourceOrigin.YTMUSIC,
+        )
+    }
+
+    private data class YouTubeOEmbedMeta(
+        val title: String,
+        val author: String,
+        val thumbnailUrl: String?,
+    )
+
+    private fun fetchYouTubeOEmbed(videoId: String): YouTubeOEmbedMeta? = runCatching {
+        val watchUrl = URLEncoder.encode("https://www.youtube.com/watch?v=$videoId", "UTF-8")
+        val req = Request.Builder()
+            .url("https://www.youtube.com/oembed?url=$watchUrl&format=json")
+            .header("User-Agent", BROWSER_UA)
+            .get()
+            .build()
+        http.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return null
+            val obj = JSONObject(resp.body?.string().orEmpty())
+            val title = OriginalTrackMatcher.stripNoiseTags(obj.optString("title"))
+                .ifBlank { obj.optString("title").trim() }
+            val author = OriginalTrackMatcher.extractPrimaryArtist(obj.optString("author_name"))
+                .ifBlank { obj.optString("author_name").trim() }
+            val thumb = obj.optString("thumbnail_url").takeIf { it.isNotBlank() }
+            if (title.isBlank()) return null
+            YouTubeOEmbedMeta(title = title, author = author, thumbnailUrl = thumb)
+        }
+    }.getOrNull()
+
     private suspend fun matchExtractedSeeds(
         ref: SpotifyLinkRef,
         extracted: ExtractedLinkData,
@@ -153,7 +217,11 @@ class SpotifyBridge(
         for (chunk in chunks) {
             val batch = coroutineScope {
                 chunk.map { seed ->
-                    async(Dispatchers.IO) { matchTrackAcrossSources(seed) }
+                    async(Dispatchers.IO) {
+                        withTimeoutOrNull(MATCH_TIMEOUT_MS) {
+                            matchTrackAcrossSources(seed)
+                        }
+                    }
                 }.awaitAll()
             }
             for (t in batch) {
@@ -164,6 +232,7 @@ class SpotifyBridge(
         }
 
         val deduped = matched.distinctBy { it.id }
+        if (deduped.isEmpty()) return null
         return SpotifyImportResult(
             ref = ref,
             title = extracted.title.ifBlank { "${ref.platform} Import" },
@@ -312,8 +381,9 @@ class SpotifyBridge(
             }
         }
 
-        if (title.isBlank()) return null
-        ExtractedLinkData(title, artist, artwork, listOf(SpotifyTrackSeed(title, artist)))
+        val cleanTitle = OriginalTrackMatcher.stripNoiseTags(title).ifBlank { title.trim() }
+        if (cleanTitle.isBlank()) return null
+        ExtractedLinkData(cleanTitle, artist, artwork, listOf(SpotifyTrackSeed(cleanTitle, artist)))
     }.getOrNull()
 
     private fun fetchFromPublicOgPage(url: String, platform: String): ExtractedLinkData? = runCatching {
@@ -336,64 +406,127 @@ class SpotifyBridge(
             .replace(" MP3 Song", "", ignoreCase = true)
             .replace(" Song Download", "", ignoreCase = true)
             .trim()
+        val cleanTitle = OriginalTrackMatcher.stripNoiseTags(rawTitle).ifBlank { rawTitle }
         val desc = OG_DESC_REGEX.find(html)?.groupValues?.getOrNull(1).orEmpty()
         val img = OG_IMAGE_REGEX.find(html)?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }
-        if (rawTitle.isBlank()) return null
+        if (cleanTitle.isBlank()) return null
 
         val artistHint = desc.substringAfter("by ", "")
             .substringBefore(".")
             .substringBefore(" on ")
             .trim()
         ExtractedLinkData(
-            title = rawTitle,
+            title = cleanTitle,
             subtitle = artistHint.ifBlank { platform },
             artworkUrl = img,
-            seeds = listOf(SpotifyTrackSeed(title = rawTitle, artist = artistHint)),
+            seeds = listOf(SpotifyTrackSeed(title = cleanTitle, artist = artistHint)),
         )
     }.getOrNull()
 
-    private suspend fun matchTrackAcrossSources(seed: SpotifyTrackSeed): Track? {
-        val query = listOf(seed.title, seed.artist)
-            .filter { it.isNotBlank() }
-            .joinToString(" ")
-            .trim()
-        if (query.isBlank()) return null
+    private suspend fun matchTrackAcrossSources(seed: SpotifyTrackSeed): Track? = coroutineScope {
+        val cleanTitle = OriginalTrackMatcher.stripNoiseTags(seed.title).ifBlank { seed.title.trim() }
+        val cleanArtist = OriginalTrackMatcher.extractPrimaryArtist(seed.artist)
+            .ifBlank { OriginalTrackMatcher.stripNoiseTags(seed.artist) }
+        val query = OriginalTrackMatcher.cleanSearchQuery(cleanTitle, cleanArtist)
+        if (query.isBlank()) return@coroutineScope null
+        val cleanedSeed = seed.copy(title = cleanTitle, artist = cleanArtist)
 
-        // 1. Try YouTube Music first
-        val songsTracks = ytMusicClient.search(query, SearchFilter.SONGS)
-            .shelves
-            .flatMap { it.items }
-            .filterIsInstance<ShelfItem.SongItem>()
-            .map { it.track }
-        val ytCandidates = if (songsTracks.isNotEmpty()) {
-            songsTracks
-        } else {
-            ytMusicClient.search(query, SearchFilter.ALL)
-                .shelves
-                .flatMap { it.items }
-                .filterIsInstance<ShelfItem.SongItem>()
-                .map { it.track }
+        val ytDeferred = async(Dispatchers.IO) {
+            withTimeoutOrNull(SOURCE_TIMEOUT_MS) {
+                runCatching {
+                    val songsTracks = ytMusicClient.search(query, SearchFilter.SONGS)
+                        .shelves
+                        .flatMap { it.items }
+                        .filterIsInstance<ShelfItem.SongItem>()
+                        .map { it.track }
+                    if (songsTracks.isNotEmpty()) {
+                        songsTracks
+                    } else {
+                        ytMusicClient.search(query, SearchFilter.ALL)
+                            .shelves
+                            .flatMap { it.items }
+                            .filterIsInstance<ShelfItem.SongItem>()
+                            .map { it.track }
+                    }
+                }.getOrDefault(emptyList())
+            } ?: emptyList()
         }
-        val ytBest = pickBestCandidate(ytCandidates, seed)
-        if (ytBest != null) return ytBest
 
-        // 2. Fallback to JioSaavn 320 kbps if YouTube Music had no match
-        val saavnCandidates = saavnClient?.searchSongs(query, limit = 6).orEmpty()
-        return pickBestCandidate(saavnCandidates, seed)
+        val saavnDeferred = async(Dispatchers.IO) {
+            withTimeoutOrNull(SOURCE_TIMEOUT_MS) {
+                runCatching {
+                    saavnClient?.searchSongs(query, limit = 10).orEmpty()
+                }.getOrDefault(emptyList())
+            } ?: emptyList()
+        }
+
+        val combined = (ytDeferred.await() + saavnDeferred.await()).distinctBy { it.id }
+        pickBestCandidate(combined, cleanedSeed)
     }
 
     private fun pickBestCandidate(candidates: List<Track>, seed: SpotifyTrackSeed): Track? {
         if (candidates.isEmpty()) return null
-        if (seed.durationMs > 0L) {
-            return candidates.take(5).minByOrNull { t ->
-                val durDiff = if (t.durationMs > 0L) kotlin.math.abs(t.durationMs - seed.durationMs) else 30_000L
-                val titlePenalty = if (t.title.contains(seed.title, ignoreCase = true) ||
-                    seed.title.contains(t.title, ignoreCase = true)
-                ) 0L else 25_000L
-                durDiff + titlePenalty
+        val cleanTitle = OriginalTrackMatcher.stripNoiseTags(seed.title).ifBlank { seed.title.trim() }
+        val cleanArtist = OriginalTrackMatcher.extractPrimaryArtist(seed.artist)
+            .ifBlank { OriginalTrackMatcher.stripNoiseTags(seed.artist) }
+
+        val targetNormTitle = OriginalTrackMatcher.normalizeTitle(cleanTitle)
+        val targetTitleWords = targetNormTitle.split(' ').filter { it.length >= 2 }.toSet()
+        val targetArtistTokens = OriginalTrackMatcher.extractArtistTokens(cleanArtist)
+
+        var bestTrack: Track? = null
+        var bestScore = Int.MIN_VALUE
+
+        for (candidate in candidates) {
+            if (OriginalTrackMatcher.isUnwantedVariant(candidate.title, candidate.artistText, cleanTitle)) {
+                continue
+            }
+
+            val baseScore = OriginalTrackMatcher.scoreCandidate(
+                candidate = candidate,
+                targetTitle = cleanTitle,
+                targetArtist = cleanArtist,
+                targetDurationMs = seed.durationMs,
+                allowRelaxedArtist = cleanArtist.isBlank(),
+            )
+            if (baseScore == Int.MIN_VALUE) continue
+
+            val candNormTitle = OriginalTrackMatcher.normalizeTitle(candidate.title)
+            val candTitleWords = candNormTitle.split(' ').filter { it.length >= 2 }.toSet()
+            val candArtistTokens = OriginalTrackMatcher.extractArtistTokens(candidate.artistText)
+
+            val titleOverlapBonus = if (targetTitleWords.isNotEmpty() && candTitleWords.isNotEmpty()) {
+                val overlap = targetTitleWords.intersect(candTitleWords).size.toFloat() / targetTitleWords.size
+                (overlap * 20f).toInt()
+            } else {
+                0
+            }
+            val artistOverlapBonus = if (targetArtistTokens.isNotEmpty() && candArtistTokens.isNotEmpty()) {
+                val overlap = targetArtistTokens.intersect(candArtistTokens).size.toFloat() / targetArtistTokens.size
+                (overlap * 20f).toInt()
+            } else {
+                0
+            }
+            val durationBonus = if (seed.durationMs > 20_000L && candidate.durationMs > 20_000L) {
+                val diffSec = kotlin.math.abs(seed.durationMs - candidate.durationMs) / 1000L
+                when {
+                    diffSec <= 5L -> 20
+                    diffSec <= 15L -> 12
+                    diffSec <= 30L -> 0
+                    else -> -25
+                }
+            } else {
+                0
+            }
+
+            val total = baseScore + titleOverlapBonus + artistOverlapBonus + durationBonus
+            if (total > bestScore) {
+                bestScore = total
+                bestTrack = candidate
             }
         }
-        return candidates.firstOrNull()
+
+        return if (bestScore >= MIN_VERIFIED_MATCH_SCORE) bestTrack else null
     }
 
     private fun extractArtistNames(array: JSONArray?): String {
@@ -429,6 +562,9 @@ class SpotifyBridge(
     }
 
     private companion object {
+        const val SOURCE_TIMEOUT_MS = 7_000L
+        const val MATCH_TIMEOUT_MS = 7_500L
+        const val MIN_VERIFIED_MATCH_SCORE = 68
         const val BROWSER_UA =
             "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
         val SPOTIFY_URL_REGEX = Regex(
@@ -443,8 +579,12 @@ class SpotifyBridge(
             """https?://(?:spotify\.link|spotify\.app\.link)/[A-Za-z0-9_-]+""",
             RegexOption.IGNORE_CASE,
         )
-        val YT_VIDEO_REGEX = Regex(
-            """(?:music\.youtube\.com/watch\?v=|youtube\.com/watch\?v=|youtu\.be/)([A-Za-z0-9_-]{11})""",
+        val YT_WATCH_QUERY_REGEX = Regex(
+            """(?:music\.youtube\.com|youtube\.com)/watch\?(?:[^#\s]*&)?v=([A-Za-z0-9_-]{11})""",
+            RegexOption.IGNORE_CASE,
+        )
+        val YT_PATH_ID_REGEX = Regex(
+            """(?:youtu\.be/|youtube\.com/(?:shorts|embed|live)/)([A-Za-z0-9_-]{11})""",
             RegexOption.IGNORE_CASE,
         )
         val ANY_MUSIC_URL_REGEX = Regex(

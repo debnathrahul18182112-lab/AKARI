@@ -1,10 +1,10 @@
 {
-  "latestVersion": "3.1.9",
-  "latestVersionCode": 3810018,
+  "latestVersion": "3.1.11",
+  "latestVersionCode": 3810020,
   "releaseNotes": [
-    "Fixed launcher icon rendering across all screen densities",
-    "Added 1-Tap Offline Song Downloads with Downloads smart playlist, SponsorBlock auto-skip, Playback Speed control (0.75x–1.5x), and 1-Tap JSON Backup & Restore",
-    "Fixed low audio output volume with gentler EQ headroom scaling and hardware-safe Volume Boost (0 to +6 dB) in Audio & Playback settings"
+    "Eliminated the cold-launch white flash by enforcing a pure black window and transparent system splash icon across Android versions",
+    "Updated the animated launch splash screen to render the crisp Alya Beat launcher icon",
+    "Includes Phase 10 Volume Boost, exact YouTube/Spotify link matching, and parallel Search with timeout & retry"
   ],
   "apkUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk",
   "downloadUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk"

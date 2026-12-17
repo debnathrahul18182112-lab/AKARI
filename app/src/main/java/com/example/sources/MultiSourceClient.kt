@@ -57,6 +57,10 @@ object OriginalTrackMatcher {
         Regex("""\blo[\s-]?fi\b""", RegexOption.IGNORE_CASE),
         Regex("""\bsped\s+up\b""", RegexOption.IGNORE_CASE),
         Regex("""\bringtone\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bremix\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bmashup\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bdj\s+mix\b""", RegexOption.IGNORE_CASE),
+        Regex("""\binstrumental\b""", RegexOption.IGNORE_CASE),
         Regex("""\b(?:piano|guitar|violin|flute|acoustic|unplugged|female|male|instrumental)\s+cover\b""", RegexOption.IGNORE_CASE),
         Regex("""\bcover\s+(?:by|version|song)\b""", RegexOption.IGNORE_CASE),
         Regex("""\bcover\b""", RegexOption.IGNORE_CASE),
@@ -75,6 +79,7 @@ object OriginalTrackMatcher {
         "spotify",
         "akari",
         "auris",
+        "alya beat",
         "t-series",
         "t series",
         "tseries",
@@ -113,11 +118,44 @@ object OriginalTrackMatcher {
         "the", "and", "with", "by", "music", "records", "official", "topic", "vevo", "india", "company", "films", "entertainment",
     )
 
+    private val NOISE_TAIL_PHRASES = Regex(
+        """\s*(?:\|\s*(?:spotify|youtube(?:\s*music)?|jiosaavn|amazon\s*music|gaana).*|\s+[-–—]\s*(?:single|ep|topic|spotify|youtube\s*music))$""",
+        RegexOption.IGNORE_CASE,
+    )
+
     private fun foldDiacritics(input: String): String =
         Normalizer.normalize(input, Normalizer.Form.NFD).replace(COMBINING_MARKS, "")
 
+    /**
+     * Removes noisy video/platform tags such as "(Official Video)", "(Audio)", "(Lyrics)",
+     * "| Spotify", "| YouTube Music", and "- Single" while keeping core words intact for search.
+     */
+    fun stripNoiseTags(raw: String): String = raw
+        .trim()
+        .replace(NOISE_TAIL_PHRASES, " ")
+        .replace(TRAILING_PIPE, " ")
+        .replace(NOISE_PARENS, " ")
+        .replace(TRAILING_DASH_NOISE, " ")
+        .replace(WHITESPACE, " ")
+        .trim()
+
+    fun cleanSearchQuery(title: String, artist: String = ""): String {
+        val cleanTitle = stripNoiseTags(title).ifBlank { normalizeTitle(title) }
+        val cleanArtist = extractPrimaryArtist(artist).ifBlank { stripNoiseTags(artist) }
+        return listOf(cleanTitle, cleanArtist)
+            .filter {
+                it.isNotBlank() &&
+                    !it.equals("Unknown Artist", ignoreCase = true) &&
+                    !it.equals("YouTube", ignoreCase = true) &&
+                    !it.equals("Spotify", ignoreCase = true)
+            }
+            .joinToString(" ")
+            .trim()
+    }
+
     fun normalizeTitle(raw: String): String {
         val cleaned = foldDiacritics(raw)
+            .replace(NOISE_TAIL_PHRASES, " ")
             .replace(TRAILING_PIPE, " ")
             .replace(NOISE_PARENS, " ")
             .replace(TRAILING_FEAT, " ")

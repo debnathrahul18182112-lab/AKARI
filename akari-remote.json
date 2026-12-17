@@ -1,9 +1,9 @@
 {
   "githubOwner": "eclipse-lab-dev",
   "githubRepo": "eclipse-lab-dev/AKARI",
-  "latestVersion": "3.1.9",
-  "latestVersionCode": 3810018,
-  "releaseNotes": "Alya Beat v3.1.9: Crisp launcher icons, 1-Tap Offline Song Downloads, SponsorBlock auto-skip, Playback Speed control, JSON Backup & Restore, and louder Volume Boost audio optimization.",
+  "latestVersion": "3.1.11",
+  "latestVersionCode": 3810020,
+  "releaseNotes": "Alya Beat v3.1.11: Eliminated cold-launch white flash with pure black launch themes and updated the splash animation to display the Alya Beat icon.",
   "apkUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk",
   "downloadUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk",
   "noticeTitle": "",

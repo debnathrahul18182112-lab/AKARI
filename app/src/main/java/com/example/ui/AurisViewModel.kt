@@ -44,6 +44,7 @@ import com.example.model.Shelf
 import com.example.model.ShelfItem
 import com.example.model.ShelfStyle
 import com.example.model.Track
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -55,6 +56,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 enum class RoomTab(val label: String) {
     LISTEN("Listen"),
@@ -106,10 +108,11 @@ data class SpotifyBridgeState(
 )
 
 private data class SearchBundle(
-    val remote: SearchResults,
+    val remote: SearchResults?,
     val ytSongs: List<Track>,
     val ytVideos: List<Track>,
     val ytWeb: List<Track>,
+    val saavnSongs: List<Track>,
     val globalSongs: List<Track>,
 )
 
@@ -259,6 +262,7 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
     val lyricsLoading: StateFlow<Boolean> = _lyricsLoading.asStateFlow()
 
     private var suggestionJob: Job? = null
+    private var searchJob: Job? = null
     private var lyricsJob: Job? = null
     private var localPlaylistJob: Job? = null
     private var lastLyricsTrackId: String? = null
@@ -508,123 +512,186 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
         _searchQuery.value = trimmed
         _searchFilter.value = filter
         _searchSuggestions.value = emptyList()
-        viewModelScope.launch {
-            app.libraryRepository.addRecentSearch(trimmed)
-            _searchState.value = DetailLoadState(loading = true)
-            val (remote, ytFullSongs, ytVideos, ytWebTracks, globalSongs) = coroutineScope {
-                val ytDeferred = async { app.ytMusicClient.search(trimmed, filter) }
-                val ytSongsDeferred = async {
-                    if (filter == SearchFilter.ALL) {
-                        app.ytMusicClient.search(trimmed, SearchFilter.SONGS)
-                            .shelves.flatMap { it.items }
-                            .filterIsInstance<ShelfItem.SongItem>()
-                            .map { it.track }
-                    } else {
-                        emptyList()
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
+            _searchState.value = DetailLoadState(loading = true, data = null, error = null)
+            runCatching { app.libraryRepository.addRecentSearch(trimmed) }
+            try {
+                val bundle = coroutineScope {
+                    val ytDeferred = async(Dispatchers.IO) {
+                        withTimeoutOrNull(7_000L) {
+                            runCatching { app.ytMusicClient.search(trimmed, filter) }.getOrNull()
+                        }
+                    }
+                    val ytSongsDeferred = async(Dispatchers.IO) {
+                        if (filter == SearchFilter.ALL) {
+                            withTimeoutOrNull(7_000L) {
+                                runCatching {
+                                    app.ytMusicClient.search(trimmed, SearchFilter.SONGS)
+                                        .shelves.flatMap { it.items }
+                                        .filterIsInstance<ShelfItem.SongItem>()
+                                        .map { it.track }
+                                }.getOrDefault(emptyList())
+                            } ?: emptyList()
+                        } else {
+                            emptyList()
+                        }
+                    }
+                    val ytVideosDeferred = async(Dispatchers.IO) {
+                        if (filter == SearchFilter.ALL || filter == SearchFilter.SONGS) {
+                            withTimeoutOrNull(7_000L) {
+                                runCatching {
+                                    app.ytMusicClient.search(trimmed, SearchFilter.VIDEOS)
+                                        .shelves.flatMap { it.items }
+                                        .filterIsInstance<ShelfItem.SongItem>()
+                                        .map { it.track }
+                                }.getOrDefault(emptyList())
+                            } ?: emptyList()
+                        } else {
+                            emptyList()
+                        }
+                    }
+                    val ytWebDeferred = async(Dispatchers.IO) {
+                        if (filter == SearchFilter.ALL || filter == SearchFilter.SONGS || filter == SearchFilter.VIDEOS) {
+                            withTimeoutOrNull(7_000L) {
+                                runCatching { app.ytMusicClient.youtubeSearch(trimmed, limit = 16) }.getOrDefault(emptyList())
+                            } ?: emptyList()
+                        } else {
+                            emptyList()
+                        }
+                    }
+                    val saavnDeferred = async(Dispatchers.IO) {
+                        if (filter == SearchFilter.ALL || filter == SearchFilter.SONGS) {
+                            withTimeoutOrNull(7_000L) {
+                                runCatching { app.saavnClient.searchSongs(trimmed, limit = 16) }.getOrDefault(emptyList())
+                            } ?: emptyList()
+                        } else {
+                            emptyList()
+                        }
+                    }
+                    val globalDeferred = async(Dispatchers.IO) {
+                        if (filter == SearchFilter.ALL || filter == SearchFilter.SONGS) {
+                            withTimeoutOrNull(7_000L) {
+                                runCatching { app.multiSourceClient.searchCatalog(trimmed, limit = 12) }.getOrDefault(emptyList())
+                            } ?: emptyList()
+                        } else {
+                            emptyList()
+                        }
+                    }
+                    SearchBundle(
+                        remote = ytDeferred.await(),
+                        ytSongs = ytSongsDeferred.await(),
+                        ytVideos = ytVideosDeferred.await(),
+                        ytWeb = ytWebDeferred.await(),
+                        saavnSongs = saavnDeferred.await(),
+                        globalSongs = globalDeferred.await(),
+                    )
+                }
+
+                val remote = bundle.remote ?: SearchResults(query = trimmed, activeFilter = filter)
+                val seenTrackIds = HashSet<String>()
+                val seenKeys = HashSet<String>()
+                val cleanedYtShelves = remote.shelves.mapNotNull { shelf ->
+                    val deduped = shelf.items.filter { item ->
+                        if (item is ShelfItem.SongItem) {
+                            seenKeys.add(com.example.sources.OriginalTrackMatcher.dedupeKey(item.track))
+                            seenTrackIds.add(item.track.id)
+                        } else {
+                            true
+                        }
+                    }
+                    if (deduped.isEmpty()) null else shelf.copy(items = deduped)
+                }
+
+                val extraYtSongs = bundle.ytSongs
+                    .filter { seenTrackIds.add(it.id) }
+                    .onEach { seenKeys.add(com.example.sources.OriginalTrackMatcher.dedupeKey(it)) }
+                val uniqueSaavnSongs = bundle.saavnSongs
+                    .filter { seenTrackIds.add(it.id) && seenKeys.add(com.example.sources.OriginalTrackMatcher.dedupeKey(it)) }
+                val extraYtVideos = (bundle.ytVideos + bundle.ytWeb)
+                    .filter { seenTrackIds.add(it.id) }
+                    .take(18)
+                val uniqueGlobal = bundle.globalSongs
+                    .filter { seenKeys.add(com.example.sources.OriginalTrackMatcher.dedupeKey(it)) }
+
+                val mergedShelves = buildList {
+                    addAll(cleanedYtShelves)
+                    if (extraYtSongs.isNotEmpty()) {
+                        add(
+                            Shelf(
+                                id = "yt_all_songs_$trimmed",
+                                title = "YouTube Music · All Songs",
+                                strapline = "FULL YOUTUBE MUSIC CATALOGUE",
+                                items = extraYtSongs.map { ShelfItem.SongItem(it) },
+                                style = ShelfStyle.QUICK_PICKS,
+                            ),
+                        )
+                    }
+                    if (uniqueSaavnSongs.isNotEmpty()) {
+                        add(
+                            Shelf(
+                                id = "saavn_search_$trimmed",
+                                title = "JioSaavn · Fast 320 kbps",
+                                strapline = "DIRECT STUDIO STREAMS",
+                                items = uniqueSaavnSongs.map { ShelfItem.SongItem(it) },
+                                style = ShelfStyle.QUICK_PICKS,
+                            ),
+                        )
+                    }
+                    if (extraYtVideos.isNotEmpty()) {
+                        add(
+                            Shelf(
+                                id = "yt_videos_$trimmed",
+                                title = "YouTube · Official Audio, Videos & Rare Tracks",
+                                strapline = "COMPLETE YOUTUBE CATALOGUE",
+                                items = extraYtVideos.map { ShelfItem.SongItem(it) },
+                                style = ShelfStyle.QUICK_PICKS,
+                            ),
+                        )
+                    }
+                    if (uniqueGlobal.isNotEmpty()) {
+                        add(
+                            Shelf(
+                                id = "global_search_$trimmed",
+                                title = "Global Originals · Apple Music & Deezer",
+                                strapline = "VERIFIED ORIGINAL ARTISTS · FULL STREAM",
+                                items = uniqueGlobal.map { ShelfItem.SongItem(it) },
+                                style = ShelfStyle.QUICK_PICKS,
+                            ),
+                        )
                     }
                 }
-                val ytVideosDeferred = async {
-                    if (filter == SearchFilter.ALL || filter == SearchFilter.SONGS) {
-                        app.ytMusicClient.search(trimmed, SearchFilter.VIDEOS)
-                            .shelves.flatMap { it.items }
-                            .filterIsInstance<ShelfItem.SongItem>()
-                            .map { it.track }
-                    } else {
-                        emptyList()
-                    }
+                val local = _localTracks.value.filter {
+                    it.title.contains(trimmed, true) ||
+                        it.artistText.contains(trimmed, true) ||
+                        (it.albumTitle?.contains(trimmed, true) == true)
                 }
-                val ytWebDeferred = async {
-                    if (filter == SearchFilter.ALL || filter == SearchFilter.SONGS || filter == SearchFilter.VIDEOS) {
-                        app.ytMusicClient.youtubeSearch(trimmed, limit = 16)
-                    } else {
-                        emptyList()
-                    }
+                val allTimedOut = bundle.remote == null &&
+                    bundle.ytSongs.isEmpty() &&
+                    bundle.ytVideos.isEmpty() &&
+                    bundle.ytWeb.isEmpty() &&
+                    bundle.saavnSongs.isEmpty() &&
+                    bundle.globalSongs.isEmpty() &&
+                    local.isEmpty()
+                _searchState.value = DetailLoadState(
+                    loading = false,
+                    data = remote.copy(shelves = mergedShelves, localMatches = local),
+                    error = if (allTimedOut) "Search timed out or sources are unavailable right now." else null,
+                )
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                val local = _localTracks.value.filter {
+                    it.title.contains(trimmed, true) ||
+                        it.artistText.contains(trimmed, true) ||
+                        (it.albumTitle?.contains(trimmed, true) == true)
                 }
-                val globalDeferred = async {
-                    if (filter == SearchFilter.ALL || filter == SearchFilter.SONGS) {
-                        app.multiSourceClient.searchCatalog(trimmed, limit = 12)
-                    } else {
-                        emptyList()
-                    }
-                }
-                SearchBundle(
-                    remote = ytDeferred.await(),
-                    ytSongs = ytSongsDeferred.await(),
-                    ytVideos = ytVideosDeferred.await(),
-                    ytWeb = ytWebDeferred.await(),
-                    globalSongs = globalDeferred.await(),
+                _searchState.value = DetailLoadState(
+                    loading = false,
+                    data = SearchResults(query = trimmed, activeFilter = filter, localMatches = local),
+                    error = if (local.isEmpty()) "Could not reach search sources. Check your connection and retry." else null,
                 )
             }
-            val seenTrackIds = HashSet<String>()
-            val seenKeys = HashSet<String>()
-            // Never strip YouTube Music's own search results — deduplicate only by exact videoId
-            // so rare tracks, DJ artists, remixes, unplugged & non-Latin titles ALWAYS show up.
-            val cleanedYtShelves = remote.shelves.mapNotNull { shelf ->
-                val deduped = shelf.items.filter { item ->
-                    if (item is ShelfItem.SongItem) {
-                        seenKeys.add(com.example.sources.OriginalTrackMatcher.dedupeKey(item.track))
-                        seenTrackIds.add(item.track.id)
-                    } else {
-                        true
-                    }
-                }
-                if (deduped.isEmpty()) null else shelf.copy(items = deduped)
-            }
-
-            val extraYtSongs = ytFullSongs
-                .filter { seenTrackIds.add(it.id) }
-                .onEach { seenKeys.add(com.example.sources.OriginalTrackMatcher.dedupeKey(it)) }
-            val extraYtVideos = (ytVideos + ytWebTracks)
-                .filter { seenTrackIds.add(it.id) }
-                .take(18)
-            val uniqueGlobal = globalSongs
-                .filter { seenKeys.add(com.example.sources.OriginalTrackMatcher.dedupeKey(it)) }
-
-            val mergedShelves = buildList {
-                addAll(cleanedYtShelves)
-                if (extraYtSongs.isNotEmpty()) {
-                    add(
-                        Shelf(
-                            id = "yt_all_songs_$trimmed",
-                            title = "YouTube Music · All Songs",
-                            strapline = "FULL YOUTUBE MUSIC CATALOGUE",
-                            items = extraYtSongs.map { ShelfItem.SongItem(it) },
-                            style = ShelfStyle.QUICK_PICKS,
-                        ),
-                    )
-                }
-                if (extraYtVideos.isNotEmpty()) {
-                    add(
-                        Shelf(
-                            id = "yt_videos_$trimmed",
-                            title = "YouTube · Official Audio, Videos & Rare Tracks",
-                            strapline = "COMPLETE YOUTUBE CATALOGUE",
-                            items = extraYtVideos.map { ShelfItem.SongItem(it) },
-                            style = ShelfStyle.QUICK_PICKS,
-                        ),
-                    )
-                }
-                if (uniqueGlobal.isNotEmpty()) {
-                    add(
-                        Shelf(
-                            id = "global_search_$trimmed",
-                            title = "Global Originals · Apple Music & Deezer",
-                            strapline = "VERIFIED ORIGINAL ARTISTS · FULL STREAM",
-                            items = uniqueGlobal.map { ShelfItem.SongItem(it) },
-                            style = ShelfStyle.QUICK_PICKS,
-                        ),
-                    )
-                }
-            }
-            val local = _localTracks.value.filter {
-                it.title.contains(trimmed, true) ||
-                    it.artistText.contains(trimmed, true) ||
-                    (it.albumTitle?.contains(trimmed, true) == true)
-            }
-            _searchState.value = DetailLoadState(
-                loading = false,
-                data = remote.copy(shelves = mergedShelves, localMatches = local),
-            )
         }
     }
 
@@ -1028,7 +1095,7 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
                     it.copy(
                         isImporting = false,
                         statusText = "",
-                        error = "Could not read songs from that link. Make sure it's a public Spotify, YT Music, JioSaavn, Amazon Music, or Gaana link.",
+                        error = "Could not find an exact match for this link. Make sure it's a public Spotify, YT Music, JioSaavn, Amazon Music, or Gaana link.",
                     )
                 }
                 return@launch
