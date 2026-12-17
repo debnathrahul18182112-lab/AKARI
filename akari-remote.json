@@ -1,9 +1,9 @@
 {
   "githubOwner": "eclipse-lab-dev",
   "githubRepo": "eclipse-lab-dev/AKARI",
-  "latestVersion": "3.1.5",
-  "latestVersionCode": 3810014,
-  "releaseNotes": "AKARI v3.1.5: Phase 5 Sleep Timer with smooth 3s fade-out, End of Current Track mode, live Now Playing countdown pill, and Title Z–A Library sort polish.",
+  "latestVersion": "3.1.6",
+  "latestVersionCode": 3810015,
+  "releaseNotes": "AKARI v3.1.6: Phase 6 1-Tap Google Account Sign-In card in Settings with native account chooser fallback, plus AMOLED Ghost and Obsidian Blue theme presets.",
   "apkUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk",
   "downloadUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk",
   "noticeTitle": "",

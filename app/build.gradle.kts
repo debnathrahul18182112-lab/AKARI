@@ -16,8 +16,8 @@ android {
     applicationId = "com.rahul.auris"
     minSdk = 24
     targetSdk = 36
-    versionCode = 3810014
-    versionName = "3.1.5"
+    versionCode = 3810015
+    versionName = "3.1.6"
     val ghRepo = (System.getenv("PUBLIC_RELEASE_REPO")?.takeIf { it.isNotBlank() } ?: "eclipse-lab-dev/AKARI").replace("\"", "")
     buildConfigField("String", "GITHUB_REPO", "\"$ghRepo\"")
 
@@ -113,9 +113,9 @@ dependencies {
   // implementation(libs.firebase.ai)
   // implementation(libs.firebase.firestore)
   // implementation(libs.firebase.auth)
-  // implementation(libs.androidx.credentials)
-  // implementation(libs.androidx.credentials.play.services)
-  // implementation(libs.googleid)
+  implementation("androidx.credentials:credentials:1.3.0")
+  implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
+  implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
   // implementation(libs.firebase.appcheck.recaptcha)
   // implementation(libs.firebase.appcheck.debug)
   implementation(libs.kotlinx.coroutines.android)

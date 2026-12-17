@@ -1,10 +1,10 @@
 {
-  "latestVersion": "3.1.5",
-  "latestVersionCode": 3810014,
+  "latestVersion": "3.1.6",
+  "latestVersionCode": 3810015,
   "releaseNotes": [
-    "Added Sleep Timer with 15/30/45/60 min presets, End of Current Track mode, smooth 3-second volume fade-out, and live countdown pill in Now Playing",
-    "Added Title Z–A sort option alongside Title A–Z, Artist, Recently Added, and Duration across Songs, Albums, Artists, Folders, and Genres",
-    "Polished 100% solid opaque sort menus and Sleep Timer bottom sheet with 48dp touch targets and persisted view states"
+    "Added 1-Tap Google Account sign-in card at the top of Settings with Credential Manager and automatic native system Google account chooser fallback",
+    "Added AMOLED Ghost (pure #000000 OLED canvas, #0A0A0C/#121216 cards, 1dp #1F2937 borders, white & ice-blue #93C5FD accents) and Obsidian Blue (#0B0F17 canvas, #131A26 cards, #3B82F6 accent) theme presets",
+    "Added runtime app SHA-1 preview and 1-tap copy utility directly inside the Google Account card"
   ],
   "apkUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk",
   "downloadUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk"

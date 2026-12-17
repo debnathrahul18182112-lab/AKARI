@@ -204,6 +204,62 @@ enum class AurisPaletteTheme(
             primaryContainer = Color(0xFF28080F),
             onPrimaryContainer = Color(0xFFFFFFFF),
         ),
+    ),
+
+    // Preset 7: AMOLED Ghost (pure #000000, #0A0A0C / #121216 cards, 1dp #1F2937 borders, white & ice-blue #93C5FD accents)
+    AMOLED_GHOST(
+        id = "amoled_ghost",
+        label = "AMOLED Ghost",
+        tagline = "Pure OLED black with #1F2937 borders and ice-blue accents",
+        palette = AurisPalette(
+            canvasTop = Color(0xFF000000),
+            canvasMid = Color(0xFF000000),
+            canvasBottom = Color(0xFF000000),
+            canvas = Color(0xFF000000),
+            primary = Color(0xFFFFFFFF),
+            secondary = Color(0xFFCBD5E1),
+            tertiary = Color(0xFF94A3B8),
+            faint = Color(0xFF1F2937),
+            surface = Color(0xFF0A0A0C),
+            surfaceRaised = Color(0xFF121216),
+            hairline = Color(0xFF1F2937),
+            edge = Color(0xFF1F2937),
+            glassTint = Color(0xFF0A0A0C),
+            accent = Color(0xFF93C5FD),
+            glowSecondary = Color(0xFFFFFFFF),
+            softHighlight = Color(0xFF1F2937),
+            softShadow = Color(0xFF000000),
+            primaryContainer = Color(0xFF121826),
+            onPrimaryContainer = Color(0xFFDBEAFE),
+        ),
+    ),
+
+    // Preset 8: Obsidian Blue (#0B0F17 background, #131A26 cards, #3B82F6 accent)
+    OBSIDIAN_BLUE(
+        id = "obsidian_blue",
+        label = "Obsidian Blue",
+        tagline = "Deep obsidian slate with crisp #3B82F6 blue accents",
+        palette = AurisPalette(
+            canvasTop = Color(0xFF0B0F17),
+            canvasMid = Color(0xFF080C13),
+            canvasBottom = Color(0xFF05080D),
+            canvas = Color(0xFF0B0F17),
+            primary = Color(0xFFFFFFFF),
+            secondary = Color(0xFFB6C2D6),
+            tertiary = Color(0xFF7D8DA6),
+            faint = Color(0xFF1D2738),
+            surface = Color(0xFF131A26),
+            surfaceRaised = Color(0xFF172030),
+            hairline = Color(0xFF232E42),
+            edge = Color(0xFF2C3952),
+            glassTint = Color(0xFF131A26),
+            accent = Color(0xFF3B82F6),
+            glowSecondary = Color(0xFF60A5FA),
+            softHighlight = Color(0x2E93C5FD),
+            softShadow = Color(0xFF000000),
+            primaryContainer = Color(0xFF172554),
+            onPrimaryContainer = Color(0xFFDBEAFE),
+        ),
     );
 
     companion object {
@@ -214,6 +270,8 @@ enum class AurisPaletteTheme(
             GREEN,
             ORANGE,
             AMOLED_BLACK,
+            AMOLED_GHOST,
+            OBSIDIAN_BLUE,
         )
 
         fun byId(id: String?): AurisPaletteTheme = when (id) {
@@ -221,7 +279,9 @@ enum class AurisPaletteTheme(
             PURPLE.id -> PURPLE
             GREEN.id -> GREEN
             ORANGE.id -> ORANGE
-            AMOLED_BLACK.id, "amoled_ghost" -> AMOLED_BLACK
+            AMOLED_BLACK.id -> AMOLED_BLACK
+            AMOLED_GHOST.id -> AMOLED_GHOST
+            OBSIDIAN_BLUE.id -> OBSIDIAN_BLUE
             else -> CRIMSON
         }
     }

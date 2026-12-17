@@ -221,6 +221,9 @@ fun ThemeScreen(
                                             modifier = Modifier.weight(1f),
                                         )
                                     }
+                                    repeat(3 - rowThemes.size) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
                                 }
                             }
                         }
@@ -407,12 +410,18 @@ private fun ThemeColorSwatchTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val isAmoled = preset == AurisPaletteTheme.AMOLED_BLACK || preset == AurisPaletteTheme.AMOLED_GHOST
+    val isGhost = preset == AurisPaletteTheme.AMOLED_GHOST
     val ringColor by animateColorAsState(
-        targetValue = if (selected) Color.White else AurisColors.HairlineStrong,
+        targetValue = when {
+            selected && isGhost -> Color.White
+            selected -> Color.White
+            isGhost -> Color(0xFF1F2937)
+            else -> AurisColors.HairlineStrong
+        },
         animationSpec = tween(220),
         label = "swatch_ring",
     )
-    val isAmoled = preset == AurisPaletteTheme.AMOLED_BLACK
 
     Column(
         modifier = modifier
@@ -429,10 +438,10 @@ private fun ThemeColorSwatchTile(
                 .size(54.dp)
                 .clip(CircleShape)
                 .background(
-                    brush = if (isAmoled) {
-                        Brush.verticalGradient(listOf(Color(0xFF000000), Color(0xFF0C0C10)))
-                    } else {
-                        Brush.verticalGradient(
+                    brush = when {
+                        isGhost -> Brush.verticalGradient(listOf(Color(0xFF000000), Color(0xFF121216)))
+                        isAmoled -> Brush.verticalGradient(listOf(Color(0xFF000000), Color(0xFF0C0C10)))
+                        else -> Brush.verticalGradient(
                             listOf(preset.palette.accent, preset.palette.canvasTop),
                         )
                     },
@@ -449,9 +458,27 @@ private fun ThemeColorSwatchTile(
                 Icon(
                     imageVector = Icons.Rounded.Check,
                     contentDescription = "${preset.label} selected",
-                    tint = Color.White,
+                    tint = if (isGhost) Color(0xFF93C5FD) else Color.White,
                     modifier = Modifier.size(24.dp),
                 )
+            } else if (isGhost) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(Color.White, CircleShape),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF93C5FD), CircleShape),
+                    )
+                }
             } else if (isAmoled) {
                 Box(
                     modifier = Modifier

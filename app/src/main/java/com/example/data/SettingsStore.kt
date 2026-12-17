@@ -56,6 +56,10 @@ data class AurisSettings(
     val librarySortOrder: String = "title",
     val libraryGridView: Boolean = false,
     val albumsGridView: Boolean = true,
+    // Phase 6 Google Account Sign-In
+    val googleEmail: String = "",
+    val googleDisplayName: String = "",
+    val googlePhotoUrl: String = "",
 ) {
     companion object {
         val DEFAULT_LYRIC_PROVIDERS = setOf(
@@ -134,6 +138,9 @@ class SettingsStore(context: Context) {
         librarySortOrder = AurisSettings.normalizeLibrarySort(prefs.getString("library_sort_order", "title")),
         libraryGridView = prefs.getBoolean("library_grid_view", false),
         albumsGridView = prefs.getBoolean("albums_grid_view", true),
+        googleEmail = prefs.getString("google_email", "") ?: "",
+        googleDisplayName = prefs.getString("google_display_name", "") ?: "",
+        googlePhotoUrl = prefs.getString("google_photo_url", "") ?: "",
     )
 
     fun update(transform: (AurisSettings) -> AurisSettings) {
@@ -175,6 +182,9 @@ class SettingsStore(context: Context) {
             .putString("library_sort_order", updated.librarySortOrder)
             .putBoolean("library_grid_view", updated.libraryGridView)
             .putBoolean("albums_grid_view", updated.albumsGridView)
+            .putString("google_email", updated.googleEmail)
+            .putString("google_display_name", updated.googleDisplayName)
+            .putString("google_photo_url", updated.googlePhotoUrl)
             .apply()
     }
 

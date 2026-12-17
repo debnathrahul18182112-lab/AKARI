@@ -84,9 +84,14 @@ fun AurisTheme(
     )
 
     // Keep Material 3 dialogs, menus, and bottom sheets cleanly opaque (#141012 / #121216)
+    val onPrimaryColor = if (activeTheme == AurisPaletteTheme.AMOLED_GHOST) {
+        Color(0xFF05080F)
+    } else {
+        Color.White
+    }
     val colorScheme = darkColorScheme(
         primary = primary,
-        onPrimary = Color.White,
+        onPrimary = onPrimaryColor,
         primaryContainer = primaryContainer,
         onPrimaryContainer = onPrimaryContainer,
         secondary = secondary,

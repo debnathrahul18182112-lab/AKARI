@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -10,8 +14,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import com.example.BuildConfig
 import com.example.data.EqualiserStore
 import com.example.remote.DynamicLabsScreen
+import com.example.ui.account.GoogleAccountSyncHelper
+import com.example.ui.account.GoogleSignInOutcome
 import coil.compose.AsyncImage
 import java.io.File
+import kotlinx.coroutines.launch
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -55,6 +62,7 @@ import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
@@ -83,6 +91,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -252,7 +261,10 @@ fun SettingsScreen(
                     when (destination) {
                         SettingsDestination.Root -> SettingsRootMenu(
                             innerPadding = innerPadding,
+                            settings = settings,
+                            showGoogleSignIn = EclipseRemoteManager.isFeatureEnabled("google_sign_in_enabled", true),
                             showLabs = eclipseRemoteConfig.enabledModules.isNotEmpty(),
+                            onUpdateSettings = onUpdateSettings,
                             onSelectCategory = { currentDestination = it },
                         )
                         SettingsDestination.ThemeAppearance -> SettingsAppearanceSubScreen(
@@ -325,7 +337,10 @@ fun SettingsScreen(
 @Composable
 private fun SettingsRootMenu(
     innerPadding: PaddingValues,
+    settings: AurisSettings,
+    showGoogleSignIn: Boolean,
     showLabs: Boolean,
+    onUpdateSettings: ((AurisSettings) -> AurisSettings) -> Unit,
     onSelectCategory: (SettingsDestination) -> Unit,
 ) {
     LazyColumn(
@@ -336,6 +351,14 @@ private fun SettingsRootMenu(
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 48.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        if (showGoogleSignIn) {
+            item(key = "google_account_root_card") {
+                GoogleAccountRootCard(
+                    settings = settings,
+                    onUpdateSettings = onUpdateSettings,
+                )
+            }
+        }
         item(key = "cat_appearance") {
             SettingsCategoryCard(
                 icon = Icons.Rounded.Palette,
@@ -396,6 +419,277 @@ private fun SettingsRootMenu(
 }
 
 @Composable
+private fun GoogleAccountRootCard(
+    settings: AurisSettings,
+    onUpdateSettings: ((AurisSettings) -> AurisSettings) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK ||
+        AurisColors.theme == AurisPaletteTheme.AMOLED_GHOST
+    var isBusy by remember { mutableStateOf(false) }
+    val runtimeSha1 = remember(context) { GoogleAccountSyncHelper.getRuntimeSigningSha1(context) }
+    val sha1Preview = remember(runtimeSha1) { GoogleAccountSyncHelper.formatSha1Preview(runtimeSha1) }
+
+    val accountPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        isBusy = false
+        if (result.resultCode == Activity.RESULT_OK) {
+            val pickedEmail = GoogleAccountSyncHelper.extractPickedAccountEmail(result.data)
+            if (!pickedEmail.isNullOrBlank()) {
+                val derivedName = GoogleAccountSyncHelper.deriveDisplayNameFromEmail(pickedEmail)
+                onUpdateSettings {
+                    it.copy(
+                        googleEmail = pickedEmail,
+                        googleDisplayName = derivedName,
+                        googlePhotoUrl = "",
+                    )
+                }
+                Toast.makeText(context, "Signed in as $pickedEmail", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    val isSignedIn = settings.googleEmail.isNotBlank()
+    val displayName = settings.googleDisplayName.ifBlank {
+        if (isSignedIn) GoogleAccountSyncHelper.deriveDisplayNameFromEmail(settings.googleEmail) else ""
+    }
+    val initialChar = (displayName.firstOrNull() ?: settings.googleEmail.firstOrNull() ?: 'G').uppercaseChar()
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .softSurface(shape = RoundedCornerShape(16.dp), elevated = isAmoled)
+            .padding(16.dp)
+            .testTag("settings_google_account_card"),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        if (!isSignedIn) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(CircleShape)
+                        .background(AurisColors.Accent.copy(alpha = 0.16f), CircleShape)
+                        .border(1.dp, AurisColors.Accent.copy(alpha = 0.38f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AccountCircle,
+                        contentDescription = null,
+                        tint = AurisColors.Accent,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Google Account",
+                        style = AurisType.TrackTitle.copy(fontSize = 16.sp, fontWeight = FontWeight.Bold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "Sign in with your Google account",
+                        style = AurisType.TrackSubtitle.copy(fontSize = 13.sp, color = AurisColors.InkSecondary),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            GlassPillButton(
+                text = if (isBusy) "Signing in…" else "Continue with Google",
+                leadingIcon = Icons.AutoMirrored.Rounded.Login,
+                filled = true,
+                onClick = {
+                    if (isBusy) return@GlassPillButton
+                    isBusy = true
+                    scope.launch {
+                        when (val outcome = GoogleAccountSyncHelper.signInWithCredentialManager(context)) {
+                            is GoogleSignInOutcome.Success -> {
+                                onUpdateSettings {
+                                    it.copy(
+                                        googleEmail = outcome.email,
+                                        googleDisplayName = outcome.displayName,
+                                        googlePhotoUrl = outcome.photoUrl,
+                                    )
+                                }
+                                isBusy = false
+                                Toast.makeText(context, "Signed in as ${outcome.email}", Toast.LENGTH_SHORT).show()
+                            }
+                            GoogleSignInOutcome.Cancelled -> {
+                                isBusy = false
+                            }
+                            is GoogleSignInOutcome.FallbackRequired -> {
+                                runCatching {
+                                    accountPickerLauncher.launch(
+                                        GoogleAccountSyncHelper.createNativeAccountPickerIntent(),
+                                    )
+                                }.onFailure {
+                                    isBusy = false
+                                }
+                            }
+                        }
+                    }
+                },
+                testTag = "google_continue_button",
+                modifier = Modifier.fillMaxWidth(),
+            )
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(AurisColors.Accent.copy(alpha = 0.18f), CircleShape)
+                        .border(1.dp, AurisColors.Accent.copy(alpha = 0.45f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = initialChar.toString(),
+                        style = AurisType.TrackTitle.copy(
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = AurisColors.Accent,
+                        ),
+                    )
+                    if (settings.googlePhotoUrl.isNotBlank()) {
+                        AsyncImage(
+                            model = settings.googlePhotoUrl,
+                            contentDescription = "Google profile picture",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(CircleShape),
+                        )
+                    }
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = displayName,
+                        style = AurisType.TrackTitle.copy(fontSize = 16.sp, fontWeight = FontWeight.Bold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = settings.googleEmail,
+                        style = AurisType.TrackSubtitle.copy(fontSize = 13.sp, color = AurisColors.InkSecondary),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(AurisColors.Accent.copy(alpha = 0.18f), CircleShape)
+                        .border(1.dp, AurisColors.Accent.copy(alpha = 0.55f), CircleShape)
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                ) {
+                    Text(
+                        text = "Signed in",
+                        style = AurisType.TrackSubtitle.copy(
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = AurisColors.Accent,
+                        ),
+                        maxLines = 1,
+                    )
+                }
+            }
+
+            GlassPillButton(
+                text = if (isBusy) "Signing out…" else "Sign Out",
+                leadingIcon = Icons.AutoMirrored.Rounded.Logout,
+                filled = false,
+                onClick = {
+                    if (isBusy) return@GlassPillButton
+                    isBusy = true
+                    scope.launch {
+                        GoogleAccountSyncHelper.clearCredentialState(context)
+                        onUpdateSettings {
+                            it.copy(
+                                googleEmail = "",
+                                googleDisplayName = "",
+                                googlePhotoUrl = "",
+                            )
+                        }
+                        isBusy = false
+                        Toast.makeText(context, "Signed out of Google Account", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                testTag = "google_sign_out_button",
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        HorizontalDivider(color = AurisColors.Hairline)
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "SHA-1: $sha1Preview",
+                style = AurisType.MonoData.copy(
+                    fontSize = 12.sp,
+                    color = AurisColors.InkSecondary,
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp),
+            )
+            Row(
+                modifier = Modifier
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        clipboard?.setPrimaryClip(ClipData.newPlainText("App SHA-1", runtimeSha1))
+                        Toast.makeText(context, "App SHA-1 copied", Toast.LENGTH_SHORT).show()
+                    }
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                    .testTag("copy_app_sha1_button"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.ContentCopy,
+                    contentDescription = null,
+                    tint = AurisColors.Accent,
+                    modifier = Modifier.size(15.dp),
+                )
+                Text(
+                    text = "Copy App SHA-1",
+                    style = AurisType.TrackSubtitle.copy(
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = AurisColors.Accent,
+                    ),
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun SettingsCategoryCard(
     icon: ImageVector,
     title: String,
@@ -403,7 +697,8 @@ private fun SettingsCategoryCard(
     onClick: () -> Unit,
     testTag: String? = null,
 ) {
-    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK
+    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK ||
+        AurisColors.theme == AurisPaletteTheme.AMOLED_GHOST
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1346,7 +1641,8 @@ private fun SettingsCardGroup(
     @Suppress("UNUSED_PARAMETER") pinkLead: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK
+    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK ||
+        AurisColors.theme == AurisPaletteTheme.AMOLED_GHOST
     Column(modifier = Modifier.padding(horizontal = 20.dp)) {
         Text(
             text = title,
@@ -1536,7 +1832,8 @@ private fun ThemePickerRow(
                 ) {
                     rowThemes.forEach { entry ->
                         val isSelected = entry.id == active.id
-                        val isAmoled = entry == AurisPaletteTheme.AMOLED_BLACK
+                        val isAmoled = entry == AurisPaletteTheme.AMOLED_BLACK || entry == AurisPaletteTheme.AMOLED_GHOST
+                        val isGhost = entry == AurisPaletteTheme.AMOLED_GHOST
                         Column(
                             modifier = Modifier
                                 .weight(1f)
@@ -1553,16 +1850,20 @@ private fun ThemePickerRow(
                                     .size(48.dp)
                                     .clip(CircleShape)
                                     .background(
-                                        brush = if (isAmoled) {
-                                            Brush.verticalGradient(listOf(Color(0xFF000000), Color(0xFF0E0E12)))
-                                        } else {
-                                            Brush.verticalGradient(listOf(entry.palette.accent, entry.palette.canvasTop))
+                                        brush = when {
+                                            isGhost -> Brush.verticalGradient(listOf(Color(0xFF000000), Color(0xFF121216)))
+                                            isAmoled -> Brush.verticalGradient(listOf(Color(0xFF000000), Color(0xFF0E0E12)))
+                                            else -> Brush.verticalGradient(listOf(entry.palette.accent, entry.palette.canvasTop))
                                         },
                                         shape = CircleShape,
                                     )
                                     .border(
                                         width = if (isSelected) 2.5.dp else 1.dp,
-                                        color = if (isSelected) Color.White else AurisColors.HairlineStrong,
+                                        color = when {
+                                            isSelected -> Color.White
+                                            isGhost -> Color(0xFF1F2937)
+                                            else -> AurisColors.HairlineStrong
+                                        },
                                         shape = CircleShape,
                                     ),
                                 contentAlignment = Alignment.Center,
@@ -1571,9 +1872,27 @@ private fun ThemePickerRow(
                                     Icon(
                                         imageVector = Icons.Rounded.Check,
                                         contentDescription = "Selected",
-                                        tint = Color.White,
+                                        tint = if (isGhost) Color(0xFF93C5FD) else Color.White,
                                         modifier = Modifier.size(20.dp),
                                     )
+                                } else if (isGhost) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(8.dp)
+                                                .clip(CircleShape)
+                                                .background(Color.White, CircleShape),
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(8.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0xFF93C5FD), CircleShape),
+                                        )
+                                    }
                                 } else if (isAmoled) {
                                     Box(
                                         modifier = Modifier
@@ -1595,6 +1914,9 @@ private fun ThemePickerRow(
                                 textAlign = TextAlign.Center,
                             )
                         }
+                    }
+                    repeat(3 - rowThemes.size) {
+                        Spacer(modifier = Modifier.weight(1f))
                     }
                 }
             }
