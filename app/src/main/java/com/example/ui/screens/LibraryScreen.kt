@@ -42,7 +42,6 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schedule
@@ -181,7 +180,7 @@ fun LibraryScreen(
     onOpenGenre: (String) -> Unit,
     onOpenMusicFolders: () -> Unit,
     onOpenSpotifyBridge: () -> Unit,
-    onOpenTheme: () -> Unit,
+    @Suppress("UNUSED_PARAMETER") onOpenTheme: () -> Unit = {},
     onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
     onPlayTrack: (Track, List<Track>) -> Unit,
@@ -390,18 +389,6 @@ fun LibraryScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                IconButton(
-                    onClick = onOpenTheme,
-                    modifier = Modifier
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        .testTag("top_wallpaper_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Palette,
-                        contentDescription = "Theme and wallpapers",
-                        tint = AurisColors.Ink,
-                    )
-                }
                 IconButton(
                     onClick = onOpenSearch,
                     modifier = Modifier

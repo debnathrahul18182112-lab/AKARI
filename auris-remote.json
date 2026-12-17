@@ -1,9 +1,9 @@
 {
   "githubOwner": "eclipse-lab-dev",
   "githubRepo": "eclipse-lab-dev/AKARI",
-  "latestVersion": "3.1.11",
-  "latestVersionCode": 3810020,
-  "releaseNotes": "Alya Beat v3.1.11: Eliminated cold-launch white flash with pure black launch themes and updated the splash animation to display the Alya Beat icon.",
+  "latestVersion": "3.2.repair",
+  "latestVersionCode": 3810021,
+  "releaseNotes": "Alya Beat v3.2.repair: Unified Frost-Sakura Obsidian design system, multi-stage 60fps launch splash with preview trigger, and seamless YouTube Music sync under your Google profile.",
   "apkUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk",
   "downloadUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk",
   "noticeTitle": "",

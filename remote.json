@@ -1,10 +1,10 @@
 {
-  "latestVersion": "3.1.11",
-  "latestVersionCode": 3810020,
+  "latestVersion": "3.2.repair",
+  "latestVersionCode": 3810021,
   "releaseNotes": [
-    "Eliminated the cold-launch white flash by enforcing a pure black window and transparent system splash icon across Android versions",
-    "Updated the animated launch splash screen to render the crisp Alya Beat launcher icon",
-    "Includes Phase 10 Volume Boost, exact YouTube/Spotify link matching, and parallel Search with timeout & retry"
+    "Unified Alya Frost-Sakura Obsidian design system (#0B0C12 canvas, #151722 cards, #141621 opaque sheets, and lavender-sakura accents)",
+    "Upgraded launch animation with a 60fps multi-stage Frost-Sakura intro sequence plus a Preview Launch Animation button in Settings -> Updates & About",
+    "Unified YouTube Music sync directly under your Google profile in Account & Stats using browser session/Chrome Custom Tab linking"
   ],
   "apkUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk",
   "downloadUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk"

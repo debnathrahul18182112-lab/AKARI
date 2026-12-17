@@ -18,7 +18,7 @@ private val TransitionSpec = tween<Color>(durationMillis = 320)
 
 @Composable
 fun AurisTheme(
-    themeId: String = AurisPaletteTheme.AMOLED_GHOST.id,
+    themeId: String = AurisPaletteTheme.ALYA_OBSIDIAN.id,
     fontStyleId: String = "modern",
     liquidGlass: Boolean = true,
     reduceMotion: Boolean = false,
@@ -34,7 +34,7 @@ fun AurisTheme(
         AurisType.fontStyle = activeFont
     }
 
-    val p = activeTheme.palette
+    val p = AlyaFrostSakuraPalette
     val targetAccent = AurisColors.remoteAccentOverride ?: p.accent
 
     val canvasTop by animateColorAsState(p.canvasTop, TransitionSpec, label = "theme_bg_top")
@@ -42,7 +42,8 @@ fun AurisTheme(
     val canvasBottom by animateColorAsState(p.canvasBottom, TransitionSpec, label = "theme_bg_bottom")
     val background by animateColorAsState(p.canvas, TransitionSpec, label = "theme_bg")
     val cardSurface by animateColorAsState(p.surface, TransitionSpec, label = "theme_card_surface")
-    val opaqueSurface by animateColorAsState(p.surfaceRaised, TransitionSpec, label = "theme_opaque_surface")
+    val pillVariantSurface by animateColorAsState(p.surfaceVariant, TransitionSpec, label = "theme_variant_surface")
+    val opaqueSheetSurface by animateColorAsState(p.surfaceRaised, TransitionSpec, label = "theme_opaque_surface")
     val softHighlight by animateColorAsState(p.softHighlight, TransitionSpec, label = "theme_soft_hi")
     val softShadow by animateColorAsState(p.softShadow, TransitionSpec, label = "theme_soft_sh")
     val primary by animateColorAsState(targetAccent, TransitionSpec, label = "theme_primary")
@@ -58,7 +59,7 @@ fun AurisTheme(
     val onPrimaryContainer by animateColorAsState(p.onPrimaryContainer, TransitionSpec, label = "theme_on_primary_container")
     val errorColor by animateColorAsState(AurisColors.WarningAmber, TransitionSpec, label = "theme_error")
     val errorContainer by animateColorAsState(AurisColors.WarningContainer, TransitionSpec, label = "theme_error_container")
-    val scrimColor by animateColorAsState(Color(0xCC000000), TransitionSpec, label = "theme_scrim")
+    val scrimColor by animateColorAsState(Color(0xCC050508), TransitionSpec, label = "theme_scrim")
 
     AurisColors.animatedPalette = AurisPalette(
         canvasTop = canvasTop,
@@ -70,7 +71,8 @@ fun AurisTheme(
         tertiary = tertiaryText,
         faint = faint,
         surface = cardSurface,
-        surfaceRaised = opaqueSurface,
+        surfaceVariant = pillVariantSurface,
+        surfaceRaised = opaqueSheetSurface,
         hairline = outline,
         edge = outlineVariant,
         glassTint = cardSurface,
@@ -83,40 +85,34 @@ fun AurisTheme(
         isLight = false,
     )
 
-    // Keep Material 3 dialogs, menus, and bottom sheets cleanly opaque (#141012 / #121216)
-    val onPrimaryColor = if (activeTheme == AurisPaletteTheme.AMOLED_GHOST) {
-        Color(0xFF000000)
-    } else {
-        Color.White
-    }
     val colorScheme = darkColorScheme(
         primary = primary,
-        onPrimary = onPrimaryColor,
+        onPrimary = AurisColors.OnAlyaAccent,
         primaryContainer = primaryContainer,
         onPrimaryContainer = onPrimaryContainer,
         secondary = secondary,
-        onSecondary = Color.Black,
-        secondaryContainer = opaqueSurface,
+        onSecondary = AurisColors.OnAlyaAccent,
+        secondaryContainer = pillVariantSurface,
         onSecondaryContainer = onSurface,
-        tertiary = secondary,
-        onTertiary = Color.Black,
-        tertiaryContainer = opaqueSurface,
+        tertiary = AurisColors.AlyaFrostBlue,
+        onTertiary = AurisColors.OnAlyaAccent,
+        tertiaryContainer = pillVariantSurface,
         onTertiaryContainer = onSurface,
         background = background,
         onBackground = onBackground,
-        surface = opaqueSurface,
+        surface = opaqueSheetSurface,
         onSurface = onSurface,
-        surfaceVariant = opaqueSurface,
+        surfaceVariant = pillVariantSurface,
         onSurfaceVariant = onSurfaceVariant,
         surfaceContainerLowest = background,
-        surfaceContainerLow = opaqueSurface,
-        surfaceContainer = opaqueSurface,
-        surfaceContainerHigh = opaqueSurface,
-        surfaceContainerHighest = opaqueSurface,
+        surfaceContainerLow = opaqueSheetSurface,
+        surfaceContainer = opaqueSheetSurface,
+        surfaceContainerHigh = opaqueSheetSurface,
+        surfaceContainerHighest = opaqueSheetSurface,
         outline = outline,
         outlineVariant = outlineVariant,
         error = errorColor,
-        onError = Color.Black,
+        onError = AurisColors.OnAlyaAccent,
         errorContainer = errorContainer,
         onErrorContainer = AurisColors.WarningAmber,
         scrim = scrimColor,

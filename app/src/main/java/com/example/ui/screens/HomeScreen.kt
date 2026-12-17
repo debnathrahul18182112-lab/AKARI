@@ -23,7 +23,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
@@ -88,7 +87,7 @@ fun HomeScreen(
     onOpenBrowse: (String, String?, String) -> Unit,
     onOpenCharts: () -> Unit,
     onOpenMoods: () -> Unit,
-    onOpenTheme: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onOpenTheme: () -> Unit = {},
     onOpenSearch: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
 ) {
@@ -145,18 +144,6 @@ fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                IconButton(
-                    onClick = onOpenTheme,
-                    modifier = Modifier
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        .testTag("top_wallpaper_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Palette,
-                        contentDescription = "Theme and wallpapers",
-                        tint = AurisColors.Ink,
-                    )
-                }
                 IconButton(
                     onClick = onOpenSearch,
                     modifier = Modifier

@@ -6,7 +6,10 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.os.Bundle
+import android.webkit.CookieManager
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
@@ -16,6 +19,7 @@ import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
 import com.example.remote.EclipseRemoteManager
+import com.example.ytmusic.YtWebSession
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
@@ -181,6 +185,65 @@ object GoogleAccountSyncHelper {
     fun formatSha1Preview(fullSha1: String): String {
         if (fullSha1 == "Unavailable" || fullSha1.length <= 17) return fullSha1
         return "${fullSha1.take(14)}…"
+    }
+
+    private const val YT_MUSIC_URL = "https://music.youtube.com"
+    private const val EXTRA_CUSTOM_TABS_SESSION = "android.support.customtabs.extra.SESSION"
+    private const val EXTRA_CUSTOM_TABS_TOOLBAR_COLOR = "android.support.customtabs.extra.TOOLBAR_COLOR"
+    private const val EXTRA_CUSTOM_TABS_TITLE_VISIBILITY = "android.support.customtabs.extra.TITLE_VISIBILITY"
+
+    fun readExistingYtCookies(): String? {
+        return runCatching {
+            val manager = CookieManager.getInstance()
+            val raw = listOf(
+                manager.getCookie(YT_MUSIC_URL),
+                manager.getCookie("https://www.youtube.com"),
+                manager.getCookie("https://accounts.google.com"),
+            )
+                .filterNotNull()
+                .filter { it.isNotBlank() }
+                .joinToString("; ")
+                .trim()
+            if (raw.isNotBlank() && YtWebSession.parse(raw) != null) raw else null
+        }.getOrNull()
+    }
+
+    fun openYouTubeMusicCustomTab(context: Context): Boolean {
+        return runCatching {
+            val pm = context.packageManager
+            val probeIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com"))
+            val externalPackages = pm.queryIntentActivities(probeIntent, PackageManager.MATCH_DEFAULT_ONLY)
+                .mapNotNull { it.activityInfo?.packageName }
+                .filter { it != context.packageName }
+                .distinct()
+            val targetPackage = when {
+                "com.android.chrome" in externalPackages -> "com.android.chrome"
+                "com.chrome.beta" in externalPackages -> "com.chrome.beta"
+                "com.chrome.dev" in externalPackages -> "com.chrome.dev"
+                "org.mozilla.firefox" in externalPackages -> "org.mozilla.firefox"
+                "com.sec.android.app.sbrowser" in externalPackages -> "com.sec.android.app.sbrowser"
+                "com.brave.browser" in externalPackages -> "com.brave.browser"
+                else -> externalPackages.firstOrNull()
+            }
+
+            val customTabIntent = Intent(Intent.ACTION_VIEW, Uri.parse(YT_MUSIC_URL)).apply {
+                putExtras(
+                    Bundle().apply {
+                        putBinder(EXTRA_CUSTOM_TABS_SESSION, null)
+                        putInt(EXTRA_CUSTOM_TABS_TOOLBAR_COLOR, 0xFF0B0C12.toInt())
+                        putInt(EXTRA_CUSTOM_TABS_TITLE_VISIBILITY, 1)
+                    },
+                )
+                if (!targetPackage.isNullOrBlank()) {
+                    setPackage(targetPackage)
+                }
+                if (context !is Activity) {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            }
+            context.startActivity(customTabIntent)
+            true
+        }.getOrElse { false }
     }
 
     private tailrec fun Context.findActivity(): Activity? = when (this) {

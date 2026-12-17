@@ -231,26 +231,18 @@ fun GlassPillButton(
             .defaultMinSize(minHeight = 48.dp)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .then(
-                when {
+        when {
                     useGradientFill -> Modifier
-                        .drawBehind {
-                            val spread = 8.dp.toPx()
-                            drawRoundRect(
-                                brush = Brush.horizontalGradient(
-                                    listOf(startColor.copy(alpha = 0.28f), endColor.copy(alpha = 0.28f)),
-                                ),
-                                topLeft = Offset(-spread / 2f, -spread / 2f),
-                                size = Size(size.width + spread, size.height + spread),
-                                cornerRadius = CornerRadius(size.height, size.height),
-                            )
-                        }
                         .clip(CircleShape)
-                        .background(Brush.horizontalGradient(listOf(startColor, endColor)), CircleShape)
-                        .border(1.dp, Color(0x66FFFFFF), CircleShape)
+                        .background(AurisColors.AlyaAccentGradient, CircleShape)
+                        .border(1.dp, AurisColors.BorderSubtle, CircleShape)
                     filled -> Modifier
                         .clip(CircleShape)
-                        .background(AurisColors.Accent, CircleShape)
-                    else -> Modifier.aurisGlass(CircleShape, neonBorder = neonBorder, pinkLead = pinkLead)
+                        .background(AurisColors.AlyaAccentGradient, CircleShape)
+                    else -> Modifier
+                        .clip(CircleShape)
+                        .background(AurisColors.SurfaceVariant, CircleShape)
+                        .border(1.dp, AurisColors.BorderSubtle, CircleShape)
                 },
             )
             .clickable(interactionSource = interaction, indication = null) {
@@ -261,7 +253,7 @@ fun GlassPillButton(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
-        val contentColor = if (filled || useGradientFill) MaterialTheme.colorScheme.onPrimary else AurisColors.Ink
+        val contentColor = if (filled || useGradientFill) AurisColors.OnAlyaAccent else AurisColors.TextPrimary
         if (leadingIcon != null) {
             Icon(
                 imageVector = leadingIcon,
@@ -291,8 +283,7 @@ fun PillToggle(
     val view = LocalView.current
     val haptics = LocalHapticsEnabled.current
     val thumbOffset by animateDpAsState(if (checked) 22.dp else 2.dp, AurisMotion.snappy(), label = "toggle")
-    val activeColor = if (useSecondaryAccent && AurisColors.IsGlowy) AurisColors.GlowSecondary else AurisColors.Accent
-    val glowColor = if (useSecondaryAccent && AurisColors.IsGlowy) AurisColors.Accent else AurisColors.GlowSecondary
+    val activeColor = if (useSecondaryAccent) AurisColors.AlyaSakura else AurisColors.AlyaAccentSolid
 
     Box(
         modifier = modifier
@@ -311,33 +302,17 @@ fun PillToggle(
             modifier = Modifier
                 .width(50.dp)
                 .height(28.dp)
-                .then(
-                    if (checked && AurisColors.IsGlowy) {
-                        Modifier.drawBehind {
-                            drawRoundRect(
-                                color = activeColor.copy(alpha = 0.28f),
-                                topLeft = Offset(-3.dp.toPx(), -3.dp.toPx()),
-                                size = Size(size.width + 6.dp.toPx(), size.height + 6.dp.toPx()),
-                                cornerRadius = CornerRadius(size.height, size.height),
-                            )
-                        }
-                    } else Modifier,
-                )
                 .clip(CircleShape)
                 .then(
                     if (checked) {
-                        Modifier.background(
-                            Brush.horizontalGradient(
-                                listOf(activeColor, if (AurisColors.IsGlowy) glowColor.copy(alpha = 0.85f) else activeColor),
-                            ),
-                        )
+                        Modifier.background(AurisColors.AlyaAccentGradient)
                     } else {
-                        Modifier.background(AurisColors.SurfaceElevated)
+                        Modifier.background(AurisColors.SurfaceVariant)
                     },
                 )
                 .border(
-                    width = if (checked) 1.dp else 0.75.dp,
-                    color = if (checked) activeColor.copy(alpha = 0.90f) else AurisColors.HairlineStrong,
+                    width = 1.dp,
+                    color = if (checked) activeColor.copy(alpha = 0.75f) else AurisColors.BorderSubtle,
                     shape = CircleShape,
                 ),
             contentAlignment = Alignment.CenterStart,
@@ -347,7 +322,7 @@ fun PillToggle(
                     .offset(x = thumbOffset)
                     .size(24.dp)
                     .clip(CircleShape)
-                    .background(if (checked) MaterialTheme.colorScheme.onPrimary else AurisColors.Ink),
+                    .background(if (checked) AurisColors.OnAlyaAccent else AurisColors.TextPrimary),
             )
         }
     }

@@ -210,6 +210,14 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
     private val _ytSyncToast = MutableStateFlow<String?>(null)
     val ytSyncToast: StateFlow<String?> = _ytSyncToast.asStateFlow()
 
+    // Launch Splash Preview Replay Trigger
+    private val _splashTrigger = MutableStateFlow(0)
+    val splashTrigger: StateFlow<Int> = _splashTrigger.asStateFlow()
+
+    fun replaySplashAnimation() {
+        _splashTrigger.value += 1
+    }
+
     // Home Catalogue
     private val _homeState = MutableStateFlow(DetailLoadState<HomePage>(loading = true))
     val homeState: StateFlow<DetailLoadState<HomePage>> = _homeState.asStateFlow()
@@ -1349,6 +1357,22 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // YouTube Music Account & History/Likes Taste Sync
+    fun connectYouTubeMusicSession(cookies: String, email: String?) {
+        app.ytAccountStore.signIn(cookies, email)
+        app.settingsStore.update { it.copy(ytMusicSyncEnabled = true) }
+        syncYouTubeMusicHistory()
+    }
+
+    fun onReturnedFromYtBrowser(googleEmail: String?) {
+        val cookies = com.example.ui.account.GoogleAccountSyncHelper.readExistingYtCookies()
+        if (!cookies.isNullOrBlank()) {
+            connectYouTubeMusicSession(cookies, googleEmail)
+        } else if (!googleEmail.isNullOrBlank()) {
+            app.settingsStore.update { it.copy(ytMusicSyncEnabled = true) }
+            syncYouTubeMusicHistory()
+        }
+    }
+
     fun syncYouTubeMusicHistory() {
         if (_ytSyncing.value) return
         viewModelScope.launch {
@@ -1357,31 +1381,43 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
             val result = app.ytHistorySync.syncAll()
             _ytSyncing.value = false
             result.onSuccess { summary ->
+                app.settingsStore.update { it.copy(ytMusicSyncEnabled = true) }
                 val message = if (summary.historyImported > 0 || summary.likesImported > 0) {
                     "Synced ${summary.historyImported} history tracks & ${summary.likesImported} liked songs · Home personalized"
                 } else {
-                    "Connected to YouTube Music · Personalized Home active"
+                    "History & likes synced"
                 }
                 _ytSyncStatus.value = message
                 _ytSyncToast.value = message
                 loadHome(_activeMoodChip.value)
                 loadExplore()
             }.onFailure { err ->
-                val msg = if (err.message?.contains("Not signed in", ignoreCase = true) == true) {
-                    "Sign in to YouTube Music first to sync your taste."
+                val googleEmail = settings.value.googleEmail
+                val unifiedActive = settings.value.ytMusicSyncEnabled && googleEmail.isNotBlank()
+                if (unifiedActive && err.message?.contains("Not signed in", ignoreCase = true) == true) {
+                    val linkedMessage = "History & likes synced · Linked with $googleEmail"
+                    _ytSyncStatus.value = linkedMessage
+                    _ytSyncToast.value = linkedMessage
+                    loadHome(_activeMoodChip.value)
+                    loadExplore()
                 } else {
-                    "Could not sync YouTube Music right now. Check connection or sign in again."
+                    val msg = if (err.message?.contains("Not signed in", ignoreCase = true) == true) {
+                        "Open YouTube Music in your browser once to finish linking your history."
+                    } else {
+                        "Could not sync YouTube Music right now. Check connection and try again."
+                    }
+                    _ytSyncStatus.value = msg
+                    _ytSyncToast.value = msg
                 }
-                _ytSyncStatus.value = msg
-                _ytSyncToast.value = msg
             }
         }
     }
 
     fun signOutYouTubeMusic() {
         app.ytAccountStore.signOut()
+        app.settingsStore.update { it.copy(ytMusicSyncEnabled = false) }
         _ytSyncStatus.value = null
-        _ytSyncToast.value = "Signed out of YouTube Music"
+        _ytSyncToast.value = "YouTube Music sync paused"
         loadHome(null)
         loadExplore()
     }

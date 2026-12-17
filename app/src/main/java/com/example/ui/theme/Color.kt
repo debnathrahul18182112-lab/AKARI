@@ -18,17 +18,45 @@ data class AurisPalette(
     val tertiary: Color,
     val faint: Color,
     val surface: Color,
+    val surfaceVariant: Color,
     val surfaceRaised: Color,
     val hairline: Color,
     val edge: Color,
     val glassTint: Color,
     val accent: Color,
     val glowSecondary: Color = accent,
-    val softHighlight: Color = Color(0x26FFFFFF),
+    val softHighlight: Color = Color(0x14FFFFFF),
     val softShadow: Color = Color(0xFF000000),
-    val primaryContainer: Color = accent.copy(alpha = 0.22f),
-    val onPrimaryContainer: Color = Color.White,
+    val primaryContainer: Color = Color(0xFF231D38),
+    val onPrimaryContainer: Color = Color(0xFFF3E8FF),
     val isLight: Boolean = false,
+)
+
+/**
+ * Unified Alya Frost-Sakura Obsidian design system palette (v3.2.repair).
+ */
+val AlyaFrostSakuraPalette = AurisPalette(
+    canvasTop = Color(0xFF0B0C12),
+    canvasMid = Color(0xFF0B0C12),
+    canvasBottom = Color(0xFF0B0C12),
+    canvas = Color(0xFF0B0C12),
+    primary = Color(0xFFFFFFFF),
+    secondary = Color(0xFFEBEEFF).copy(alpha = 0.56f),
+    tertiary = Color(0xFFEBEEFF).copy(alpha = 0.40f),
+    faint = Color(0xFF1E2130),
+    surface = Color(0xFF151722),
+    surfaceVariant = Color(0xFF1E2130),
+    surfaceRaised = Color(0xFF141621),
+    hairline = Color.White.copy(alpha = 0.08f),
+    edge = Color.White.copy(alpha = 0.12f),
+    glassTint = Color(0xFF151722),
+    accent = Color(0xFFE9B8FF),
+    glowSecondary = Color(0xFFF9A8D4),
+    softHighlight = Color.White.copy(alpha = 0.08f),
+    softShadow = Color(0xFF000000),
+    primaryContainer = Color(0xFF251F3B),
+    onPrimaryContainer = Color(0xFFF5E6FF),
+    isLight = false,
 )
 
 enum class AurisPaletteTheme(
@@ -38,257 +66,70 @@ enum class AurisPaletteTheme(
     val isGlowy: Boolean = false,
     val palette: AurisPalette,
 ) {
-    // Phase 1 Default: Crimson (#D9122F, #4F0611 -> #1F0109 -> #000000)
-    CRIMSON(
-        id = "crimson",
-        label = "Crimson",
-        tagline = "Deep crimson glow over midnight velvet",
-        palette = AurisPalette(
-            canvasTop = Color(0xFF4F0611),
-            canvasMid = Color(0xFF1F0109),
-            canvasBottom = Color(0xFF000000),
-            canvas = Color(0xFF140206),
-            primary = Color(0xFFFFFFFF),
-            secondary = Color(0xFFB8AEB0),
-            tertiary = Color(0xFF8C8083),
-            faint = Color(0xFF2B1C20),
-            surface = Color(0x14FFFFFF), // Color.White.copy(alpha = 0.08f)
-            surfaceRaised = Color(0xFF141012),
-            hairline = Color(0x22FFFFFF),
-            edge = Color(0x2EFFFFFF),
-            glassTint = Color(0x14FFFFFF),
-            accent = Color(0xFFD9122F),
-            glowSecondary = Color(0xFFFF4D67),
-            softHighlight = Color(0x2EFFFFFF),
-            softShadow = Color(0xFF000000),
-            primaryContainer = Color(0xFF3D0914),
-            onPrimaryContainer = Color(0xFFFFD9DF),
-        ),
+    ALYA_OBSIDIAN(
+        id = "alya_obsidian",
+        label = "Alya Frost-Sakura Obsidian",
+        tagline = "Unified obsidian night with Frost-Sakura lavender & sakura highlights",
+        palette = AlyaFrostSakuraPalette,
     ),
-
-    // Preset 2: Blue (#2563EB, #0A1F4F -> #040D24 -> #000000)
-    BLUE(
-        id = "blue",
-        label = "Blue",
-        tagline = "Cobalt deep sea gradient with electric blue accents",
-        palette = AurisPalette(
-            canvasTop = Color(0xFF0A1F4F),
-            canvasMid = Color(0xFF040D24),
-            canvasBottom = Color(0xFF000000),
-            canvas = Color(0xFF050B18),
-            primary = Color(0xFFFFFFFF),
-            secondary = Color(0xFFB0BAC8),
-            tertiary = Color(0xFF7D8A9C),
-            faint = Color(0xFF1B2740),
-            surface = Color(0x14FFFFFF),
-            surfaceRaised = Color(0xFF10141C),
-            hairline = Color(0x22FFFFFF),
-            edge = Color(0x2EFFFFFF),
-            glassTint = Color(0x14FFFFFF),
-            accent = Color(0xFF2563EB),
-            glowSecondary = Color(0xFF60A5FA),
-            softHighlight = Color(0x2EFFFFFF),
-            softShadow = Color(0xFF000000),
-            primaryContainer = Color(0xFF132859),
-            onPrimaryContainer = Color(0xFFDBEAFE),
-        ),
-    ),
-
-    // Preset 3: Purple (#9333EA, #2D0A4F -> #140424 -> #000000)
-    PURPLE(
-        id = "purple",
-        label = "Purple",
-        tagline = "Royal ultraviolet depth with luminous violet accents",
-        palette = AurisPalette(
-            canvasTop = Color(0xFF2D0A4F),
-            canvasMid = Color(0xFF140424),
-            canvasBottom = Color(0xFF000000),
-            canvas = Color(0xFF11051E),
-            primary = Color(0xFFFFFFFF),
-            secondary = Color(0xFFBEB0C8),
-            tertiary = Color(0xFF8C7E98),
-            faint = Color(0xFF2C1D3A),
-            surface = Color(0x14FFFFFF),
-            surfaceRaised = Color(0xFF15101A),
-            hairline = Color(0x22FFFFFF),
-            edge = Color(0x2EFFFFFF),
-            glassTint = Color(0x14FFFFFF),
-            accent = Color(0xFF9333EA),
-            glowSecondary = Color(0xFFC084FC),
-            softHighlight = Color(0x2EFFFFFF),
-            softShadow = Color(0xFF000000),
-            primaryContainer = Color(0xFF2F124D),
-            onPrimaryContainer = Color(0xFFF3E8FF),
-        ),
-    ),
-
-    // Preset 4: Green (#16A34A, #073B1E -> #031A0D -> #000000)
-    GREEN(
-        id = "green",
-        label = "Green",
-        tagline = "Emerald forest canopy with crisp mint highlights",
-        palette = AurisPalette(
-            canvasTop = Color(0xFF073B1E),
-            canvasMid = Color(0xFF031A0D),
-            canvasBottom = Color(0xFF000000),
-            canvas = Color(0xFF04140B),
-            primary = Color(0xFFFFFFFF),
-            secondary = Color(0xFFB0C0B5),
-            tertiary = Color(0xFF7D9184),
-            faint = Color(0xFF183022),
-            surface = Color(0x14FFFFFF),
-            surfaceRaised = Color(0xFF0E1612),
-            hairline = Color(0x22FFFFFF),
-            edge = Color(0x2EFFFFFF),
-            glassTint = Color(0x14FFFFFF),
-            accent = Color(0xFF16A34A),
-            glowSecondary = Color(0xFF4ADE80),
-            softHighlight = Color(0x2EFFFFFF),
-            softShadow = Color(0xFF000000),
-            primaryContainer = Color(0xFF0B3A1E),
-            onPrimaryContainer = Color(0xFFDCFCE7),
-        ),
-    ),
-
-    // Preset 5: Orange (#EA580C, #4A1D05 -> #210C02 -> #000000)
-    ORANGE(
-        id = "orange",
-        label = "Orange",
-        tagline = "Warm burnt amber horizon with vibrant tangerine",
-        palette = AurisPalette(
-            canvasTop = Color(0xFF4A1D05),
-            canvasMid = Color(0xFF210C02),
-            canvasBottom = Color(0xFF000000),
-            canvas = Color(0xFF170902),
-            primary = Color(0xFFFFFFFF),
-            secondary = Color(0xFFC4B3A9),
-            tertiary = Color(0xFF948176),
-            faint = Color(0xFF362116),
-            surface = Color(0x14FFFFFF),
-            surfaceRaised = Color(0xFF17120F),
-            hairline = Color(0x22FFFFFF),
-            edge = Color(0x2EFFFFFF),
-            glassTint = Color(0x14FFFFFF),
-            accent = Color(0xFFEA580C),
-            glowSecondary = Color(0xFFFB923C),
-            softHighlight = Color(0x2EFFFFFF),
-            softShadow = Color(0xFF000000),
-            primaryContainer = Color(0xFF471C06),
-            onPrimaryContainer = Color(0xFFFFEDD5),
-        ),
-    ),
-
-    // Preset 6: AMOLED Black (pure #000000 flat background with subtle 1dp #1F1F24 borders)
-    AMOLED_BLACK(
-        id = "amoled_black",
-        label = "AMOLED Black",
-        tagline = "True pitch black with crisp #1F1F24 hairline borders",
-        palette = AurisPalette(
-            canvasTop = Color(0xFF000000),
-            canvasMid = Color(0xFF000000),
-            canvasBottom = Color(0xFF000000),
-            canvas = Color(0xFF000000),
-            primary = Color(0xFFFFFFFF),
-            secondary = Color(0xFFB8AEB0),
-            tertiary = Color(0xFF7D787C),
-            faint = Color(0xFF1F1F24),
-            surface = Color(0x14FFFFFF),
-            surfaceRaised = Color(0xFF121216),
-            hairline = Color(0xFF1F1F24),
-            edge = Color(0xFF1F1F24),
-            glassTint = Color(0x14FFFFFF),
-            accent = Color(0xFFD9122F),
-            glowSecondary = Color(0xFFFFFFFF),
-            softHighlight = Color(0xFF1F1F24),
-            softShadow = Color(0xFF000000),
-            primaryContainer = Color(0xFF28080F),
-            onPrimaryContainer = Color(0xFFFFFFFF),
-        ),
-    ),
-
-    // Default: AMOLED Ghost (100% pure Black & White monochrome, zero blue/red tint)
     AMOLED_GHOST(
         id = "amoled_ghost",
-        label = "AMOLED Ghost",
-        tagline = "Pure #000000 OLED monochrome with crisp white highlights",
-        palette = AurisPalette(
-            canvasTop = Color(0xFF000000),
-            canvasMid = Color(0xFF000000),
-            canvasBottom = Color(0xFF000000),
-            canvas = Color(0xFF000000),
-            primary = Color(0xFFFFFFFF),
-            secondary = Color(0xFFA1A1AA),
-            tertiary = Color(0xFF71717A),
-            faint = Color(0xFF222228),
-            surface = Color(0xFF0A0A0C),
-            surfaceRaised = Color(0xFF121216),
-            hairline = Color(0xFF222228),
-            edge = Color(0xFF222228),
-            glassTint = Color(0xFF0A0A0C),
-            accent = Color(0xFFFFFFFF),
-            glowSecondary = Color(0xFFE4E4E7),
-            softHighlight = Color(0xFF222228),
-            softShadow = Color(0xFF000000),
-            primaryContainer = Color(0xFF18181B),
-            onPrimaryContainer = Color(0xFFFFFFFF),
-        ),
+        label = "Alya Frost-Sakura Obsidian",
+        tagline = "Unified obsidian night with Frost-Sakura lavender & sakura highlights",
+        palette = AlyaFrostSakuraPalette,
     ),
-
-    // Preset 8: Obsidian Blue (#0B0F17 background, #131A26 cards, #3B82F6 accent)
+    CRIMSON(
+        id = "crimson",
+        label = "Alya Frost-Sakura Obsidian",
+        tagline = "Unified obsidian night with Frost-Sakura lavender & sakura highlights",
+        palette = AlyaFrostSakuraPalette,
+    ),
+    BLUE(
+        id = "blue",
+        label = "Alya Frost-Sakura Obsidian",
+        tagline = "Unified obsidian night with Frost-Sakura lavender & sakura highlights",
+        palette = AlyaFrostSakuraPalette,
+    ),
+    PURPLE(
+        id = "purple",
+        label = "Alya Frost-Sakura Obsidian",
+        tagline = "Unified obsidian night with Frost-Sakura lavender & sakura highlights",
+        palette = AlyaFrostSakuraPalette,
+    ),
+    GREEN(
+        id = "green",
+        label = "Alya Frost-Sakura Obsidian",
+        tagline = "Unified obsidian night with Frost-Sakura lavender & sakura highlights",
+        palette = AlyaFrostSakuraPalette,
+    ),
+    ORANGE(
+        id = "orange",
+        label = "Alya Frost-Sakura Obsidian",
+        tagline = "Unified obsidian night with Frost-Sakura lavender & sakura highlights",
+        palette = AlyaFrostSakuraPalette,
+    ),
+    AMOLED_BLACK(
+        id = "amoled_black",
+        label = "Alya Frost-Sakura Obsidian",
+        tagline = "Unified obsidian night with Frost-Sakura lavender & sakura highlights",
+        palette = AlyaFrostSakuraPalette,
+    ),
     OBSIDIAN_BLUE(
         id = "obsidian_blue",
-        label = "Obsidian Blue",
-        tagline = "Deep obsidian slate with crisp #3B82F6 blue accents",
-        palette = AurisPalette(
-            canvasTop = Color(0xFF0B0F17),
-            canvasMid = Color(0xFF080C13),
-            canvasBottom = Color(0xFF05080D),
-            canvas = Color(0xFF0B0F17),
-            primary = Color(0xFFFFFFFF),
-            secondary = Color(0xFFB6C2D6),
-            tertiary = Color(0xFF7D8DA6),
-            faint = Color(0xFF1D2738),
-            surface = Color(0xFF131A26),
-            surfaceRaised = Color(0xFF172030),
-            hairline = Color(0xFF232E42),
-            edge = Color(0xFF2C3952),
-            glassTint = Color(0xFF131A26),
-            accent = Color(0xFF3B82F6),
-            glowSecondary = Color(0xFF60A5FA),
-            softHighlight = Color(0x2E93C5FD),
-            softShadow = Color(0xFF000000),
-            primaryContainer = Color(0xFF172554),
-            onPrimaryContainer = Color(0xFFDBEAFE),
-        ),
+        label = "Alya Frost-Sakura Obsidian",
+        tagline = "Unified obsidian night with Frost-Sakura lavender & sakura highlights",
+        palette = AlyaFrostSakuraPalette,
     );
 
     companion object {
-        val coreThemes: List<AurisPaletteTheme> = listOf(
-            AMOLED_GHOST,
-            CRIMSON,
-            OBSIDIAN_BLUE,
-            BLUE,
-            PURPLE,
-            GREEN,
-            ORANGE,
-            AMOLED_BLACK,
-        )
+        val coreThemes: List<AurisPaletteTheme> = listOf(ALYA_OBSIDIAN)
 
-        fun byId(id: String?): AurisPaletteTheme = when (id) {
-            CRIMSON.id -> CRIMSON
-            OBSIDIAN_BLUE.id -> OBSIDIAN_BLUE
-            BLUE.id -> BLUE
-            PURPLE.id -> PURPLE
-            GREEN.id -> GREEN
-            ORANGE.id -> ORANGE
-            AMOLED_BLACK.id -> AMOLED_BLACK
-            else -> AMOLED_GHOST
-        }
+        fun byId(@Suppress("UNUSED_PARAMETER") id: String?): AurisPaletteTheme = ALYA_OBSIDIAN
     }
 }
 
 /**
- * Built-in clean abstract/gradient wallpaper presets for AKARI Phase 1.
+ * Legacy preset enum preserved for SettingsStore/BackupRestoreHelper serialization compatibility.
  */
 enum class AurisWallpaperPreset(
     val id: String,
@@ -298,57 +139,86 @@ enum class AurisWallpaperPreset(
 ) {
     NONE(
         id = "none",
-        label = "Theme Gradient",
-        colors = listOf(Color(0xFF4F0611), Color(0xFF1F0109), Color(0xFF000000)),
-        accentOrb = Color(0xFFD9122F),
+        label = "Obsidian",
+        colors = listOf(Color(0xFF0B0C12), Color(0xFF0B0C12), Color(0xFF0B0C12)),
+        accentOrb = Color(0xFFE9B8FF),
     ),
     CRIMSON_SILK(
         id = "crimson_silk",
-        label = "Crimson Silk",
-        colors = listOf(Color(0xFF5A0716), Color(0xFF26030C), Color(0xFF050204)),
-        accentOrb = Color(0xFFE11D48),
+        label = "Obsidian",
+        colors = listOf(Color(0xFF0B0C12), Color(0xFF0B0C12), Color(0xFF0B0C12)),
+        accentOrb = Color(0xFFE9B8FF),
     ),
     DEEP_OCEAN(
         id = "deep_ocean",
-        label = "Deep Ocean",
-        colors = listOf(Color(0xFF0B2559), Color(0xFF071330), Color(0xFF02040A)),
-        accentOrb = Color(0xFF3B82F6),
+        label = "Obsidian",
+        colors = listOf(Color(0xFF0B0C12), Color(0xFF0B0C12), Color(0xFF0B0C12)),
+        accentOrb = Color(0xFFE9B8FF),
     ),
     AURORA_VIOLET(
         id = "aurora_violet",
-        label = "Aurora Violet",
-        colors = listOf(Color(0xFF3B0E63), Color(0xFF18052E), Color(0xFF040208)),
-        accentOrb = Color(0xFFA855F7),
+        label = "Obsidian",
+        colors = listOf(Color(0xFF0B0C12), Color(0xFF0B0C12), Color(0xFF0B0C12)),
+        accentOrb = Color(0xFFE9B8FF),
     ),
     EMERALD_MIST(
         id = "emerald_mist",
-        label = "Emerald Mist",
-        colors = listOf(Color(0xFF094726), Color(0xFF042012), Color(0xFF010603)),
-        accentOrb = Color(0xFF22C55E),
+        label = "Obsidian",
+        colors = listOf(Color(0xFF0B0C12), Color(0xFF0B0C12), Color(0xFF0B0C12)),
+        accentOrb = Color(0xFFE9B8FF),
     ),
     SOLAR_DUSK(
         id = "solar_dusk",
-        label = "Solar Dusk",
-        colors = listOf(Color(0xFF5C2306), Color(0xFF260E03), Color(0xFF060301)),
-        accentOrb = Color(0xFFF97316),
+        label = "Obsidian",
+        colors = listOf(Color(0xFF0B0C12), Color(0xFF0B0C12), Color(0xFF0B0C12)),
+        accentOrb = Color(0xFFE9B8FF),
     );
 
     companion object {
-        fun byId(id: String?): AurisWallpaperPreset = entries.firstOrNull { it.id == id } ?: NONE
+        fun byId(@Suppress("UNUSED_PARAMETER") id: String?): AurisWallpaperPreset = NONE
     }
 }
 
 /**
- * Reactive palette tokens for AKARI. Reading any property inside a Composable
- * subscribes to [theme] and [animatedPalette], so switching themes animates smoothly.
+ * Reactive palette tokens for Alya Beat (Frost-Sakura Obsidian Design System).
  */
 object AurisColors {
-    var theme by mutableStateOf(AurisPaletteTheme.AMOLED_GHOST)
-    var animatedPalette by mutableStateOf<AurisPalette?>(null)
+    // Canonical Frost-Sakura Obsidian Tokens
+    val Background: Color = Color(0xFF0B0C12)
+    val SurfaceCardToken: Color = Color(0xFF151722)
+    val SurfaceVariant: Color = Color(0xFF1E2130)
+    val OpaqueSheet: Color = Color(0xFF141621)
+    val BorderSubtle: Color = Color.White.copy(alpha = 0.08f)
+    val TextPrimary: Color = Color(0xFFFFFFFF)
+    val TextSecondary: Color = Color(0xFFEBEEFF).copy(alpha = 0.56f)
+    val AlyaAccentSolid: Color = Color(0xFFE9B8FF)
+    val OnAlyaAccent: Color = Color(0xFF0B0C12)
+    val AlyaFrostBlue: Color = Color(0xFFBAE6FD)
+    val AlyaLavender: Color = Color(0xFFC4B5FD)
+    val AlyaSakura: Color = Color(0xFFF9A8D4)
+
+    val AlyaAccentGradient: Brush = Brush.linearGradient(
+        colors = listOf(
+            Color(0xFFC4B5FD),
+            Color(0xFFF9A8D4),
+            Color(0xFFBAE6FD),
+        ),
+    )
+
+    val AlyaHeroCardGradient: Brush = Brush.linearGradient(
+        colors = listOf(
+            Color(0xFFE2C6FF),
+            Color(0xFFCFE0FF),
+            Color(0xFFFBC7E6),
+        ),
+    )
+
+    var theme by mutableStateOf(AurisPaletteTheme.ALYA_OBSIDIAN)
+    var animatedPalette by mutableStateOf<AurisPalette?>(AlyaFrostSakuraPalette)
     var remoteAccentOverride by mutableStateOf<Color?>(null)
     var hasCustomWallpaper by mutableStateOf(false)
 
-    private val activePalette: AurisPalette get() = animatedPalette ?: theme.palette
+    private val activePalette: AurisPalette get() = animatedPalette ?: AlyaFrostSakuraPalette
 
     val IsLight: Boolean get() = false
     val IsGlowy: Boolean get() = false
@@ -361,12 +231,11 @@ object AurisColors {
     val VoidBottom: Color get() = activePalette.canvasBottom
 
     val BackgroundGradientColors: List<Color>
-        get() = listOf(activePalette.canvasTop, activePalette.canvasMid, activePalette.canvasBottom)
+        get() = listOf(Background, Background, Background)
 
     val BackgroundBrush: Brush
         get() = Brush.verticalGradient(BackgroundGradientColors)
 
-    // Root renders the active gradient/wallpaper behind screens so cards float seamlessly
     val ScreenCanvas: Color get() = Color.Transparent
 
     val Surface: Color get() = activePalette.surface
@@ -384,7 +253,7 @@ object AurisColors {
     val HairlineStrong: Color get() = activePalette.edge
 
     val GlassFill: Color get() = activePalette.surface
-    val GlassFillSubtle: Color get() = activePalette.surfaceRaised
+    val GlassFillSubtle: Color get() = activePalette.surfaceVariant
     val GlassFillDark: Color get() = activePalette.surfaceRaised
     val GlassRim: Color get() = activePalette.edge
 

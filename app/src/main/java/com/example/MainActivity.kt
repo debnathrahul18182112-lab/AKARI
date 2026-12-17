@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -34,7 +35,7 @@ class MainActivity : ComponentActivity() {
     private val pendingSharedLink = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        window.setBackgroundDrawable(ColorDrawable(Color.BLACK))
+        window.setBackgroundDrawable(ColorDrawable(0xFF0B0C12.toInt()))
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
@@ -72,18 +73,24 @@ class MainActivity : ComponentActivity() {
             }
 
             val splashDurationMs = remember {
-                EclipseRemoteManager.getVar("splash_duration_ms", "1200")
+                EclipseRemoteManager.getVar("splash_duration_ms", "2150")
                     .trim()
                     .toLongOrNull()
-                    ?.coerceIn(600L, 2500L)
-                    ?: 1200L
+                    ?.coerceIn(1400L, 2600L)
+                    ?: 2150L
             }
+            val splashTrigger by vm.splashTrigger.collectAsStateWithLifecycle()
             var showSplash by remember {
                 val shouldShow = !AurisApp.hasPlayedSplash &&
                     settings.splashAnimationEnabled &&
                     EclipseRemoteManager.isFeatureEnabled("splash_animation_enabled", true)
                 AurisApp.hasPlayedSplash = true
                 mutableStateOf(shouldShow)
+            }
+            LaunchedEffect(splashTrigger) {
+                if (splashTrigger > 0) {
+                    showSplash = true
+                }
             }
 
             AurisTheme(
@@ -96,16 +103,18 @@ class MainActivity : ComponentActivity() {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(androidx.compose.ui.graphics.Color.Black),
+                        .background(androidx.compose.ui.graphics.Color(0xFF0B0C12)),
                 ) {
                     MaintenanceGate {
                         AurisShell(vm = vm)
                     }
                     if (showSplash) {
-                        SplashOverlay(
-                            durationMs = splashDurationMs,
-                            onFinished = { showSplash = false },
-                        )
+                        key(splashTrigger) {
+                            SplashOverlay(
+                                durationMs = splashDurationMs,
+                                onFinished = { showSplash = false },
+                            )
+                        }
                     }
                 }
             }

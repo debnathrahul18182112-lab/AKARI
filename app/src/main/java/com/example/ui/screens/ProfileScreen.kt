@@ -48,7 +48,6 @@ import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.HorizontalDivider
@@ -111,7 +110,7 @@ fun ProfileScreen(
     onOpenArtist: (String, String) -> Unit,
     onPlayTrack: (Track, List<Track>) -> Unit,
     onTrackMore: (Track) -> Unit,
-    onOpenTheme: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onOpenTheme: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -175,18 +174,6 @@ fun ProfileScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                IconButton(
-                    onClick = onOpenTheme,
-                    modifier = Modifier
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        .testTag("top_wallpaper_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Palette,
-                        contentDescription = "Theme and wallpapers",
-                        tint = AurisColors.Ink,
-                    )
-                }
                 IconButton(
                     onClick = onOpenSettings,
                     modifier = Modifier

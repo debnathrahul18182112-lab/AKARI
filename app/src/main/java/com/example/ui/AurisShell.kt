@@ -1,19 +1,14 @@
 package com.example.ui
 
 import android.Manifest
-import android.app.Activity
 import android.content.pm.PackageManager
 import android.os.Build
 import android.view.HapticFeedbackConstants
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
-import coil.compose.AsyncImage
-import java.io.File
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -51,7 +46,6 @@ import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -60,6 +54,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -74,7 +69,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -82,11 +76,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.model.PlaybackState
 import com.example.model.PlaylistPage
 import com.example.remote.DynamicLabsScreen
-import com.example.ui.account.YtSignInActivity
+import com.example.ui.account.GoogleAccountSyncHelper
 import com.example.ui.design.AurisArtwork
 import com.example.ui.design.GlassCircleButton
 import com.example.ui.design.softSurface
@@ -115,12 +112,10 @@ import com.example.ui.screens.SpotifyBridgeOverlay
 import com.example.ui.screens.ThemeScreen
 import com.example.ui.screens.TrackMenuOverlay
 import com.example.ui.screens.UpdateAvailableOverlay
-import com.example.ui.screens.WallpaperBackdropLayer
 import com.example.ui.theme.AurisColors
 import com.example.ui.theme.AurisMotion
 import com.example.ui.theme.AurisPaletteTheme
 import com.example.ui.theme.AurisType
-import com.example.ui.theme.AurisWallpaperPreset
 import com.example.ui.theme.LocalHapticsEnabled
 import com.example.update.InAppUpdater
 import java.text.SimpleDateFormat
@@ -205,20 +200,6 @@ fun AurisShell(vm: AurisViewModel) {
         if (granted) vm.refreshLocalAudio()
     }
 
-    val wallpaperPickerLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickVisualMedia(),
-    ) { uri ->
-        if (uri != null) vm.saveCustomWallpaper(uri)
-    }
-
-    val ytSignInLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult(),
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            vm.syncYouTubeMusicHistory()
-        }
-    }
-
     val notifPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { /* MediaSession foreground notification displays once granted */ }
@@ -232,8 +213,34 @@ fun AurisShell(vm: AurisViewModel) {
         }
     }
 
+    var awaitingYtBrowserReturn by remember { mutableStateOf(false) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, settings.googleEmail) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && awaitingYtBrowserReturn) {
+                awaitingYtBrowserReturn = false
+                vm.onReturnedFromYtBrowser(settings.googleEmail.takeIf { it.isNotBlank() })
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     val launchYtSignIn = {
-        ytSignInLauncher.launch(YtSignInActivity.intent(context))
+        val existingCookies = GoogleAccountSyncHelper.readExistingYtCookies()
+        if (!existingCookies.isNullOrBlank()) {
+            vm.connectYouTubeMusicSession(
+                cookies = existingCookies,
+                email = settings.googleEmail.takeIf { it.isNotBlank() },
+            )
+        } else {
+            awaitingYtBrowserReturn = true
+            val opened = GoogleAccountSyncHelper.openYouTubeMusicCustomTab(context)
+            if (!opened) {
+                awaitingYtBrowserReturn = false
+                Toast.makeText(context, "Unable to open browser for YouTube Music", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     LaunchedEffect(settings.welcomeDone) {
@@ -257,16 +264,7 @@ fun AurisShell(vm: AurisViewModel) {
         audioPermLauncher.launch(perm)
     }
 
-    val pickWallpaper = {
-        wallpaperPickerLauncher.launch(
-            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-        )
-    }
-
-    val wallpaperFile = remember(settings.wallpaperPath) {
-        if (settings.wallpaperPath.isNotBlank()) File(settings.wallpaperPath).takeIf { it.exists() } else null
-    }
-    AurisColors.hasCustomWallpaper = wallpaperFile != null
+    AurisColors.hasCustomWallpaper = false
 
     if (!settings.welcomeDone) {
         OnboardingScreen(
@@ -277,28 +275,12 @@ fun AurisShell(vm: AurisViewModel) {
 
     val activeDetail = detailStack.lastOrNull()
     val currentTrackId = playback.currentTrack?.id
-    val activeWallpaperPreset = AurisWallpaperPreset.byId(settings.wallpaperPresetId)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(AurisColors.BackgroundBrush),
+            .background(AurisColors.Background),
     ) {
-        if (wallpaperFile != null) {
-            AsyncImage(
-                model = wallpaperFile,
-                contentDescription = "Custom wallpaper backdrop",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = settings.wallpaperDim.coerceIn(0.35f, 0.88f))),
-            )
-        } else if (activeWallpaperPreset != AurisWallpaperPreset.NONE) {
-            WallpaperBackdropLayer(presetId = activeWallpaperPreset.id)
-        }
         // Primary Content Canvas (Room or Detail Route)
         if (activeDetail != null) {
             when (activeDetail) {
@@ -454,7 +436,7 @@ fun AurisShell(vm: AurisViewModel) {
                     onOpenMusicFolders = { vm.openDetail(DetailRoute.MusicFolders) },
                     onOpenSpotifyBridge = vm::openSpotifyBridge,
                     onOpenLabs = { showLabs = true },
-                    onPickWallpaper = pickWallpaper,
+                    onPickWallpaper = {},
                     onClearWallpaper = vm::clearCustomWallpaper,
                     onToggleAutoMatchWallpaperTheme = vm::setAutoMatchWallpaperTheme,
                     onCheckUpdates = {
@@ -462,6 +444,7 @@ fun AurisShell(vm: AurisViewModel) {
                         InAppUpdater.checkForUpdates(context, force = true, manual = true)
                     },
                     onOpenUpdateSheet = { InAppUpdater.openUpdateSheet() },
+                    onReplaySplash = vm::replaySplashAnimation,
                     onUpdateSettings = vm::updateSettings,
                     onClearHistory = vm::clearHistory,
                     onClearSearches = vm::clearRecentSearches,
@@ -480,7 +463,7 @@ fun AurisShell(vm: AurisViewModel) {
                     onBack = { vm.popDetail() },
                     onSelectTheme = { themeId -> vm.updateSettings { it.copy(themeId = themeId) } },
                     onSelectWallpaperPreset = vm::selectWallpaperPreset,
-                    onPickCustomWallpaper = pickWallpaper,
+                    onPickCustomWallpaper = {},
                     onClearCustomWallpaper = vm::clearCustomWallpaper,
                     onToggleAutoMatchWallpaperTheme = vm::setAutoMatchWallpaperTheme,
                     onChangeWallpaperDim = { dim -> vm.updateSettings { it.copy(wallpaperDim = dim) } },
@@ -635,15 +618,6 @@ fun AurisShell(vm: AurisViewModel) {
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (activeDetail == null) {
-                            GlassCircleButton(
-                                icon = Icons.Rounded.Palette,
-                                contentDescription = "Theme and wallpapers",
-                                onClick = { vm.openDetail(DetailRoute.Theme) },
-                                size = 44.dp,
-                                testTag = "top_wallpaper_button",
-                            )
-                        }
                         GlassCircleButton(
                             icon = Icons.Rounded.Settings,
                             contentDescription = "Settings",
@@ -859,7 +833,8 @@ private fun MiniPlayerBar(
     } else 0f
     val arcBg = AurisColors.Hairline
     val arcAccent = AurisColors.Accent
-    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK
+    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK ||
+        AurisColors.theme == AurisPaletteTheme.ALYA_OBSIDIAN
     var verticalDrag by remember { mutableFloatStateOf(0f) }
 
     Row(
@@ -963,13 +938,13 @@ private fun MiniPlayerBar(
                 modifier = Modifier
                     .size(38.dp)
                     .clip(CircleShape)
-                    .background(AurisColors.Accent, CircleShape),
+                    .background(AurisColors.AlyaAccentGradient, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = if (playback.isPlaying) "Pause" else "Play",
-                    tint = MaterialTheme.colorScheme.onPrimary,
+                    tint = AurisColors.OnAlyaAccent,
                     modifier = Modifier.size(20.dp),
                 )
             }
@@ -1009,11 +984,6 @@ private fun FloatingGlassDock(
         )
     }
 
-    val activePillColor by animateColorAsState(
-        targetValue = AurisColors.Accent,
-        label = "dock_pill_color",
-    )
-
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
@@ -1028,14 +998,14 @@ private fun FloatingGlassDock(
             label = "dock_pill",
         )
 
-        // Solid sliding electric-blue tactile active pill
+        // Frost-Sakura gradient active pill
         Box(
             modifier = Modifier
                 .offset(x = pillOffset)
                 .width(tabW)
                 .fillMaxHeight()
                 .clip(CircleShape)
-                .background(activePillColor, CircleShape),
+                .background(AurisColors.AlyaAccentGradient, CircleShape),
         )
 
         Row(modifier = Modifier.fillMaxSize()) {
@@ -1045,7 +1015,7 @@ private fun FloatingGlassDock(
                     tab = tab,
                     icon = icon,
                     active = active,
-                    activeContentTint = MaterialTheme.colorScheme.onPrimary,
+                    activeContentTint = AurisColors.OnAlyaAccent,
                     onClick = {
                         if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                         onSelectRoom(tab)

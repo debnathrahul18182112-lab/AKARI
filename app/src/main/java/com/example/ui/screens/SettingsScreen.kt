@@ -60,6 +60,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -178,6 +179,7 @@ fun SettingsScreen(
     onToggleAutoMatchWallpaperTheme: (Boolean) -> Unit,
     onCheckUpdates: () -> Unit,
     onOpenUpdateSheet: () -> Unit = {},
+    onReplaySplash: () -> Unit = {},
     onUpdateSettings: ((AurisSettings) -> AurisSettings) -> Unit,
     onClearHistory: () -> Unit,
     onClearSearches: () -> Unit,
@@ -349,9 +351,12 @@ fun SettingsScreen(
                     )
                     SettingsDestination.UpdatesAbout -> SettingsUpdatesAboutSubScreen(
                         innerPadding = innerPadding,
+                        settings = settings,
                         inAppUpdateState = inAppUpdateState,
                         onCheckUpdates = onCheckUpdates,
                         onOpenUpdateSheet = onOpenUpdateSheet,
+                        onReplaySplash = onReplaySplash,
+                        onUpdateSettings = onUpdateSettings,
                     )
                         SettingsDestination.Labs -> Unit
                     }
@@ -385,15 +390,6 @@ private fun SettingsRootMenu(
                     onUpdateSettings = onUpdateSettings,
                 )
             }
-        }
-        item(key = "cat_appearance") {
-            SettingsCategoryCard(
-                icon = Icons.Rounded.Palette,
-                title = "Theme & Appearance",
-                subtitle = "Themes, wallpapers & display",
-                onClick = { onSelectCategory(SettingsDestination.ThemeAppearance) },
-                testTag = "settings_category_appearance",
-            )
         }
         item(key = "cat_audio") {
             SettingsCategoryCard(
@@ -650,6 +646,7 @@ private fun GoogleAccountRootCard(
                                 googleEmail = "",
                                 googleDisplayName = "",
                                 googlePhotoUrl = "",
+                                ytMusicSyncEnabled = false,
                             )
                         }
                         isBusy = false
@@ -1340,8 +1337,10 @@ private fun SettingsAccountSubScreen(
                                             googleEmail = "",
                                             googleDisplayName = "",
                                             googlePhotoUrl = "",
+                                            ytMusicSyncEnabled = false,
                                         )
                                     }
+                                    onSignOutYouTubeMusic()
                                     isGoogleBusy = false
                                     Toast.makeText(context, "Signed out of Google Account", Toast.LENGTH_SHORT).show()
                                 }
@@ -1354,68 +1353,144 @@ private fun SettingsAccountSubScreen(
         }
 
         item(key = "yt_sync_compact_group") {
-            SettingsCardGroup(title = "YOUTUBE MUSIC HISTORY SYNC") {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "YouTube Music History Sync",
-                            style = AurisType.TrackTitle.copy(fontWeight = FontWeight.Bold),
-                        )
-                        Text(
-                            text = when {
-                                ytSignedIn && !ytAccountEmail.isNullOrBlank() -> "Connected as $ytAccountEmail"
-                                ytSignedIn -> "Connected · Optional history & liked songs sync"
-                                else -> "Optional sync for your YouTube Music history & likes"
-                            },
-                            style = AurisType.TrackSubtitle.copy(color = AurisColors.InkSecondary),
-                        )
-                    }
-
-                    if (!ytSyncStatus.isNullOrBlank()) {
-                        Text(
-                            text = ytSyncStatus,
-                            style = AurisType.MonoData.copy(
-                                color = if (ytSignedIn) AurisColors.Accent else AurisColors.InkSecondary,
-                            ),
-                        )
-                    }
-
-                    if (ytSignedIn) {
+            val ytLinkedOrSynced = ytSignedIn || settings.ytMusicSyncEnabled
+            if (isGoogleSignedIn) {
+                SettingsCardGroup(title = "YOUTUBE MUSIC") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = "YouTube Music",
+                                    style = AurisType.TrackTitle.copy(fontWeight = FontWeight.Bold),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = if (ytLinkedOrSynced) {
+                                        "History & likes synced"
+                                    } else {
+                                        "Sync YouTube Music history & liked songs"
+                                    },
+                                    style = AurisType.TrackSubtitle.copy(color = AurisColors.InkSecondary),
+                                )
+                            }
+                            PillToggle(
+                                checked = ytLinkedOrSynced,
+                                onCheckedChange = { enabled ->
+                                    if (enabled) {
+                                        if (ytSignedIn) {
+                                            onUpdateSettings { it.copy(ytMusicSyncEnabled = true) }
+                                            onSyncYouTubeMusic()
+                                        } else {
+                                            onSignInYouTubeMusic()
+                                        }
+                                    } else {
+                                        onSignOutYouTubeMusic()
+                                    }
+                                },
+                                testTag = "settings_yt_unified_toggle",
+                            )
+                        }
+
+                        if (!ytSyncStatus.isNullOrBlank()) {
+                            Text(
+                                text = ytSyncStatus,
+                                style = AurisType.MonoData.copy(
+                                    color = if (ytLinkedOrSynced) AurisColors.Accent else AurisColors.InkSecondary,
+                                ),
+                            )
+                        }
+
+                        if (ytLinkedOrSynced) {
                             GlassPillButton(
                                 text = if (ytSyncing) "Syncing…" else "Sync Now",
                                 leadingIcon = Icons.Rounded.Sync,
                                 filled = true,
                                 onClick = { if (!ytSyncing) onSyncYouTubeMusic() },
                                 testTag = "settings_yt_sync_button",
-                                modifier = Modifier.weight(1.25f),
-                            )
-                            GlassPillButton(
-                                text = "Disconnect",
-                                leadingIcon = Icons.AutoMirrored.Rounded.Logout,
-                                filled = false,
-                                onClick = onSignOutYouTubeMusic,
-                                testTag = "settings_yt_signout_button",
-                                modifier = Modifier.weight(0.95f),
+                                modifier = Modifier.fillMaxWidth(),
                             )
                         }
-                    } else {
-                        GlassPillButton(
-                            text = "Connect YouTube Music",
-                            leadingIcon = Icons.Rounded.Sync,
-                            filled = false,
-                            onClick = onSignInYouTubeMusic,
-                            testTag = "settings_yt_signin_button",
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                    }
+                }
+            } else {
+                SettingsCardGroup(title = "YOUTUBE MUSIC") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "YouTube Music",
+                                style = AurisType.TrackTitle.copy(fontWeight = FontWeight.Bold),
+                            )
+                            Text(
+                                text = when {
+                                    ytSignedIn && !ytAccountEmail.isNullOrBlank() -> "History & likes synced · $ytAccountEmail"
+                                    ytSignedIn -> "History & likes synced"
+                                    else -> "Sign in with Google above or link your browser session"
+                                },
+                                style = AurisType.TrackSubtitle.copy(color = AurisColors.InkSecondary),
+                            )
+                        }
+
+                        if (!ytSyncStatus.isNullOrBlank()) {
+                            Text(
+                                text = ytSyncStatus,
+                                style = AurisType.MonoData.copy(
+                                    color = if (ytSignedIn) AurisColors.Accent else AurisColors.InkSecondary,
+                                ),
+                            )
+                        }
+
+                        if (ytSignedIn) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                GlassPillButton(
+                                    text = if (ytSyncing) "Syncing…" else "Sync Now",
+                                    leadingIcon = Icons.Rounded.Sync,
+                                    filled = true,
+                                    onClick = { if (!ytSyncing) onSyncYouTubeMusic() },
+                                    testTag = "settings_yt_sync_button",
+                                    modifier = Modifier.weight(1.25f),
+                                )
+                                GlassPillButton(
+                                    text = "Disconnect",
+                                    leadingIcon = Icons.AutoMirrored.Rounded.Logout,
+                                    filled = false,
+                                    onClick = onSignOutYouTubeMusic,
+                                    testTag = "settings_yt_signout_button",
+                                    modifier = Modifier.weight(0.95f),
+                                )
+                            }
+                        } else {
+                            GlassPillButton(
+                                text = "Open YouTube Music",
+                                leadingIcon = Icons.Rounded.Sync,
+                                filled = false,
+                                onClick = onSignInYouTubeMusic,
+                                testTag = "settings_yt_signin_button",
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                     }
                 }
             }
@@ -1811,9 +1886,12 @@ private fun SettingsLibrarySubScreen(
 @Composable
 private fun SettingsUpdatesAboutSubScreen(
     innerPadding: PaddingValues,
+    settings: AurisSettings,
     inAppUpdateState: InAppUpdateState,
     onCheckUpdates: () -> Unit,
     onOpenUpdateSheet: () -> Unit,
+    onReplaySplash: () -> Unit,
+    onUpdateSettings: ((AurisSettings) -> AurisSettings) -> Unit,
 ) {
     LazyColumn(
         modifier = Modifier
@@ -1829,6 +1907,39 @@ private fun SettingsUpdatesAboutSubScreen(
                 onCheckUpdates = onCheckUpdates,
                 onOpenUpdateSheet = onOpenUpdateSheet,
             )
+        }
+
+        item(key = "launch_experience_group") {
+            SettingsCardGroup(title = "LAUNCH EXPERIENCE") {
+                SettingsToggleRow(
+                    title = "App Open Animation",
+                    subtitle = "Play multi-stage Frost-Sakura launch sequence on startup",
+                    checked = settings.splashAnimationEnabled,
+                    onCheckedChange = { enabled ->
+                        onUpdateSettings { it.copy(splashAnimationEnabled = enabled) }
+                    },
+                )
+                HorizontalDivider(color = AurisColors.Hairline)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "Replay the 60fps Frost-Sakura launch animation anytime.",
+                        style = AurisType.TrackSubtitle.copy(color = AurisColors.InkSecondary),
+                    )
+                    GlassPillButton(
+                        text = "Preview Launch Animation",
+                        leadingIcon = Icons.Rounded.AutoAwesome,
+                        filled = true,
+                        onClick = onReplaySplash,
+                        testTag = "settings_preview_splash_button",
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
         }
 
         item(key = "about_group") {

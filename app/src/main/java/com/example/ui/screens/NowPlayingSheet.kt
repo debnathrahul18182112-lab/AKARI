@@ -105,7 +105,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.example.lyrics.LyricsDocument
 import com.example.model.ArtworkTreatment
 import com.example.model.PlaybackState
@@ -118,10 +117,8 @@ import com.example.ui.design.softSurface
 import com.example.ui.theme.AurisColors
 import com.example.ui.theme.AurisPaletteTheme
 import com.example.ui.theme.AurisType
-import com.example.ui.theme.AurisWallpaperPreset
 import com.example.ui.theme.LocalHapticsEnabled
 import kotlinx.coroutines.flow.StateFlow
-import java.io.File
 import java.util.Random
 import kotlin.math.PI
 import kotlin.math.abs
@@ -137,9 +134,9 @@ fun NowPlayingSheet(
     treatment: ArtworkTreatment,
     @Suppress("UNUSED_PARAMETER") lyricsAvailable: Boolean,
     @Suppress("UNUSED_PARAMETER") lyricsDoc: LyricsDocument? = null,
-    wallpaperPresetId: String = "none",
-    wallpaperPath: String = "",
-    wallpaperDim: Float = 0.58f,
+    @Suppress("UNUSED_PARAMETER") wallpaperPresetId: String = "none",
+    @Suppress("UNUSED_PARAMETER") wallpaperPath: String = "",
+    @Suppress("UNUSED_PARAMETER") wallpaperDim: Float = 0.58f,
     sleepTimerRemainingMs: Long? = null,
     sleepTimerEndOfTrack: Boolean = false,
     downloadedIds: Set<String> = emptySet(),
@@ -178,12 +175,8 @@ fun NowPlayingSheet(
     val isDownloaded = track.id in downloadedIds
     val trackDownloadProgress = downloadProgress[track.id]
     val speedActive = abs(playback.playbackSpeed - 1.0f) > 0.01f
-
-    val customWallpaperFile = remember(wallpaperPath) {
-        if (wallpaperPath.isNotBlank()) File(wallpaperPath).takeIf { it.exists() } else null
-    }
-    val activePreset = AurisWallpaperPreset.byId(wallpaperPresetId)
-    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK
+    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK ||
+        AurisColors.theme == AurisPaletteTheme.ALYA_OBSIDIAN
 
     val progressFraction = if (playback.durationMs > 0L) {
         (playback.positionMs.toFloat() / playback.durationMs.toFloat()).coerceIn(0f, 1f)
@@ -209,22 +202,6 @@ fun NowPlayingSheet(
                 )
             },
     ) {
-        // Optional wallpaper backdrop with dark readability scrim
-        if (customWallpaperFile != null) {
-            AsyncImage(
-                model = customWallpaperFile,
-                contentDescription = "Now playing wallpaper backdrop",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = wallpaperDim.coerceIn(0.42f, 0.88f))),
-            )
-        } else if (activePreset != AurisWallpaperPreset.NONE) {
-            WallpaperBackdropLayer(presetId = activePreset.id)
-        }
 
         Column(
             modifier = Modifier

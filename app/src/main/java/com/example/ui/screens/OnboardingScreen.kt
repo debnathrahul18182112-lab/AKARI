@@ -139,7 +139,7 @@ fun OnboardingScreen(
                     .defaultMinSize(minHeight = 54.dp)
                     .testTag("onboarding_enter_button")
                     .clip(CircleShape)
-                    .background(accent, CircleShape)
+                    .background(AurisColors.AlyaAccentGradient, CircleShape)
                     .clickable {
                         if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                         onEnter()
@@ -152,7 +152,7 @@ fun OnboardingScreen(
                     fontFamily = PlusJakartaSans,
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.sp,
-                    color = MaterialTheme.colorScheme.onPrimary,
+                    color = AurisColors.OnAlyaAccent,
                 )
             }
         }

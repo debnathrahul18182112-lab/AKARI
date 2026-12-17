@@ -38,7 +38,7 @@ data class AurisSettings(
     val addonBaseUrl: String = "",
     val cardMetallicSilver: Boolean = false,
     val spotifyLinks: List<SpotifyLinkedEntry> = emptyList(),
-    val themeId: String = AurisPaletteTheme.AMOLED_GHOST.id,
+    val themeId: String = AurisPaletteTheme.ALYA_OBSIDIAN.id,
     val fontStyleId: String = "modern",
     // Wallpapers (Built-in presets + Custom Photo Picker)
     val wallpaperPresetId: String = "none",
@@ -67,6 +67,8 @@ data class AurisSettings(
     // Phase 9 SponsorBlock non-music auto-skip & Volume Boost (0..6 dB)
     val sponsorBlockEnabled: Boolean = true,
     val volumeBoostDb: Float = 0f,
+    // v3.2.repair Unified YouTube Music sync toggle under Google profile
+    val ytMusicSyncEnabled: Boolean = false,
 ) {
     companion object {
         val DEFAULT_LYRIC_PROVIDERS = setOf(
@@ -176,6 +178,7 @@ class SettingsStore(context: Context) {
         audioQuality = resolvedAudioQuality,
         sponsorBlockEnabled = prefs.getBoolean("sponsorblock_enabled", true),
         volumeBoostDb = prefs.getFloat("volume_boost_db", 0f).coerceIn(0f, 6f),
+        ytMusicSyncEnabled = prefs.getBoolean("yt_music_sync_enabled", false),
     )
     }
 
@@ -226,6 +229,7 @@ class SettingsStore(context: Context) {
             .putString("audio_quality", updated.audioQuality)
             .putBoolean("sponsorblock_enabled", updated.sponsorBlockEnabled)
             .putFloat("volume_boost_db", updated.volumeBoostDb.coerceIn(0f, 6f))
+            .putBoolean("yt_music_sync_enabled", updated.ytMusicSyncEnabled)
             .apply()
     }
 

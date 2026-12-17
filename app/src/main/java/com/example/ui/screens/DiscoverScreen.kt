@@ -30,7 +30,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Leaderboard
-import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
@@ -92,7 +91,7 @@ fun DiscoverScreen(
     onOpenPlaylist: (PlaylistSummary) -> Unit,
     onOpenMood: (MoodGenreTile) -> Unit,
     onOpenBrowse: (String, String?, String) -> Unit,
-    onOpenTheme: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onOpenTheme: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
@@ -127,18 +126,6 @@ fun DiscoverScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                IconButton(
-                    onClick = onOpenTheme,
-                    modifier = Modifier
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        .testTag("top_wallpaper_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Palette,
-                        contentDescription = "Theme and wallpapers",
-                        tint = AurisColors.Ink,
-                    )
-                }
                 IconButton(
                     onClick = onOpenSettings,
                     modifier = Modifier
