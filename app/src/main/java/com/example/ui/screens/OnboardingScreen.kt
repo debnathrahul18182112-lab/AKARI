@@ -1,95 +1,72 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
+import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.R
-import com.example.ui.design.GlassPillButton
 import com.example.ui.design.LightCross
-import com.example.ui.design.PillToggle
-import com.example.ui.design.aurisGlass
-import com.example.ui.theme.AurisColors
-import com.example.ui.theme.AurisType
+import com.example.ui.theme.LocalHapticsEnabled
+import com.example.ui.theme.PlusJakartaSans
 
 @Composable
 fun OnboardingScreen(
-    timedLyricsEnabled: Boolean,
-    hasAudioPermission: Boolean,
-    onToggleTimedLyrics: (Boolean) -> Unit,
-    onRequestAudioPermission: () -> Unit,
     onEnter: () -> Unit,
 ) {
-    val transition = rememberInfiniteTransition(label = "water_breath")
-    val drift by transition.animateFloat(
-        initialValue = 1.0f,
-        targetValue = 1.06f,
-        animationSpec = infiniteRepeatable(tween(9000), RepeatMode.Reverse),
-        label = "water_scale",
-    )
+    val view = LocalView.current
+    val haptics = LocalHapticsEnabled.current
 
-    val deepBackdrop = Color(0xFF0B0F17)
-    val heroInk = Color(0xFFF1F5F9)
-    val heroSubInk = Color(0xFF94A3B8)
+    val crimsonGradient = Brush.verticalGradient(
+        colors = listOf(
+            Color(0xFF4F0611),
+            Color(0xFF1F0109),
+            Color(0xFF000000),
+        ),
+    )
+    val crimsonAccent = Color(0xFFD9122F)
+    val secondaryInk = Color(0xFFB8AEB0)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(deepBackdrop),
+            .background(crimsonGradient),
     ) {
-        Image(
-            painter = painterResource(R.drawable.img_welcome_water),
-            contentDescription = "Dark ocean water at night",
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    scaleX = drift
-                    scaleY = drift
-                    alpha = 0.68f
-                },
-        )
-
+        // Subtle radial Crimson ambiance behind the AKARI brandmark
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            deepBackdrop.copy(alpha = 0.72f),
-                            deepBackdrop.copy(alpha = 0.38f),
-                            deepBackdrop.copy(alpha = 0.88f),
-                            deepBackdrop,
+                    Brush.radialGradient(
+                        colors = listOf(
+                            crimsonAccent.copy(alpha = 0.22f),
+                            Color.Transparent,
                         ),
                     ),
                 ),
@@ -100,91 +77,86 @@ fun OnboardingScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 24.dp, vertical = 28.dp)
-                .widthIn(max = 520.dp)
+                .padding(horizontal = 28.dp, vertical = 32.dp)
+                .widthIn(max = 480.dp)
                 .align(Alignment.Center),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(
-                text = "EDITION ${com.example.BuildConfig.VERSION_NAME} · SOUND FIRST",
-                style = AurisType.MicroCaps.copy(color = AurisColors.Accent),
-            )
+            Spacer(Modifier.height(16.dp))
 
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                LightCross(size = 56.dp, tint = AurisColors.Accent, glow = true)
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(88.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(24.dp))
+                        .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(24.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    LightCross(size = 44.dp, tint = Color.White, glow = true)
+                }
+
                 Spacer(Modifier.height(18.dp))
+
                 Text(
                     text = "AKARI",
-                    style = AurisType.RoomScript.copy(fontSize = 68.sp, lineHeight = 72.sp, color = heroInk),
+                    fontFamily = PlusJakartaSans,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 26.sp,
+                    letterSpacing = 2.sp,
+                    color = Color.White,
                 )
-                Spacer(Modifier.height(12.dp))
+
+                Spacer(Modifier.height(28.dp))
+
                 Text(
-                    text = stringResource(R.string.welcome_subtitle),
-                    style = AurisType.EditorialBody.copy(color = heroSubInk),
+                    text = "Your Music, Clean & Effortless",
+                    fontFamily = PlusJakartaSans,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 32.sp,
+                    lineHeight = 40.sp,
+                    color = Color.White,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 12.dp),
+                )
+
+                Spacer(Modifier.height(14.dp))
+
+                Text(
+                    text = "Stream smoothly, organize your library, and enjoy tuned audio in one calm, distraction-free player.",
+                    fontFamily = PlusJakartaSans,
+                    fontWeight = FontWeight.Normal,
+                    fontSize = 15.sp,
+                    lineHeight = 22.sp,
+                    color = secondaryInk,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 8.dp),
                 )
             }
 
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 54.dp)
+                    .testTag("onboarding_enter_button")
+                    .clip(CircleShape)
+                    .background(crimsonAccent, CircleShape)
+                    .clickable {
+                        if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        onEnter()
+                    }
+                    .padding(horizontal = 24.dp, vertical = 16.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aurisGlass(RoundedCornerShape(18.dp))
-                        .padding(horizontal = 18.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text(text = "TIMED LYRICS", style = AurisType.CapsuleCaps)
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = "Word-by-word verses from LRCLIB & community libraries",
-                            style = AurisType.TrackSubtitle,
-                        )
-                    }
-                    PillToggle(
-                        checked = timedLyricsEnabled,
-                        onCheckedChange = onToggleTimedLyrics,
-                        testTag = "onboarding_lyrics_toggle",
-                    )
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aurisGlass(RoundedCornerShape(18.dp))
-                        .padding(horizontal = 18.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text(text = "ON THIS PHONE", style = AurisType.CapsuleCaps)
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = if (hasAudioPermission) "Local music library connected" else "Allow access to play FLAC & MP3 files on device",
-                            style = AurisType.TrackSubtitle,
-                        )
-                    }
-                    PillToggle(
-                        checked = hasAudioPermission,
-                        onCheckedChange = { if (!hasAudioPermission) onRequestAudioPermission() },
-                        testTag = "onboarding_local_toggle",
-                    )
-                }
-
-                Spacer(Modifier.height(8.dp))
-
-                GlassPillButton(
-                    text = stringResource(R.string.action_enter),
-                    onClick = onEnter,
-                    filled = true,
-                    testTag = "onboarding_enter_button",
-                    modifier = Modifier.fillMaxWidth(),
+                Text(
+                    text = "Get Started",
+                    fontFamily = PlusJakartaSans,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    color = Color.White,
                 )
             }
         }

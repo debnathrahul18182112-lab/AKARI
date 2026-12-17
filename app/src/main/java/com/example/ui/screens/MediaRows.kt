@@ -454,6 +454,54 @@ fun MoodTileCard(
 }
 
 @Composable
+fun ArtistMediaCard(
+    artist: ArtistSummary,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK
+    Column(
+        modifier = modifier
+            .width(148.dp)
+            .softSurface(
+                shape = RoundedCornerShape(16.dp),
+                elevated = isAmoled,
+            )
+            .clickable(onClick = onClick)
+            .padding(12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        AurisArtwork(
+            url = artist.artworkUrl,
+            contentDescription = artist.name,
+            seed = artist.id,
+            modifier = Modifier
+                .size(104.dp)
+                .clip(CircleShape)
+                .border(0.75.dp, AurisColors.Hairline, CircleShape),
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = artist.name,
+            style = AurisType.TrackTitle.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+        )
+        if (artist.subtitle.isNotBlank()) {
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = artist.subtitle,
+                style = AurisType.TrackSubtitle.copy(fontSize = 12.sp, color = AurisColors.InkSecondary),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+@Composable
 fun RenderShelf(
     shelf: Shelf,
     currentTrackId: String?,
@@ -489,20 +537,20 @@ fun RenderShelf(
                         )
                         is ShelfItem.AlbumItem -> SquareRowFallback(
                             title = item.album.title,
-                            subtitle = item.album.subtitle,
+                            subtitle = item.album.subtitle.ifBlank { "Album" },
                             artworkUrl = item.album.artworkUrl,
                             onClick = { onOpenAlbum(item.album) },
                         )
                         is ShelfItem.ArtistItem -> SquareRowFallback(
                             title = item.artist.name,
-                            subtitle = item.artist.subtitle,
+                            subtitle = item.artist.subtitle.ifBlank { "Artist" },
                             artworkUrl = item.artist.artworkUrl,
                             isCircle = true,
                             onClick = { onOpenArtist(item.artist) },
                         )
                         is ShelfItem.PlaylistItem -> SquareRowFallback(
                             title = item.playlist.title,
-                            subtitle = item.playlist.subtitle,
+                            subtitle = item.playlist.subtitle.ifBlank { "Playlist" },
                             artworkUrl = item.playlist.artworkUrl,
                             onClick = { onOpenPlaylist(item.playlist) },
                         )
@@ -528,46 +576,28 @@ fun RenderShelf(
 
             ShelfStyle.CARDS -> {
                 val songs = shelf.items.filterIsInstance<ShelfItem.SongItem>().map { it.track }
-                val isArtistOrQuickRibbon = shelf.items.isNotEmpty() &&
-                    shelf.items.all { it is ShelfItem.ArtistItem }
-
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     items(shelf.items) { item ->
                         when (item) {
-                            is ShelfItem.SongItem -> {
-                                if (isArtistOrQuickRibbon) {
-                                    MedallionCard(
-                                        title = item.track.title,
-                                        subtitle = item.track.artistText,
-                                        artworkUrl = item.track.artworkUrl,
-                                        seed = item.track.id,
-                                        onClick = { onPlayTrack(item.track, songs.ifEmpty { listOf(item.track) }) },
-                                    )
-                                } else {
-                                    SquareMediaCard(
-                                        title = item.track.title,
-                                        subtitle = item.track.artistText,
-                                        artworkUrl = item.track.artworkUrl,
-                                        seed = item.track.id,
-                                        onClick = { onPlayTrack(item.track, songs.ifEmpty { listOf(item.track) }) },
-                                    )
-                                }
-                            }
+                            is ShelfItem.SongItem -> SquareMediaCard(
+                                title = item.track.title,
+                                subtitle = item.track.artistText,
+                                artworkUrl = item.track.artworkUrl,
+                                seed = item.track.id,
+                                onClick = { onPlayTrack(item.track, songs.ifEmpty { listOf(item.track) }) },
+                            )
                             is ShelfItem.AlbumItem -> SquareMediaCard(
                                 title = item.album.title,
-                                subtitle = item.album.subtitle,
+                                subtitle = item.album.subtitle.ifBlank { "Album" },
                                 artworkUrl = item.album.artworkUrl,
                                 seed = item.album.id,
                                 onClick = { onOpenAlbum(item.album) },
                             )
-                            is ShelfItem.ArtistItem -> MedallionCard(
-                                title = item.artist.name,
-                                subtitle = item.artist.subtitle,
-                                artworkUrl = item.artist.artworkUrl,
-                                seed = item.artist.id,
+                            is ShelfItem.ArtistItem -> ArtistMediaCard(
+                                artist = item.artist,
                                 onClick = { onOpenArtist(item.artist) },
                             )
                             is ShelfItem.PlaylistItem -> SquareMediaCard(
@@ -589,6 +619,68 @@ fun RenderShelf(
     }
 }
 
+/**
+ * Unified vertical Track / Album / Artist / Playlist result rows matching Phase 3's MediaRows.kt.
+ */
+@Composable
+fun RenderUnifiedShelfRows(
+    shelf: Shelf,
+    currentTrackId: String?,
+    onPlayTrack: (Track, List<Track>) -> Unit,
+    onTrackMore: (Track) -> Unit,
+    onOpenAlbum: (AlbumSummary) -> Unit,
+    onOpenArtist: (ArtistSummary) -> Unit,
+    onOpenPlaylist: (PlaylistSummary) -> Unit,
+    onOpenMood: (MoodGenreTile) -> Unit,
+    onMoreShelf: ((String, String?, String) -> Unit)? = null,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        EditorialSectionHeader(
+            title = shelf.title,
+            strapline = shelf.strapline,
+            onAction = shelf.moreBrowseId?.let { bid ->
+                { onMoreShelf?.invoke(bid, shelf.moreParams, shelf.title) }
+            },
+        )
+        Spacer(Modifier.height(10.dp))
+        val songs = shelf.items.filterIsInstance<ShelfItem.SongItem>().map { it.track }
+        shelf.items.forEach { item ->
+            when (item) {
+                is ShelfItem.SongItem -> TrackListRow(
+                    track = item.track,
+                    isPlaying = item.track.id == currentTrackId,
+                    onClick = { onPlayTrack(item.track, songs.ifEmpty { listOf(item.track) }) },
+                    onMoreClick = { onTrackMore(item.track) },
+                )
+                is ShelfItem.AlbumItem -> SquareRowFallback(
+                    title = item.album.title,
+                    subtitle = item.album.subtitle.ifBlank { "Album" },
+                    artworkUrl = item.album.artworkUrl,
+                    onClick = { onOpenAlbum(item.album) },
+                )
+                is ShelfItem.ArtistItem -> SquareRowFallback(
+                    title = item.artist.name,
+                    subtitle = item.artist.subtitle.ifBlank { "Artist" },
+                    artworkUrl = item.artist.artworkUrl,
+                    isCircle = true,
+                    onClick = { onOpenArtist(item.artist) },
+                )
+                is ShelfItem.PlaylistItem -> SquareRowFallback(
+                    title = item.playlist.title,
+                    subtitle = item.playlist.subtitle.ifBlank { "Playlist" },
+                    artworkUrl = item.playlist.artworkUrl,
+                    onClick = { onOpenPlaylist(item.playlist) },
+                )
+                is ShelfItem.MoodItem -> MoodTileCard(
+                    tile = item.tile,
+                    onClick = { onOpenMood(item.tile) },
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun SquareRowFallback(
     title: String,
@@ -598,13 +690,15 @@ private fun SquareRowFallback(
     onClick: () -> Unit,
 ) {
     val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK
+    val shape = if (isCircle) CircleShape else RoundedCornerShape(10.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 4.dp)
+            .defaultMinSize(minHeight = 64.dp)
             .softSurface(shape = RoundedCornerShape(16.dp), elevated = isAmoled)
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         AurisArtwork(
@@ -613,15 +707,32 @@ private fun SquareRowFallback(
             seed = title,
             modifier = Modifier
                 .size(50.dp)
-                .clip(if (isCircle) CircleShape else RoundedCornerShape(10.dp))
-                .border(0.75.dp, AurisColors.Hairline, if (isCircle) CircleShape else RoundedCornerShape(10.dp)),
+                .clip(shape)
+                .border(0.75.dp, AurisColors.Hairline, shape),
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, style = AurisType.TrackTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                text = title,
+                style = AurisType.TrackTitle.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             if (subtitle.isNotBlank()) {
-                Text(text = subtitle, style = AurisType.TrackSubtitle.copy(fontSize = 12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = AurisType.TrackSubtitle.copy(fontSize = 13.sp, color = AurisColors.InkSecondary),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = null,
+            tint = AurisColors.InkSecondary,
+            modifier = Modifier.size(20.dp),
+        )
     }
 }

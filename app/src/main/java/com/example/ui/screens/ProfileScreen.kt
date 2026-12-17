@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -48,10 +49,14 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -66,7 +71,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -75,23 +79,25 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import com.example.BuildConfig
 import com.example.model.ArtistStat
 import com.example.model.ListeningStats
 import com.example.model.Track
 import com.example.ui.design.AurisArtwork
-import com.example.ui.design.AurisColophon
 import com.example.ui.design.GlassCircleButton
 import com.example.ui.design.GlassPillButton
 import com.example.ui.design.GlassSegments
 import com.example.ui.design.LightCross
-import com.example.ui.design.aurisGlass
+import com.example.ui.design.softSurface
 import com.example.ui.theme.AurisColors
 import com.example.ui.theme.AurisMotion
+import com.example.ui.theme.AurisPaletteTheme
 import com.example.ui.theme.AurisType
 import java.io.File
 import java.io.FileOutputStream
@@ -115,239 +121,357 @@ fun ProfileScreen(
     onOpenArtist: (String, String) -> Unit,
     onPlayTrack: (Track, List<Track>) -> Unit,
     onTrackMore: (Track) -> Unit,
+    onOpenTheme: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
 ) {
     var editingName by remember { mutableStateOf(false) }
 
-    LazyColumn(
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .background(AurisColors.ScreenCanvas)
-            .statusBarsPadding()
-            .testTag("profile_list"),
-        verticalArrangement = Arrangement.spacedBy(26.dp),
+            .statusBarsPadding(),
     ) {
-        // Header + Charge Card trigger
-        item(key = "profile_header") {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 56.dp, start = 20.dp, end = 20.dp),
+        // Clean Top Bar (Theme & Settings >= 48.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "Profile",
+                style = AurisType.WordmarkScript.copy(
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = AurisColors.Ink,
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Text(text = "AKARI · ROOM IV", style = AurisType.MicroCaps)
-                Text(text = "Profile", style = AurisType.RoomScript)
-                Spacer(Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                IconButton(
+                    onClick = onOpenTheme,
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .testTag("top_wallpaper_button"),
                 ) {
-                    Text(
-                        text = "$listenerName · Member Edition",
-                        style = AurisType.EditorialSub,
-                    )
-                    GlassCircleButton(
-                        icon = Icons.Rounded.Edit,
-                        contentDescription = "Edit listener name",
-                        onClick = { editingName = true },
-                        size = 40.dp,
-                        iconSize = 16.dp,
+                    Icon(
+                        imageVector = Icons.Rounded.Palette,
+                        contentDescription = "Theme and wallpapers",
+                        tint = AurisColors.Ink,
                     )
                 }
-                Spacer(Modifier.height(16.dp))
-                GlassPillButton(
-                    text = "Metal Member Card",
-                    leadingIcon = Icons.Rounded.CreditCard,
-                    filled = true,
-                    onClick = onOpenMemberCard,
-                    testTag = "profile_member_card_button",
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(10.dp))
-                GlassPillButton(
-                    text = when {
-                        ytSyncing -> "Syncing YouTube Music…"
-                        ytSignedIn -> "Sync YouTube Music Taste"
-                        else -> "Connect YouTube"
-                    },
-                    leadingIcon = if (ytSignedIn) Icons.Rounded.Sync else Icons.AutoMirrored.Rounded.Login,
-                    filled = false,
-                    onClick = {
-                        if (ytSignedIn) {
-                            if (!ytSyncing) onSyncYouTubeMusic()
-                        } else {
-                            onSignInYouTubeMusic()
-                        }
-                    },
-                    testTag = "profile_yt_sync_button",
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (!ytSyncStatus.isNullOrBlank()) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = ytSyncStatus,
-                        style = AurisType.MonoData.copy(color = AurisColors.Accent),
+                IconButton(
+                    onClick = onOpenSettings,
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .testTag("top_settings_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = "Settings",
+                        tint = AurisColors.Ink,
                     )
                 }
             }
         }
 
-        // Stats Band Hairline Grid with Neon Midnight magenta-cyan border glow
-        item(key = "stats_band") {
-            val hours = stats.totalMs / 3_600_000.0
-            val hourText = if (hours >= 10) "%.0f".format(hours) else "%.1f".format(hours)
-            val peakLabel = "%02d:00".format(stats.peakHour)
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .aurisGlass(shape = RoundedCornerShape(24.dp)),
-            ) {
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    StatCell("PLAYS", "${stats.totalPlays}", Modifier.weight(1f))
-                    Box(Modifier.width(0.75.dp).height(86.dp).background(AurisColors.Hairline))
-                    StatCell("HOURS", hourText, Modifier.weight(1f))
-                }
-                HorizontalDivider(color = AurisColors.Hairline)
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    StatCell("ACTIVE DAYS", "${stats.streakDays}", Modifier.weight(1f))
-                    Box(Modifier.width(0.75.dp).height(86.dp).background(AurisColors.Hairline))
-                    StatCell("PEAK HOUR", peakLabel, Modifier.weight(1f))
-                }
-            }
-        }
-
-        // Artist Deck (monochrome editorial cards)
-        if (stats.topArtists.isNotEmpty()) {
-            item(key = "artist_deck") {
-                Column {
-                    EditorialSectionHeader(title = "Top artists", strapline = "YOUR ROTATION")
-                    Spacer(Modifier.height(12.dp))
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .testTag("profile_list"),
+            contentPadding = PaddingValues(top = 8.dp, bottom = 148.dp),
+            verticalArrangement = Arrangement.spacedBy(22.dp),
+        ) {
+            // Member Card & Account Header
+            item(key = "profile_header") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        items(stats.topArtists, key = { it.name }) { artist ->
-                            ArtistDeckCard(
-                                stat = artist,
-                                onClick = {
-                                    if (artist.artistId != null) onOpenArtist(artist.artistId, artist.name)
-                                },
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = listenerName,
+                                style = AurisType.SectionEditorial.copy(
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
+                            Text(
+                                text = "Member Edition",
+                                style = AurisType.TrackSubtitle.copy(color = AurisColors.InkSecondary),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        GlassCircleButton(
+                            icon = Icons.Rounded.Edit,
+                            contentDescription = "Edit listener name",
+                            onClick = { editingName = true },
+                            size = 44.dp,
+                            iconSize = 18.dp,
+                        )
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    GlassPillButton(
+                        text = "Metal Member Card",
+                        leadingIcon = Icons.Rounded.CreditCard,
+                        filled = true,
+                        onClick = onOpenMemberCard,
+                        testTag = "profile_member_card_button",
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    GlassPillButton(
+                        text = when {
+                            ytSyncing -> "Syncing YouTube Music…"
+                            ytSignedIn -> "Sync YouTube Music Taste"
+                            else -> "Connect YouTube Music"
+                        },
+                        leadingIcon = if (ytSignedIn) Icons.Rounded.Sync else Icons.AutoMirrored.Rounded.Login,
+                        filled = false,
+                        onClick = {
+                            if (ytSignedIn) {
+                                if (!ytSyncing) onSyncYouTubeMusic()
+                            } else {
+                                onSignInYouTubeMusic()
+                            }
+                        },
+                        testTag = "profile_yt_sync_button",
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (!ytSyncStatus.isNullOrBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = ytSyncStatus,
+                            style = AurisType.MonoData.copy(color = AurisColors.Accent),
+                        )
+                    }
+                }
+            }
+
+            // Stats Grid
+            item(key = "stats_band") {
+                ListeningStatsGridCard(stats = stats)
+            }
+
+            // Top Artists
+            if (stats.topArtists.isNotEmpty()) {
+                item(key = "artist_deck") {
+                    Column {
+                        EditorialSectionHeader(title = "Top Artists", strapline = "YOUR ROTATION")
+                        Spacer(Modifier.height(12.dp))
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            items(stats.topArtists, key = { it.name }) { artist ->
+                                ArtistDeckCard(
+                                    stat = artist,
+                                    onClick = {
+                                        if (artist.artistId != null) onOpenArtist(artist.artistId, artist.name)
+                                    },
+                                )
+                            }
                         }
                     }
                 }
             }
-        }
 
-        // Orbit Rings (interactive hold-to-invert gauges)
-        item(key = "orbit_rings") {
-            val variety = if (stats.totalPlays > 0) {
-                (stats.uniqueTracks.toFloat() / stats.totalPlays.toFloat()).coerceIn(0f, 1f)
-            } else 0f
-            val localRatio = stats.localShare.coerceIn(0f, 1f)
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                OrbitRingGauge(
-                    label = "VARIETY",
-                    valueText = "${(variety * 100).toInt()}%",
-                    progress = variety,
-                    modifier = Modifier.weight(1f),
-                )
-                OrbitRingGauge(
-                    label = "LOCAL AUDIO",
-                    valueText = "${(localRatio * 100).toInt()}%",
-                    progress = localRatio,
-                    modifier = Modifier.weight(1f),
-                )
+            // Orbit Gauges
+            item(key = "orbit_rings") {
+                ListeningGaugesRow(stats = stats)
             }
-        }
 
-        // 24-Hour Listening Clock + Weekday Rhythm
-        item(key = "listening_clock") {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .aurisGlass(RoundedCornerShape(22.dp))
-                    .padding(20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(text = "24-HOUR LISTENING CLOCK", style = AurisType.MicroCaps)
-                Spacer(Modifier.height(14.dp))
-                ListeningClockDial(
-                    hourly = stats.hourlyDistribution,
-                    modifier = Modifier.size(190.dp),
-                )
-                Spacer(Modifier.height(18.dp))
-                WeekdayBars(
-                    weekdays = stats.weekdayDistribution,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+            // 24-Hour Listening Clock + Weekday Rhythm
+            item(key = "listening_clock") {
+                ListeningClockCard(stats = stats)
             }
-        }
 
-        // Top Songs
-        if (stats.topTracks.isNotEmpty()) {
-            item(key = "top_songs_header") {
-                EditorialSectionHeader(title = "Most returned to", strapline = "TOP RECORDINGS")
+            // Top Songs
+            if (stats.topTracks.isNotEmpty()) {
+                item(key = "top_songs_header") {
+                    EditorialSectionHeader(title = "Most Played", strapline = "TOP TRACKS")
+                }
+                items(stats.topTracks.take(8), key = { it.track.id }) { item ->
+                    TrackListRow(
+                        track = item.track,
+                        indexLabel = "%02d".format(item.playCount),
+                        isPlaying = item.track.id == currentTrackId,
+                        onClick = { onPlayTrack(item.track, stats.topTracks.map { it.track }) },
+                        onMoreClick = { onTrackMore(item.track) },
+                    )
+                }
             }
-            items(stats.topTracks.take(8), key = { it.track.id }) { item ->
-                TrackListRow(
-                    track = item.track,
-                    indexLabel = "%02d".format(item.playCount),
-                    isPlaying = item.track.id == currentTrackId,
-                    onClick = { onPlayTrack(item.track, stats.topTracks.map { it.track }) },
-                    onMoreClick = { onTrackMore(item.track) },
-                )
-            }
-        }
-
-        item(key = "colophon") {
-            AurisColophon()
         }
     }
 
     if (editingName) {
-        var draft by remember { mutableStateOf(listenerName) }
-        AlertDialog(
-            onDismissRequest = { editingName = false },
-            containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 0.dp,
-            titleContentColor = androidx.compose.material3.MaterialTheme.colorScheme.onSurface,
-            textContentColor = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
-            title = { Text("Cardholder name", style = AurisType.SectionEditorial) },
-            text = {
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = { draft = it },
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = AurisColors.Ink,
-                        unfocusedBorderColor = AurisColors.HairlineStrong,
-                        focusedTextColor = AurisColors.Ink,
-                        unfocusedTextColor = AurisColors.Ink,
-                    ),
-                )
+        CardholderNameDialog(
+            initialName = listenerName,
+            onDismiss = { editingName = false },
+            onSave = { name ->
+                onRenameListener(name)
+                editingName = false
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    if (draft.isNotBlank()) onRenameListener(draft.trim())
-                    editingName = false
-                }) {
-                    Text("SAVE", style = AurisType.CapsuleCaps)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { editingName = false }) {
-                    Text("CANCEL", style = AurisType.CapsuleCaps.copy(color = AurisColors.InkSecondary))
-                }
-            },
+        )
+    }
+}
+
+@Composable
+fun CardholderNameDialog(
+    initialName: String,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+) {
+    var draft by remember { mutableStateOf(initialName) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = AurisColors.SurfaceElevated,
+        tonalElevation = 0.dp,
+        titleContentColor = AurisColors.Ink,
+        textContentColor = AurisColors.InkSecondary,
+        title = {
+            Text(
+                text = "Cardholder Name",
+                style = AurisType.SectionEditorial.copy(fontSize = 18.sp, fontWeight = FontWeight.Bold),
+            )
+        },
+        text = {
+            OutlinedTextField(
+                value = draft,
+                onValueChange = { draft = it },
+                singleLine = true,
+                label = { Text("Display name", style = AurisType.TrackSubtitle.copy(fontSize = 12.sp)) },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = AurisColors.Accent,
+                    unfocusedBorderColor = AurisColors.HairlineStrong,
+                    focusedTextColor = AurisColors.Ink,
+                    unfocusedTextColor = AurisColors.Ink,
+                ),
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { if (draft.isNotBlank()) onSave(draft.trim()) },
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+            ) {
+                Text("SAVE", style = AurisType.CapsuleCaps.copy(color = AurisColors.Accent))
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+            ) {
+                Text("CANCEL", style = AurisType.CapsuleCaps.copy(color = AurisColors.InkSecondary))
+            }
+        },
+    )
+}
+
+@Composable
+fun ListeningStatsGridCard(
+    stats: ListeningStats,
+    modifier: Modifier = Modifier,
+) {
+    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK
+    val hours = stats.totalMs / 3_600_000.0
+    val hourText = if (hours >= 10) "%.0f".format(hours) else "%.1f".format(hours)
+    val peakLabel = "%02d:00".format(stats.peakHour)
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .softSurface(shape = RoundedCornerShape(16.dp), elevated = isAmoled),
+    ) {
+        Row(modifier = Modifier.fillMaxWidth()) {
+            StatCell("PLAYS", "${stats.totalPlays}", Modifier.weight(1f))
+            Box(Modifier.width(0.75.dp).height(86.dp).background(AurisColors.Hairline))
+            StatCell("HOURS", hourText, Modifier.weight(1f))
+        }
+        HorizontalDivider(color = AurisColors.Hairline)
+        Row(modifier = Modifier.fillMaxWidth()) {
+            StatCell("ACTIVE DAYS", "${stats.streakDays}", Modifier.weight(1f))
+            Box(Modifier.width(0.75.dp).height(86.dp).background(AurisColors.Hairline))
+            StatCell("PEAK HOUR", peakLabel, Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+fun ListeningGaugesRow(
+    stats: ListeningStats,
+    modifier: Modifier = Modifier,
+) {
+    val variety = if (stats.totalPlays > 0) {
+        (stats.uniqueTracks.toFloat() / stats.totalPlays.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+    val localRatio = stats.localShare.coerceIn(0f, 1f)
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        OrbitRingGauge(
+            label = "VARIETY",
+            valueText = "${(variety * 100).toInt()}%",
+            progress = variety,
+            modifier = Modifier.weight(1f),
+        )
+        OrbitRingGauge(
+            label = "LOCAL AUDIO",
+            valueText = "${(localRatio * 100).toInt()}%",
+            progress = localRatio,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+fun ListeningClockCard(
+    stats: ListeningStats,
+    modifier: Modifier = Modifier,
+) {
+    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .softSurface(shape = RoundedCornerShape(16.dp), elevated = isAmoled)
+            .padding(20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = "24-HOUR LISTENING CLOCK",
+            style = AurisType.MicroCaps.copy(fontSize = 12.sp, color = AurisColors.InkSecondary),
+        )
+        Spacer(Modifier.height(14.dp))
+        ListeningClockDial(
+            hourly = stats.hourlyDistribution,
+            modifier = Modifier.size(180.dp),
+        )
+        Spacer(Modifier.height(18.dp))
+        WeekdayBars(
+            weekdays = stats.weekdayDistribution,
+            modifier = Modifier.fillMaxWidth(),
         )
     }
 }
@@ -358,45 +482,58 @@ private fun StatCell(label: String, value: String, modifier: Modifier = Modifier
         modifier = modifier.padding(vertical = 18.dp, horizontal = 16.dp),
         horizontalAlignment = Alignment.Start,
     ) {
-        Text(text = label, style = AurisType.MicroCaps)
+        Text(
+            text = label,
+            style = AurisType.MicroCaps.copy(fontSize = 12.sp, color = AurisColors.InkSecondary),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
         Spacer(Modifier.height(6.dp))
         Text(
             text = value,
-            style = AurisType.SectionEditorial.copy(fontSize = 30.sp, lineHeight = 34.sp),
+            style = AurisType.SectionEditorial.copy(
+                fontSize = 28.sp,
+                lineHeight = 34.sp,
+                fontWeight = FontWeight.Bold,
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
 
 @Composable
 private fun ArtistDeckCard(stat: ArtistStat, onClick: () -> Unit) {
+    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK
     Column(
         modifier = Modifier
             .width(156.dp)
-            .aurisGlass(RoundedCornerShape(22.dp))
+            .softSurface(shape = RoundedCornerShape(16.dp), elevated = isAmoled)
             .clickable(onClick = onClick)
             .padding(10.dp),
     ) {
         AurisArtwork(
             url = stat.artworkUrl,
             contentDescription = stat.name,
-            monochrome = true,
             seed = stat.name,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(136.dp)
-                .clip(RoundedCornerShape(16.dp)),
+                .clip(RoundedCornerShape(12.dp)),
         )
         Spacer(Modifier.height(10.dp))
         Text(
-            text = stat.name.uppercase(),
-            style = AurisType.CapsuleCaps,
+            text = stat.name,
+            style = AurisType.TrackTitle.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(2.dp))
         Text(
             text = "${stat.playCount} plays",
-            style = AurisType.TrackSubtitle,
+            style = AurisType.TrackSubtitle.copy(fontSize = 12.sp, color = AurisColors.InkSecondary),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -408,6 +545,7 @@ private fun OrbitRingGauge(
     progress: Float,
     modifier: Modifier = Modifier,
 ) {
+    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.96f else 1f, AurisMotion.snappy(), label = "orbit")
@@ -415,10 +553,10 @@ private fun OrbitRingGauge(
     Box(
         modifier = modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(16.dp))
             .then(
-                if (pressed) Modifier.background(AurisColors.Accent, RoundedCornerShape(20.dp))
-                else Modifier.aurisGlass(RoundedCornerShape(20.dp)),
+                if (pressed) Modifier.background(AurisColors.Accent, RoundedCornerShape(16.dp))
+                else Modifier.softSurface(shape = RoundedCornerShape(16.dp), elevated = isAmoled),
             )
             .clickable(interactionSource = interaction, indication = null) {}
             .padding(18.dp),
@@ -426,9 +564,10 @@ private fun OrbitRingGauge(
     ) {
         val fg = if (pressed) Color(0xFFF8FAFC) else AurisColors.Accent
         val textFg = if (pressed) Color(0xFFF8FAFC) else AurisColors.Ink
+        val subFg = if (pressed) Color(0xFFE2E8F0) else AurisColors.InkSecondary
         val bgTrack = if (pressed) Color(0x33FFFFFF) else AurisColors.Hairline
 
-        Box(modifier = Modifier.size(112.dp), contentAlignment = Alignment.Center) {
+        Box(modifier = Modifier.size(116.dp), contentAlignment = Alignment.Center) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val stroke = 5.dp.toPx()
                 drawArc(
@@ -449,11 +588,12 @@ private fun OrbitRingGauge(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     text = valueText,
-                    style = AurisType.SectionEditorial.copy(fontSize = 22.sp, color = textFg),
+                    style = AurisType.SectionEditorial.copy(fontSize = 20.sp, color = textFg),
                 )
                 Text(
                     text = label,
-                    style = AurisType.MicroCaps.copy(fontSize = 9.sp, color = textFg.copy(alpha = 0.72f)),
+                    style = AurisType.MicroCaps.copy(fontSize = 12.sp, color = subFg),
+                    maxLines = 1,
                 )
             }
         }
@@ -489,7 +629,7 @@ private fun ListeningClockDial(hourly: List<Int>, modifier: Modifier = Modifier)
             val cosA = cos(angle).toFloat()
             val sinA = sin(angle).toFloat()
             drawLine(
-                color = if (frac > 0.6f) AurisColors.Ink else AurisColors.Ink.copy(alpha = 0.25f + frac * 0.6f),
+                color = if (frac > 0.6f) AurisColors.Accent else AurisColors.Ink.copy(alpha = 0.25f + frac * 0.6f),
                 start = Offset(cx + cosA * innerR, cy + sinA * innerR),
                 end = Offset(cx + cosA * endR, cy + sinA * endR),
                 strokeWidth = if (frac > 0.6f) 4f else 2.2f,
@@ -517,17 +657,20 @@ private fun WeekdayBars(weekdays: List<Int>, modifier: Modifier = Modifier) {
                         .width(12.dp)
                         .height(h)
                         .clip(CircleShape)
-                        .background(if (count > 0) AurisColors.Ink else AurisColors.InkDim),
+                        .background(if (count > 0) AurisColors.Accent else AurisColors.InkDim),
                 )
                 Spacer(Modifier.height(6.dp))
-                Text(text = day, style = AurisType.MicroCaps.copy(fontSize = 9.sp))
+                Text(
+                    text = day,
+                    style = AurisType.MicroCaps.copy(fontSize = 12.sp, color = AurisColors.InkSecondary),
+                )
             }
         }
     }
 }
 
 /**
- * Interactive Metallic Auris Charge Card overlay (Black Anodized / Brushed Silver)
+ * Interactive Metallic AKARI Member Card overlay (Black Anodized / Brushed Silver)
  * with drag-tilt specular highlight and real PNG export + Android Share.
  */
 @Composable
@@ -546,7 +689,7 @@ fun MemberCardOverlay(
     val year = remember { Calendar.getInstance().get(Calendar.YEAR) }
     val memberNumber = remember(stats.totalPlays, listenerName) {
         val code = (absHash(listenerName) % 9000) + 1000
-        "AUR · $year · $code"
+        "AKR · $year · $code"
     }
 
     Box(
@@ -581,11 +724,11 @@ fun MemberCardOverlay(
                 )
             }
 
-            // Interactive Metallic Charge Card
+            // Interactive Metallic Member Card
             val bgColors = if (silverFinish) {
                 listOf(Color(0xFFE6E6E8), Color(0xFFBFC1C6), Color(0xFFECEEEF), Color(0xFFA7A9AF))
             } else {
-                listOf(AurisColors.SurfaceElevated, AurisColors.Void, AurisColors.Surface, AurisColors.Void)
+                listOf(AurisColors.SurfaceElevated, AurisColors.Void, AurisColors.SurfaceElevated, AurisColors.Void)
             }
             val inkColor = if (silverFinish) Color(0xFF121214) else Color(0xFFF4F4F6)
             val subInk = if (silverFinish) Color(0x99121214) else Color(0x99FFFFFF)
@@ -609,7 +752,7 @@ fun MemberCardOverlay(
                             },
                         )
                     }
-                    .clip(RoundedCornerShape(22.dp))
+                    .clip(RoundedCornerShape(16.dp))
                     .background(
                         Brush.linearGradient(
                             colors = bgColors,
@@ -620,11 +763,10 @@ fun MemberCardOverlay(
                     .border(
                         1.dp,
                         if (silverFinish) Color(0x88FFFFFF) else Color(0x44FFFFFF),
-                        RoundedCornerShape(22.dp),
+                        RoundedCornerShape(16.dp),
                     )
                     .padding(22.dp),
             ) {
-                // Brushed hairline metal grain
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     var y = 0f
                     while (y < size.height) {
@@ -652,7 +794,7 @@ fun MemberCardOverlay(
                             Spacer(Modifier.width(8.dp))
                             Text(
                                 text = "AKARI",
-                                style = AurisType.WordmarkScript.copy(fontSize = 30.sp, color = inkColor),
+                                style = AurisType.WordmarkScript.copy(fontSize = 28.sp, color = inkColor),
                             )
                         }
                         Text(
@@ -682,6 +824,8 @@ fun MemberCardOverlay(
                             Text(
                                 text = listenerName.uppercase(),
                                 style = AurisType.CapsuleCaps.copy(fontSize = 15.sp, letterSpacing = 2.4.sp, color = inkColor),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
@@ -698,7 +842,7 @@ fun MemberCardOverlay(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(text = memberNumber, style = AurisType.MonoData.copy(color = subInk))
-                        Text(text = "EDITION ${com.example.BuildConfig.VERSION_NAME}", style = AurisType.MonoData.copy(color = subInk))
+                        Text(text = "EDITION ${BuildConfig.VERSION_NAME}", style = AurisType.MonoData.copy(color = subInk))
                     }
                 }
             }
@@ -784,7 +928,7 @@ private fun renderChargeCardBitmap(
     val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = ink
         textSize = 72f
-        typeface = Typeface.SERIF
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
     }
     canvas.drawText("AKARI", 76f, 130f, brandPaint)
 
@@ -802,7 +946,7 @@ private fun renderChargeCardBitmap(
     }
     canvas.drawText(subtitle.take(44), 76f, 492f, subPaint)
     canvas.drawText(serial, 76f, 670f, subPaint)
-    canvas.drawText("EDITION ${com.example.BuildConfig.VERSION_NAME}", w - 340f, 670f, subPaint)
+    canvas.drawText("EDITION ${BuildConfig.VERSION_NAME}", w - 340f, 670f, subPaint)
     return bmp
 }
 

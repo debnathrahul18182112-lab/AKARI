@@ -55,7 +55,9 @@ import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Link
@@ -106,14 +108,16 @@ import com.example.data.AurisSettings
 import com.example.model.ArtworkTreatment
 import com.example.model.EqProfile
 import com.example.model.FolderSummary
+import com.example.model.ListeningStats
 import com.example.model.LyricsStyle
 import com.example.remote.EclipseRemoteManager
-import com.example.ui.design.AurisColophon
+import com.example.ui.design.GlassCircleButton
 import com.example.ui.design.GlassPillButton
 import com.example.ui.design.GlassSegments
 import com.example.ui.design.NeonSlider
 import com.example.ui.design.PillToggle
 import com.example.ui.design.aurisGlass
+import com.example.ui.design.softSurface
 import com.example.ui.theme.AurisColors
 import com.example.ui.theme.AurisFontStyle
 import com.example.ui.theme.AurisPaletteTheme
@@ -125,9 +129,9 @@ import kotlin.math.pow
 
 enum class SettingsDestination(val title: String) {
     Root("Settings"),
-    Appearance("Appearance"),
+    ThemeAppearance("Theme & Appearance"),
     AudioPlayback("Audio & Playback"),
-    AccountSync("Account & Sync"),
+    AccountStats("Account & Stats"),
     LibraryPrivacy("Library & Privacy"),
     Labs("Labs"),
     UpdatesAbout("Updates & About"),
@@ -139,6 +143,7 @@ fun SettingsScreen(
     settings: AurisSettings,
     eqEnabled: Boolean,
     eqActiveProfile: EqProfile,
+    listeningStats: ListeningStats = ListeningStats(),
     inAppUpdateState: InAppUpdateState = InAppUpdateState(),
     ytSignedIn: Boolean = false,
     ytAccountEmail: String? = null,
@@ -147,6 +152,8 @@ fun SettingsScreen(
     onSignInYouTubeMusic: () -> Unit = {},
     onSyncYouTubeMusic: () -> Unit = {},
     onSignOutYouTubeMusic: () -> Unit = {},
+    onRenameListener: (String) -> Unit = {},
+    onOpenMemberCard: () -> Unit = {},
     onBack: () -> Unit,
     onOpenTheme: () -> Unit = {},
     onOpenEqualiser: () -> Unit,
@@ -248,7 +255,7 @@ fun SettingsScreen(
                             showLabs = eclipseRemoteConfig.enabledModules.isNotEmpty(),
                             onSelectCategory = { currentDestination = it },
                         )
-                        SettingsDestination.Appearance -> SettingsAppearanceSubScreen(
+                        SettingsDestination.ThemeAppearance -> SettingsAppearanceSubScreen(
                             innerPadding = innerPadding,
                             settings = settings,
                             onOpenTheme = onOpenTheme,
@@ -273,8 +280,10 @@ fun SettingsScreen(
                             }
                         },
                     )
-                    SettingsDestination.AccountSync -> SettingsAccountSubScreen(
+                    SettingsDestination.AccountStats -> SettingsAccountSubScreen(
                         innerPadding = innerPadding,
+                        listenerName = settings.listenerName,
+                        stats = listeningStats,
                         ytSignedIn = ytSignedIn,
                         ytAccountEmail = ytAccountEmail,
                         ytSyncing = ytSyncing,
@@ -282,6 +291,8 @@ fun SettingsScreen(
                         onSignInYouTubeMusic = onSignInYouTubeMusic,
                         onSyncYouTubeMusic = onSyncYouTubeMusic,
                         onSignOutYouTubeMusic = onSignOutYouTubeMusic,
+                        onRenameListener = onRenameListener,
+                        onOpenMemberCard = onOpenMemberCard,
                     )
                     SettingsDestination.LibraryPrivacy -> SettingsLibrarySubScreen(
                         innerPadding = innerPadding,
@@ -322,15 +333,15 @@ private fun SettingsRootMenu(
             .fillMaxSize()
             .padding(innerPadding)
             .testTag("settings_list"),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 18.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 48.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(key = "cat_appearance") {
             SettingsCategoryCard(
                 icon = Icons.Rounded.Palette,
-                title = "Appearance",
-                subtitle = "Theme, wallpaper & display",
-                onClick = { onSelectCategory(SettingsDestination.Appearance) },
+                title = "Theme & Appearance",
+                subtitle = "Themes, wallpapers & display",
+                onClick = { onSelectCategory(SettingsDestination.ThemeAppearance) },
                 testTag = "settings_category_appearance",
             )
         }
@@ -338,7 +349,7 @@ private fun SettingsRootMenu(
             SettingsCategoryCard(
                 icon = Icons.Rounded.Equalizer,
                 title = "Audio & Playback",
-                subtitle = "Equalizer, DSP & playback controls",
+                subtitle = "Equalizer, Studio Voice DSP & playback",
                 onClick = { onSelectCategory(SettingsDestination.AudioPlayback) },
                 testTag = "settings_category_audio",
             )
@@ -346,9 +357,9 @@ private fun SettingsRootMenu(
         item(key = "cat_account") {
             SettingsCategoryCard(
                 icon = Icons.Rounded.AccountCircle,
-                title = "Account & Sync",
-                subtitle = "YouTube Music sign-in & history",
-                onClick = { onSelectCategory(SettingsDestination.AccountSync) },
+                title = "Account & Stats",
+                subtitle = "YouTube Music sync, Member Card & stats",
+                onClick = { onSelectCategory(SettingsDestination.AccountStats) },
                 testTag = "settings_category_account",
             )
         }
@@ -381,9 +392,6 @@ private fun SettingsRootMenu(
                 testTag = "settings_category_updates",
             )
         }
-        item(key = "colophon") {
-            AurisColophon()
-        }
     }
 }
 
@@ -395,12 +403,13 @@ private fun SettingsCategoryCard(
     onClick: () -> Unit,
     testTag: String? = null,
 ) {
+    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 64.dp)
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
-            .aurisGlass(RoundedCornerShape(16.dp))
+            .softSurface(shape = RoundedCornerShape(16.dp), elevated = isAmoled)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -409,8 +418,8 @@ private fun SettingsCategoryCard(
             modifier = Modifier
                 .size(42.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .background(AurisColors.SurfaceElevated)
-                .border(1.dp, AurisColors.Hairline, RoundedCornerShape(12.dp)),
+                .background(AurisColors.Accent.copy(alpha = 0.16f), RoundedCornerShape(12.dp))
+                .border(1.dp, AurisColors.Accent.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -424,14 +433,14 @@ private fun SettingsCategoryCard(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = AurisType.TrackTitle.copy(fontWeight = FontWeight.Bold),
+                style = AurisType.TrackTitle.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(2.dp))
             Text(
                 text = subtitle,
-                style = AurisType.TrackSubtitle,
+                style = AurisType.TrackSubtitle.copy(fontSize = 13.sp, color = AurisColors.InkSecondary),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -675,6 +684,8 @@ private fun SettingsAudioSubScreen(
 @Composable
 private fun SettingsAccountSubScreen(
     innerPadding: PaddingValues,
+    listenerName: String,
+    stats: ListeningStats,
     ytSignedIn: Boolean,
     ytAccountEmail: String?,
     ytSyncing: Boolean,
@@ -682,13 +693,17 @@ private fun SettingsAccountSubScreen(
     onSignInYouTubeMusic: () -> Unit,
     onSyncYouTubeMusic: () -> Unit,
     onSignOutYouTubeMusic: () -> Unit,
+    onRenameListener: (String) -> Unit,
+    onOpenMemberCard: () -> Unit,
 ) {
+    var editingName by remember { mutableStateOf(false) }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .padding(innerPadding)
             .testTag("settings_account_list"),
-        contentPadding = PaddingValues(vertical = 18.dp),
+        contentPadding = PaddingValues(top = 18.dp, bottom = 48.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         item(key = "yt_account_group") {
@@ -702,6 +717,83 @@ private fun SettingsAccountSubScreen(
                 onSignOut = onSignOutYouTubeMusic,
             )
         }
+
+        item(key = "member_card_group") {
+            SettingsCardGroup(title = "MEMBER CARD") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = listenerName,
+                                style = AurisType.TrackTitle.copy(fontWeight = FontWeight.Bold),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "${stats.totalPlays} plays logged on this device",
+                                style = AurisType.TrackSubtitle.copy(color = AurisColors.InkSecondary),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        GlassCircleButton(
+                            icon = Icons.Rounded.Edit,
+                            contentDescription = "Edit cardholder name",
+                            onClick = { editingName = true },
+                            size = 44.dp,
+                            iconSize = 18.dp,
+                        )
+                    }
+                    GlassPillButton(
+                        text = "Open Member Card",
+                        leadingIcon = Icons.Rounded.CreditCard,
+                        filled = true,
+                        onClick = onOpenMemberCard,
+                        testTag = "settings_member_card_button",
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+
+        item(key = "stats_grid_group") {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "LISTENING STATS",
+                    style = AurisType.MicroCaps,
+                    modifier = Modifier.padding(horizontal = 26.dp),
+                )
+                ListeningStatsGridCard(stats = stats)
+            }
+        }
+
+        item(key = "stats_gauges_group") {
+            ListeningGaugesRow(stats = stats)
+        }
+
+        item(key = "stats_clock_group") {
+            ListeningClockCard(stats = stats)
+        }
+    }
+
+    if (editingName) {
+        CardholderNameDialog(
+            initialName = listenerName,
+            onDismiss = { editingName = false },
+            onSave = { name ->
+                onRenameListener(name)
+                editingName = false
+            },
+        )
     }
 }
 
@@ -781,7 +873,7 @@ private fun SettingsUpdatesAboutSubScreen(
             .fillMaxSize()
             .padding(innerPadding)
             .testTag("settings_updates_list"),
-        contentPadding = PaddingValues(vertical = 18.dp),
+        contentPadding = PaddingValues(top = 18.dp, bottom = 48.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         item(key = "updates_group") {
@@ -798,22 +890,22 @@ private fun SettingsUpdatesAboutSubScreen(
                     Text(
                         text = "AKARI • Version ${BuildConfig.VERSION_NAME}",
                         style = AurisType.TrackTitle.copy(fontWeight = FontWeight.Bold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = "Built by Rahul Debnath • @eclipse-lab-dev",
                         style = AurisType.CapsuleCaps.copy(color = AurisColors.Accent),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = "Ad-free multi-platform music player with Studio Voice DSP, YouTube Music sync, and verified GitHub APK updates.",
-                        style = AurisType.TrackSubtitle,
+                        text = "Clean multi-platform music player with Studio Voice DSP, YouTube Music sync, and verified GitHub APK updates.",
+                        style = AurisType.TrackSubtitle.copy(color = AurisColors.InkSecondary),
                     )
                 }
             }
-        }
-
-        item(key = "colophon") {
-            AurisColophon()
         }
     }
 }
@@ -1167,7 +1259,10 @@ private fun EqProfileRow(
             )
         }
         if (onDelete != null) {
-            IconButton(onClick = onDelete) {
+            IconButton(
+                onClick = onDelete,
+                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+            ) {
                 Icon(
                     imageVector = Icons.Rounded.DeleteOutline,
                     contentDescription = "Delete profile",
@@ -1248,9 +1343,10 @@ fun MusicFoldersScreen(
 @Composable
 private fun SettingsCardGroup(
     title: String,
-    pinkLead: Boolean = false,
+    @Suppress("UNUSED_PARAMETER") pinkLead: Boolean = false,
     content: @Composable () -> Unit,
 ) {
+    val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK
     Column(modifier = Modifier.padding(horizontal = 20.dp)) {
         Text(
             text = title,
@@ -1260,10 +1356,9 @@ private fun SettingsCardGroup(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .aurisGlass(
+                .softSurface(
                     shape = RoundedCornerShape(16.dp),
-                    neonBorder = AurisColors.IsGlowy,
-                    pinkLead = pinkLead,
+                    elevated = isAmoled,
                 ),
         ) {
             content()

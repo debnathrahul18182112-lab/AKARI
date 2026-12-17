@@ -262,10 +262,6 @@ fun AurisShell(vm: AurisViewModel) {
 
     if (!settings.welcomeDone) {
         OnboardingScreen(
-            timedLyricsEnabled = settings.timedLyricsEnabled,
-            hasAudioPermission = hasAudioPermission,
-            onToggleTimedLyrics = { on -> vm.updateSettings { it.copy(timedLyricsEnabled = on) } },
-            onRequestAudioPermission = requestAudioPerm,
             onEnter = { vm.updateSettings { it.copy(welcomeDone = true) } },
         )
         return
@@ -432,6 +428,7 @@ fun AurisShell(vm: AurisViewModel) {
                     settings = settings,
                     eqEnabled = eqEnabled,
                     eqActiveProfile = eqActiveProfile,
+                    listeningStats = listeningStats,
                     inAppUpdateState = inAppUpdateState,
                     ytSignedIn = ytSignedIn,
                     ytAccountEmail = ytAccountEmail,
@@ -440,6 +437,8 @@ fun AurisShell(vm: AurisViewModel) {
                     onSignInYouTubeMusic = launchYtSignIn,
                     onSyncYouTubeMusic = vm::syncYouTubeMusicHistory,
                     onSignOutYouTubeMusic = vm::signOutYouTubeMusic,
+                    onRenameListener = { name -> vm.updateSettings { it.copy(listenerName = name) } },
+                    onOpenMemberCard = { vm.setMemberCardOpen(true) },
                     onBack = { vm.popDetail() },
                     onOpenTheme = { vm.openDetail(DetailRoute.Theme) },
                     onOpenEqualiser = { vm.openDetail(DetailRoute.Equaliser) },
@@ -512,6 +511,9 @@ fun AurisShell(vm: AurisViewModel) {
                     onOpenBrowse = { bid, p, t -> vm.openDetail(DetailRoute.Browse(bid, p, t)) },
                     onOpenCharts = { vm.openDetail(DetailRoute.Charts) },
                     onOpenMoods = { vm.openDetail(DetailRoute.Moods) },
+                    onOpenTheme = { vm.openDetail(DetailRoute.Theme) },
+                    onOpenSearch = { vm.selectRoom(RoomTab.DISCOVER) },
+                    onOpenSettings = { vm.openDetail(DetailRoute.Settings) },
                 )
                 RoomTab.DISCOVER -> DiscoverScreen(
                     query = searchQuery,
@@ -535,6 +537,8 @@ fun AurisShell(vm: AurisViewModel) {
                     onOpenPlaylist = { pl -> vm.openDetail(DetailRoute.Playlist(pl.id, pl.isLocal, pl.title)) },
                     onOpenMood = { m -> vm.openDetail(DetailRoute.Browse(m.browseId, m.params, m.title)) },
                     onOpenBrowse = { bid, p, t -> vm.openDetail(DetailRoute.Browse(bid, p, t)) },
+                    onOpenTheme = { vm.openDetail(DetailRoute.Theme) },
+                    onOpenSettings = { vm.openDetail(DetailRoute.Settings) },
                 )
                 RoomTab.LIBRARY -> LibraryScreen(
                     playlists = playlists,
@@ -584,13 +588,15 @@ fun AurisShell(vm: AurisViewModel) {
                     onOpenArtist = { id, name -> vm.openDetail(DetailRoute.Artist(id, name)) },
                     onPlayTrack = vm::playTrack,
                     onTrackMore = vm::openTrackMenu,
+                    onOpenTheme = { vm.openDetail(DetailRoute.Theme) },
+                    onOpenSettings = { vm.openDetail(DetailRoute.Settings) },
                 )
             }
         }
 
-        // Top Floating Editorial Chrome (hidden on Settings, Theme, and Library top bar)
+        // Top Floating Editorial Chrome (hidden on Settings, Theme, and main tabs which provide their own headers)
         if (activeDetail != DetailRoute.Settings && activeDetail != DetailRoute.Theme) {
-            if (activeDetail != null || selectedRoom != RoomTab.LIBRARY) {
+            if (activeDetail != null) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
