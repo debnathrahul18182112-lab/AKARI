@@ -8,6 +8,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.net.http.SslError
+import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import android.webkit.CookieManager
@@ -301,7 +302,9 @@ class YtSignInActivity : ComponentActivity() {
             javaScriptCanOpenWindowsAutomatically = false
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             cacheMode = WebSettings.LOAD_DEFAULT
-            safeBrowsingEnabled = true
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                safeBrowsingEnabled = true
+            }
             // Remove Android WebView "; wv" token so Google Sign-In allows full auth,
             // phone 2-Step prompts, Passkeys, and regional redirects cleanly.
             val cleanUa = userAgentString

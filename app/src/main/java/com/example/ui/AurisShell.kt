@@ -1098,7 +1098,7 @@ private fun OfflineDownloadProgressPill(
             } else {
                 trackTitle
             },
-            style = AurisType.Caption.copy(
+            style = AurisType.TrackSubtitle.copy(
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
                 color = AurisColors.TextPrimary,
@@ -1109,7 +1109,7 @@ private fun OfflineDownloadProgressPill(
         )
         Text(
             text = "$pct%",
-            style = AurisType.Caption.copy(
+            style = AurisType.TrackSubtitle.copy(
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = AurisColors.AlyaFrostBlue,

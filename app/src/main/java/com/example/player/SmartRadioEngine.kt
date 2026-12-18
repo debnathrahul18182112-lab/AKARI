@@ -68,6 +68,13 @@ data class TrackVibeProfile(
     }
 }
 
+private data class ScoredCandidate(
+    val track: Track,
+    val profile: TrackVibeProfile,
+    val score: Int,
+    val languageMismatch: Boolean,
+)
+
 /**
  * Vibe-, Language-, and Era-aware Autoplay & Smart Radio engine.
  *
@@ -226,13 +233,6 @@ class SmartRadioEngine(
         }
 
         if (uniqueFiltered.isEmpty()) return@withContext emptyList()
-
-        data class ScoredCandidate(
-            val track: Track,
-            val profile: TrackVibeProfile,
-            val score: Int,
-            val languageMismatch: Boolean,
-        )
 
         val scored = uniqueFiltered.map { cand ->
             val candProfile = analyzeProfile(cand)
