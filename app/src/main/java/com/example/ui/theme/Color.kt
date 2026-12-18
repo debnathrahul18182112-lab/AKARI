@@ -36,25 +36,25 @@ data class AurisPalette(
  * Unified Alya Twilight Frost design system palette (v4.S.E).
  */
 val AlyaFrostSakuraPalette = AurisPalette(
-    canvasTop = Color(0xFF131A33),
-    canvasMid = Color(0xFF1C2447),
-    canvasBottom = Color(0xFF11162B),
-    canvas = Color(0xFF131A33),
+    canvasTop = Color(0xFF09132B),
+    canvasMid = Color(0xFF060B1A),
+    canvasBottom = Color(0xFF040711),
+    canvas = Color(0xFF09132B),
     primary = Color(0xFFFFFFFF),
     secondary = Color(0xFFE6ECFF).copy(alpha = 0.72f),
     tertiary = Color(0xFFE6ECFF).copy(alpha = 0.50f),
-    faint = Color(0xFF253059),
-    surface = Color(0xFF1D264A),
-    surfaceVariant = Color(0xFF253059),
-    surfaceRaised = Color(0xFF18203D),
-    hairline = Color.White.copy(alpha = 0.12f),
-    edge = Color.White.copy(alpha = 0.18f),
-    glassTint = Color(0xFF1D264A),
+    faint = Color(0xFF15203D),
+    surface = Color(0xFF0E172E),
+    surfaceVariant = Color(0xFF15203D),
+    surfaceRaised = Color(0xFF0E162B),
+    hairline = Color(0xFF7DD3FC).copy(alpha = 0.16f),
+    edge = Color(0xFF7DD3FC).copy(alpha = 0.22f),
+    glassTint = Color(0xFF0E172E),
     accent = Color(0xFFE9B8FF),
     glowSecondary = Color(0xFFF9A8D4),
-    softHighlight = Color.White.copy(alpha = 0.12f),
-    softShadow = Color(0xFF0A0E1E),
-    primaryContainer = Color(0xFF27224C),
+    softHighlight = Color(0xFF7DD3FC).copy(alpha = 0.12f),
+    softShadow = Color(0xFF040711),
+    primaryContainer = Color(0xFF15203D),
     onPrimaryContainer = Color(0xFFF5E6FF),
     isLight = false,
 )
@@ -139,39 +139,39 @@ enum class AurisWallpaperPreset(
 ) {
     NONE(
         id = "none",
-        label = "Twilight Frost",
-        colors = listOf(Color(0xFF131A33), Color(0xFF1C2447), Color(0xFF11162B)),
-        accentOrb = Color(0xFFE9B8FF),
+        label = "Deep Midnight Frost",
+        colors = listOf(Color(0xFF09132B), Color(0xFF060B1A), Color(0xFF040711)),
+        accentOrb = Color(0xFF7DD3FC),
     ),
     CRIMSON_SILK(
         id = "crimson_silk",
-        label = "Twilight Frost",
-        colors = listOf(Color(0xFF131A33), Color(0xFF1C2447), Color(0xFF11162B)),
-        accentOrb = Color(0xFFE9B8FF),
+        label = "Deep Midnight Frost",
+        colors = listOf(Color(0xFF09132B), Color(0xFF060B1A), Color(0xFF040711)),
+        accentOrb = Color(0xFF7DD3FC),
     ),
     DEEP_OCEAN(
         id = "deep_ocean",
-        label = "Twilight Frost",
-        colors = listOf(Color(0xFF131A33), Color(0xFF1C2447), Color(0xFF11162B)),
-        accentOrb = Color(0xFFE9B8FF),
+        label = "Deep Midnight Frost",
+        colors = listOf(Color(0xFF09132B), Color(0xFF060B1A), Color(0xFF040711)),
+        accentOrb = Color(0xFF7DD3FC),
     ),
     AURORA_VIOLET(
         id = "aurora_violet",
-        label = "Twilight Frost",
-        colors = listOf(Color(0xFF131A33), Color(0xFF1C2447), Color(0xFF11162B)),
-        accentOrb = Color(0xFFE9B8FF),
+        label = "Deep Midnight Frost",
+        colors = listOf(Color(0xFF09132B), Color(0xFF060B1A), Color(0xFF040711)),
+        accentOrb = Color(0xFF7DD3FC),
     ),
     EMERALD_MIST(
         id = "emerald_mist",
-        label = "Twilight Frost",
-        colors = listOf(Color(0xFF131A33), Color(0xFF1C2447), Color(0xFF11162B)),
-        accentOrb = Color(0xFFE9B8FF),
+        label = "Deep Midnight Frost",
+        colors = listOf(Color(0xFF09132B), Color(0xFF060B1A), Color(0xFF040711)),
+        accentOrb = Color(0xFF7DD3FC),
     ),
     SOLAR_DUSK(
         id = "solar_dusk",
-        label = "Twilight Frost",
-        colors = listOf(Color(0xFF131A33), Color(0xFF1C2447), Color(0xFF11162B)),
-        accentOrb = Color(0xFFE9B8FF),
+        label = "Deep Midnight Frost",
+        colors = listOf(Color(0xFF09132B), Color(0xFF060B1A), Color(0xFF040711)),
+        accentOrb = Color(0xFF7DD3FC),
     );
 
     companion object {
@@ -180,29 +180,28 @@ enum class AurisWallpaperPreset(
 }
 
 /**
- * Reactive palette tokens for Alya Beat (Frost-Sakura Obsidian Design System).
+ * Reactive palette tokens for Alya Beat (Deep Midnight Frost Design System).
  */
 object AurisColors {
-    // Canonical Alya Twilight Frost Tokens
-    val Background: Color = Color(0xFF131A33)
-    val SurfaceCardToken: Color = Color(0xFF1D264A)
-    val SurfaceVariant: Color = Color(0xFF253059)
-    val OpaqueSheet: Color = Color(0xFF18203D)
-    val BorderSubtle: Color = Color.White.copy(alpha = 0.12f)
+    // Canonical Alya Deep Midnight Frost Tokens
+    val Background: Color = Color(0xFF09132B)
+    val SurfaceCardToken: Color = Color(0xFF0E172E)
+    val SurfaceVariant: Color = Color(0xFF15203D)
+    val OpaqueSheet: Color = Color(0xFF0E162B)
+    val BorderSubtle: Color = Color(0xFF7DD3FC).copy(alpha = 0.18f)
     val TextPrimary: Color = Color(0xFFFFFFFF)
     val TextSecondary: Color = Color(0xFFE6ECFF).copy(alpha = 0.72f)
     val AlyaAccentSolid: Color = Color(0xFFE9B8FF)
-    val OnAlyaAccent: Color = Color(0xFF11162B)
+    val OnAlyaAccent: Color = Color(0xFF060B1A)
     val AlyaFrostBlue: Color = Color(0xFFBAE6FD)
     val AlyaLavender: Color = Color(0xFFC4B5FD)
     val AlyaSakura: Color = Color(0xFFF9A8D4)
 
     val AlyaCanvasGradient: Brush = Brush.verticalGradient(
         colors = listOf(
-            Color(0xFF131A33),
-            Color(0xFF1C2447),
-            Color(0xFF231F44),
-            Color(0xFF11162B),
+            Color(0xFF09132B),
+            Color(0xFF060B1A),
+            Color(0xFF040711),
         ),
     )
 
@@ -241,10 +240,9 @@ object AurisColors {
 
     val BackgroundGradientColors: List<Color>
         get() = listOf(
-            Color(0xFF131A33),
-            Color(0xFF1C2447),
-            Color(0xFF231F44),
-            Color(0xFF11162B),
+            Color(0xFF09132B),
+            Color(0xFF060B1A),
+            Color(0xFF040711),
         )
 
     val BackgroundBrush: Brush

@@ -140,7 +140,7 @@ class AurisApp : Application() {
         localAudioSource = LocalAudioSource(this)
         saavnClient = com.example.sources.SaavnClient(httpClient)
         spotifyBridge = com.example.sources.SpotifyBridge(httpClient, ytMusicClient, saavnClient)
-        multiSourceClient = MultiSourceClient(httpClient)
+        multiSourceClient = MultiSourceClient(httpClient, ytStreamResolver = ytStreamResolver, saavnClient = saavnClient)
         remoteConfigClient = RemoteConfigClient(httpClient)
         lyricsRepository = LyricsRepository(this, httpClient, ytMusicClient)
         sponsorBlockClient = SponsorBlockClient()
@@ -157,6 +157,7 @@ class AurisApp : Application() {
             ytStreamResolver = ytStreamResolver,
             ytMusicClient = ytMusicClient,
             saavnClient = saavnClient,
+            multiSourceClient = multiSourceClient,
             libraryRepository = libraryRepository,
             settingsStore = settingsStore,
             equaliserProcessor = equaliserProcessor,

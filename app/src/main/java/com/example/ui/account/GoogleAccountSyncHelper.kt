@@ -241,7 +241,7 @@ object GoogleAccountSyncHelper {
                 putExtras(
                     Bundle().apply {
                         putBinder(EXTRA_CUSTOM_TABS_SESSION, null)
-                        putInt(EXTRA_CUSTOM_TABS_TOOLBAR_COLOR, 0xFF131A33.toInt())
+                        putInt(EXTRA_CUSTOM_TABS_TOOLBAR_COLOR, 0xFF09132B.toInt())
                         putInt(EXTRA_CUSTOM_TABS_TITLE_VISIBILITY, 1)
                     },
                 )

@@ -118,6 +118,7 @@ fun HomeScreen(
     googleEmail: String = "",
     googleDisplayName: String = "",
     googlePhotoUrl: String = "",
+    showTopActions: Boolean = true,
     likedIds: Set<String> = emptySet(),
     hasMiniPlayer: Boolean = false,
     onToggleLike: (Track) -> Unit = {},
@@ -191,8 +192,8 @@ fun HomeScreen(
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        Color(0x80F472B6),
-                        Color(0x55BAE6FD),
+                        Color(0xFF38BDF8).copy(alpha = 0.14f),
+                        Color(0xFF38BDF8).copy(alpha = 0.05f),
                         Color.Transparent,
                     ),
                     center = glowCenter,
@@ -236,22 +237,26 @@ fun HomeScreen(
                     )
                 }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    HomeHeaderCircleAction(
-                        icon = Icons.Rounded.Search,
-                        contentDescription = "Search",
-                        onClick = onOpenSearch,
-                        testTag = "home_search_button",
-                    )
-                    HomeHeaderCircleAction(
-                        icon = Icons.Rounded.Settings,
-                        contentDescription = "Settings",
-                        onClick = onOpenSettings,
-                        testTag = "top_settings_button",
-                    )
+                if (showTopActions) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        HomeHeaderCircleAction(
+                            icon = Icons.Rounded.Search,
+                            contentDescription = "Search",
+                            onClick = onOpenSearch,
+                            testTag = "home_search_button",
+                        )
+                        HomeHeaderCircleAction(
+                            icon = Icons.Rounded.Settings,
+                            contentDescription = "Settings",
+                            onClick = onOpenSettings,
+                            testTag = "top_settings_button",
+                        )
+                    }
+                } else {
+                    Spacer(Modifier.size(48.dp))
                 }
             }
 
@@ -621,7 +626,7 @@ private fun DiscoverWeeklyHeroCard(
                     colors = listOf(
                         Color.White.copy(alpha = 0.24f),
                         Color.Transparent,
-                        Color(0xFF131A33).copy(alpha = 0.08f),
+                        Color(0xFF09132B).copy(alpha = 0.08f),
                     ),
                 ),
                 shape = cardShape,

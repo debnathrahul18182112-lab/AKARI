@@ -248,14 +248,14 @@ fun SplashOverlay(
             val center = Offset(size.width / 2f, size.height * 0.44f)
             val minDim = minOf(size.width, size.height)
 
-            // Aurora frost-sakura multi-color ambient glow
+            // Aurora frost-cyan ambient glow
             if (auroraAlpha.value > 0.01f) {
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            Color(0xFFC4B5FD).copy(alpha = 0.24f * auroraAlpha.value),
-                            Color(0xFFF9A8D4).copy(alpha = 0.14f * auroraAlpha.value),
-                            Color(0xFFBAE6FD).copy(alpha = 0.07f * auroraAlpha.value),
+                            Color(0xFF38BDF8).copy(alpha = 0.22f * auroraAlpha.value),
+                            Color(0xFFBAE6FD).copy(alpha = 0.14f * auroraAlpha.value),
+                            Color(0xFFC4B5FD).copy(alpha = 0.06f * auroraAlpha.value),
                             Color.Transparent,
                         ),
                         center = center,
@@ -269,8 +269,8 @@ fun SplashOverlay(
             // 3 staggered concentric pulse rings
             val rings = listOf(
                 pulseRing1.value to Color(0xFFBAE6FD),
-                pulseRing2.value to Color(0xFFC4B5FD),
-                pulseRing3.value to Color(0xFFF9A8D4),
+                pulseRing2.value to Color(0xFF38BDF8),
+                pulseRing3.value to Color(0xFF7DD3FC),
             )
             rings.forEach { (progress, ringColor) ->
                 if (progress > 0f && progress < 1f) {
@@ -332,8 +332,8 @@ fun SplashOverlay(
                             scaleY = iconScale.value
                         }
                         .clip(RoundedCornerShape(28.dp))
-                        .background(Color(0xFF131A33), RoundedCornerShape(28.dp))
-                        .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(28.dp)),
+                        .background(Color(0xFF09132B), RoundedCornerShape(28.dp))
+                        .border(1.dp, Color(0xFF7DD3FC).copy(alpha = 0.24f), RoundedCornerShape(28.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (launcherBitmap != null) {

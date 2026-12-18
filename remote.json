@@ -1,10 +1,10 @@
 {
-  "latestVersion": "4.1.0",
-  "latestVersionCode": 3810026,
+  "latestVersion": "4.1.1",
+  "latestVersionCode": 3810027,
   "releaseNotes": [
-    "Fixed missing songs in Search by querying YouTube Music Songs, Videos, and YouTube general music alongside JioSaavn while ranking official vocal releases at the top",
-    "Direct YouTube-first playback waterfall (ANDROID_VR, IOS, TVHTML5, Piped & Invidious) resolves exact tapped tracks before any cross-source fallback",
-    "Strict original-vocal verification rejects instrumental, BGM, karaoke, cover, slowed/reverb, and mismatched duration tracks across cross-source resolution"
+    "Deep Midnight Frost global canvas (#09132B -> #060B1A -> #040711) with icy-cyan aurora wash and frost-cyan bordered glass cards",
+    "Centered opaque floating in-app update dialog and compact floating offline song download progress pill",
+    "Reliable multi-client YouTube resolver (ANDROID_VR, IOS, TVHTML5, Piped/Invidious), JioSaavn direct/decrypted fallback, and automatic Media3 403/IO stream recovery"
   ],
   "apkUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk",
   "downloadUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk"

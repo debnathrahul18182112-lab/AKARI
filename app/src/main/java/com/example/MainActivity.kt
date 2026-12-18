@@ -35,7 +35,7 @@ class MainActivity : ComponentActivity() {
     private val pendingSharedLink = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        window.setBackgroundDrawable(ColorDrawable(0xFF131A33.toInt()))
+        window.setBackgroundDrawable(ColorDrawable(0xFF09132B.toInt()))
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),

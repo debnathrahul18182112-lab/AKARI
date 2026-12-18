@@ -247,7 +247,7 @@ fun NowPlayingSheet(
                 )
             },
     ) {
-        // 1. Blurred Artwork Top Ambient Wash (~54% height) fading into Twilight Frost #131A33 by 96%
+        // 1. Blurred Artwork Top Ambient Wash (~54% height) fading into Deep Midnight Frost #09132B by 96%
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -277,10 +277,10 @@ fun NowPlayingSheet(
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            0.00f to Color(0x26131A33),
-                            0.55f to Color(0x73131A33),
-                            0.96f to Color(0xFF131A33),
-                            1.00f to Color(0xFF131A33),
+                            0.00f to Color(0x2609132B),
+                            0.55f to Color(0x7309132B),
+                            0.96f to Color(0xFF09132B),
+                            1.00f to Color(0xFF09132B),
                         ),
                     ),
             )

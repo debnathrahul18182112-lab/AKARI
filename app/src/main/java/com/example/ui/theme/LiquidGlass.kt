@@ -18,32 +18,32 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * Pure Compose Liquid Glass primitives for Alya Beat Special Edition (v4.S.E):
- * - Translucent multi-stop Twilight Frost sapphire sheen fill
- * - Diagonal luminous frost-silver & sakura specular rim border
- * - High-opacity (94%+) sapphire-frost dock variant with zero text bleed-through
- * - Solid #18203D opaque modal sheet top-rim highlight
+ * Pure Compose Liquid Glass primitives for Alya Beat Special Edition (v4.1.1):
+ * - Crisp Deep Midnight Slate (#0E172E at 88%-92% alpha) surface fills
+ * - Diagonal luminous frost-cyan (#7DD3FC at 16%-22% alpha) specular rim border
+ * - High-opacity (94%+) midnight-slate dock variant with zero text bleed-through
+ * - Solid #0E162B opaque modal sheet top-rim highlight
  */
 object LiquidGlassTokens {
     val FillBrush: Brush = Brush.verticalGradient(
         colors = listOf(
-            Color.White.copy(alpha = 0.14f),
-            Color(0xFF1D264A).copy(alpha = 0.88f),
-            Color(0xFF131A33).copy(alpha = 0.94f),
+            Color(0xFF0E172E).copy(alpha = 0.88f),
+            Color(0xFF0B1328).copy(alpha = 0.90f),
+            Color(0xFF060B1A).copy(alpha = 0.92f),
         ),
     )
 
     val DockOpaqueBaseBrush: Brush = Brush.verticalGradient(
         colors = listOf(
-            Color(0xFF171F3D).copy(alpha = 0.94f),
-            Color(0xFF171F3D).copy(alpha = 0.96f),
-            Color(0xFF11162B).copy(alpha = 0.98f),
+            Color(0xFF0E172E).copy(alpha = 0.94f),
+            Color(0xFF09132B).copy(alpha = 0.96f),
+            Color(0xFF040711).copy(alpha = 0.98f),
         ),
     )
 
     val DockTopSpecularBrush: Brush = Brush.verticalGradient(
         colors = listOf(
-            Color.White.copy(alpha = 0.16f),
+            Color(0xFF7DD3FC).copy(alpha = 0.14f),
             Color.Transparent,
             Color.Transparent,
         ),
@@ -51,9 +51,9 @@ object LiquidGlassTokens {
 
     val SpecularRimBrush: Brush = Brush.linearGradient(
         colors = listOf(
-            Color.White.copy(alpha = 0.26f),
-            Color(0xFFF9A8D4).copy(alpha = 0.18f),
-            Color(0xFFBAE6FD).copy(alpha = 0.14f),
+            Color(0xFF7DD3FC).copy(alpha = 0.22f),
+            Color.White.copy(alpha = 0.16f),
+            Color(0xFF7DD3FC).copy(alpha = 0.16f),
         ),
     )
 
@@ -61,32 +61,32 @@ object LiquidGlassTokens {
 
     val ActiveRimBrush: Brush = Brush.linearGradient(
         colors = listOf(
-            Color.White.copy(alpha = 0.44f),
-            Color(0xFFF9A8D4).copy(alpha = 0.56f),
-            Color(0xFFBAE6FD).copy(alpha = 0.34f),
+            Color(0xFF7DD3FC).copy(alpha = 0.56f),
+            Color.White.copy(alpha = 0.36f),
+            Color(0xFF38BDF8).copy(alpha = 0.38f),
         ),
     )
 
     val LavenderBadgeFill: Brush = Brush.verticalGradient(
         colors = listOf(
-            Color(0x3EE9B8FF),
-            Color(0x28C4B5FD),
+            Color(0x3E7DD3FC),
+            Color(0x2838BDF8),
             Color(0x18BAE6FD),
         ),
     )
 
     val LavenderBadgeRim: Brush = Brush.linearGradient(
         colors = listOf(
-            Color.White.copy(alpha = 0.34f),
-            Color(0xFFF9A8D4).copy(alpha = 0.24f),
-            Color(0xFFBAE6FD).copy(alpha = 0.16f),
+            Color(0xFF7DD3FC).copy(alpha = 0.34f),
+            Color.White.copy(alpha = 0.24f),
+            Color(0xFF38BDF8).copy(alpha = 0.18f),
         ),
     )
 
     val OpaqueSheetTopRimBrush: Brush = Brush.verticalGradient(
         colors = listOf(
-            Color.White.copy(alpha = 0.30f),
-            Color(0xFFF9A8D4).copy(alpha = 0.16f),
+            Color(0xFF7DD3FC).copy(alpha = 0.28f),
+            Color.White.copy(alpha = 0.14f),
             Color.Transparent,
         ),
     )

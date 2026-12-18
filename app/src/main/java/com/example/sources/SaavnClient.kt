@@ -30,6 +30,7 @@ import javax.crypto.spec.SecretKeySpec
 class SaavnClient(private val http: OkHttpClient) {
 
     private val encryptedUrlCache = ConcurrentHashMap<String, String>()
+    private val directUrlsCache = ConcurrentHashMap<String, List<Pair<Int, String>>>()
     private val has320Cache = ConcurrentHashMap<String, Boolean>()
     private val streamLruCache = object : LruCache<String, PlayableStream>(STREAM_CACHE_SIZE) {}
     private val queryStreamLruCache = object : LruCache<String, PlayableStream>(STREAM_CACHE_SIZE) {}
@@ -44,6 +45,7 @@ class SaavnClient(private val http: OkHttpClient) {
     fun invalidateCachedStream(trackId: String, title: String? = null, artist: String? = null) {
         val rawId = trackId.removePrefix(ID_PREFIX)
         encryptedUrlCache.remove(rawId)
+        directUrlsCache.remove(rawId)
         synchronized(streamLruCache) {
             listOf("low", "balanced", "high", "false", "true").forEach { q ->
                 streamLruCache.remove("id:$rawId:$q")
@@ -182,6 +184,7 @@ class SaavnClient(private val http: OkHttpClient) {
             val cacheKey = "id:$rawId:$quality"
             if (bypassCache) {
                 encryptedUrlCache.remove(rawId)
+                directUrlsCache.remove(rawId)
                 synchronized(streamLruCache) { streamLruCache.remove(cacheKey) }
             } else {
                 synchronized(streamLruCache) { streamLruCache.get(cacheKey) }
@@ -189,11 +192,19 @@ class SaavnClient(private val http: OkHttpClient) {
                     ?.let { return@withContext it }
             }
 
-            val encrypted = (if (bypassCache) null else encryptedUrlCache[rawId])
-                ?: fetchEncryptedMediaUrl(rawId)
-                ?: return@withContext null
+            var encrypted = if (bypassCache) null else encryptedUrlCache[rawId]
+            var directCandidates = if (bypassCache) null else directUrlsCache[rawId]
+            if (encrypted.isNullOrBlank() && directCandidates.isNullOrEmpty()) {
+                fetchSongMediaInfo(rawId)
+                encrypted = encryptedUrlCache[rawId]
+                directCandidates = directUrlsCache[rawId]
+            }
             val has320 = has320Cache[rawId] ?: true
-            val resolved = decryptAndVerifyMediaUrl(encrypted, quality, has320) ?: return@withContext null
+            val resolved = (!encrypted.isNullOrBlank()).let { hasEnc ->
+                if (hasEnc) decryptAndVerifyMediaUrl(encrypted!!, quality, has320) else null
+            } ?: selectDirectMediaUrl(directCandidates.orEmpty(), quality)
+                ?: return@withContext null
+
             val (streamUrl, kbps) = resolved
             PlayableStream(
                 url = streamUrl,
@@ -301,21 +312,83 @@ class SaavnClient(private val http: OkHttpClient) {
         null
     }
 
-    private fun fetchEncryptedMediaUrl(rawId: String): String? = runCatching {
-        val encoded = URLEncoder.encode(rawId, "UTF-8")
-        val url = "$BASE?__call=song.getDetails&_format=json&_marker=0&api_version=4&ctx=web6dot0&pids=$encoded"
-        val root = getJson(url) ?: return null
-        val songsArr = root.optJSONArray("songs")
-        val songObj = songsArr?.optJSONObject(0) ?: root.optJSONObject(rawId) ?: return null
-        val more = songObj.optJSONObject("more_info")
+    private fun fetchSongMediaInfo(rawId: String) {
+        runCatching {
+            val encoded = URLEncoder.encode(rawId, "UTF-8")
+            val url = "$BASE?__call=song.getDetails&_format=json&_marker=0&api_version=4&ctx=web6dot0&pids=$encoded"
+            val root = getJson(url) ?: return@runCatching
+            val songsArr = root.optJSONArray("songs")
+            val songObj = songsArr?.optJSONObject(0) ?: root.optJSONObject(rawId) ?: return@runCatching
+            cacheMediaFieldsFromJson(rawId, songObj, songObj.optJSONObject("more_info"))
+        }
+    }
+
+    private fun cacheMediaFieldsFromJson(rawId: String, songObj: JSONObject, more: JSONObject?) {
         val flag320 = more?.optString("320kbps")?.ifBlank { null } ?: songObj.optString("320kbps").ifBlank { null }
-        if (flag320 != null) has320Cache[rawId] = flag320.equals("true", ignoreCase = true)
-        val enc = more?.optString("encrypted_media_url")
-            ?.takeIf { it.isNotBlank() }
+        if (flag320 != null) {
+            has320Cache[rawId] = flag320.equals("true", ignoreCase = true)
+        }
+        val enc = more?.optString("encrypted_media_url")?.takeIf { it.isNotBlank() }
             ?: songObj.optString("encrypted_media_url").takeIf { it.isNotBlank() }
-        if (enc != null) encryptedUrlCache[rawId] = enc
-        enc
-    }.getOrNull()
+        if (enc != null) {
+            encryptedUrlCache[rawId] = enc
+        }
+        val directList = extractDirectDownloadUrls(songObj, more)
+        if (directList.isNotEmpty()) {
+            directUrlsCache[rawId] = directList
+        }
+    }
+
+    private fun extractDirectDownloadUrls(songObj: JSONObject, more: JSONObject?): List<Pair<Int, String>> {
+        val out = mutableListOf<Pair<Int, String>>()
+        fun addUrl(url: String?, kbpsHint: Int = 0) {
+            val normalized = url?.trim()?.replace("http://", "https://").orEmpty()
+            if (!normalized.startsWith("https://")) return
+            val kbps = when {
+                kbpsHint > 0 -> kbpsHint
+                normalized.contains("_320") -> 320
+                normalized.contains("_160") -> 160
+                normalized.contains("_96") -> 96
+                else -> 160
+            }
+            out.add(kbps to normalized)
+        }
+
+        val dlArr = songObj.optJSONArray("downloadUrl") ?: more?.optJSONArray("downloadUrl")
+        if (dlArr != null) {
+            for (i in 0 until dlArr.length()) {
+                val item = dlArr.optJSONObject(i)
+                if (item != null) {
+                    val q = item.optString("quality").filter { it.isDigit() }.toIntOrNull() ?: 0
+                    val u = item.optString("url").ifBlank { item.optString("link") }
+                    addUrl(u, q)
+                } else {
+                    addUrl(dlArr.optString(i))
+                }
+            }
+        }
+        addUrl(songObj.optString("downloadUrl").takeIf { it.startsWith("http") })
+        addUrl(more?.optString("downloadUrl")?.takeIf { it.startsWith("http") })
+        addUrl(songObj.optString("media_url").takeIf { it.startsWith("http") })
+        addUrl(more?.optString("media_url")?.takeIf { it.startsWith("http") })
+        addUrl(songObj.optString("vlink").takeIf { it.startsWith("http") })
+        addUrl(more?.optString("vlink")?.takeIf { it.startsWith("http") })
+        return out.distinctBy { it.second }
+    }
+
+    private fun selectDirectMediaUrl(candidates: List<Pair<Int, String>>, quality: String): Pair<String, Int>? {
+        if (candidates.isEmpty()) return null
+        val ordered = when (quality) {
+            "low" -> candidates.sortedWith(compareBy<Pair<Int, String>> { it.first > 115 }.thenBy { it.first })
+            "balanced" -> candidates.sortedWith(compareBy<Pair<Int, String>> { it.first !in 110..210 }.thenByDescending { it.first })
+            else -> candidates.sortedByDescending { it.first }
+        }
+        for ((kbps, url) in ordered) {
+            if (probeUrl(url)) return url to kbps
+        }
+        val fallback = ordered.first()
+        return fallback.second to fallback.first
+    }
 
     private fun parseSongArray(arr: JSONArray?): List<Track> =
         parseSongArrayWithSubtitle(arr).map { it.first }
@@ -343,15 +416,7 @@ class SaavnClient(private val http: OkHttpClient) {
         if (rawId.isBlank() || title.isBlank()) return null
 
         val more = obj.optJSONObject("more_info")
-        val flag320 = more?.optString("320kbps")?.ifBlank { null } ?: obj.optString("320kbps").ifBlank { null }
-        if (flag320 != null) {
-            has320Cache[rawId] = flag320.equals("true", ignoreCase = true)
-        }
-        val enc = more?.optString("encrypted_media_url")?.takeIf { it.isNotBlank() }
-            ?: obj.optString("encrypted_media_url").takeIf { it.isNotBlank() }
-        if (enc != null) {
-            encryptedUrlCache[rawId] = enc
-        }
+        cacheMediaFieldsFromJson(rawId, obj, more)
 
         val artists = extractArtists(obj, more)
         val albumTitle = unescapeHtml(more?.optString("album").orEmpty().ifBlank { obj.optString("album") })

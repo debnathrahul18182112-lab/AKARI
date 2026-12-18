@@ -1,9 +1,9 @@
 {
   "githubOwner": "eclipse-lab-dev",
   "githubRepo": "eclipse-lab-dev/AKARI",
-  "latestVersion": "4.1.0",
-  "latestVersionCode": 3810026,
-  "releaseNotes": "Alya Beat v4.1.0: Full YouTube Music & YouTube Search coverage with official vocal ranking, direct YouTube-first stream waterfall (ANDROID_VR, IOS, TVHTML5, Piped & Invidious), and strict original-vocal verification.",
+  "latestVersion": "4.1.1",
+  "latestVersionCode": 3810027,
+  "releaseNotes": "Alya Beat v4.1.1: Deep Midnight Frost canvas, centered floating update dialog, floating offline download pill, and resilient multi-client YouTube/JioSaavn playback recovery.",
   "apkUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk",
   "downloadUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk",
   "noticeTitle": "",

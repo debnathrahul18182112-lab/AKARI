@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.Auris" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#131A33</item>
-        <item name="android:colorBackground">#131A33</item>
+        <item name="android:windowBackground">#09132B</item>
+        <item name="android:colorBackground">#09132B</item>
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowActionBar">false</item>
         <item name="android:windowLightStatusBar">false</item>
@@ -10,9 +10,9 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:forceDarkAllowed">false</item>
-        <item name="android:windowSplashScreenBackground">#131A33</item>
+        <item name="android:windowSplashScreenBackground">#09132B</item>
         <item name="android:windowSplashScreenAnimatedIcon">@android:color/transparent</item>
-        <item name="android:windowSplashScreenIconBackgroundColor">#131A33</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">#09132B</item>
     </style>
     <style name="Theme.MyApplication" parent="Theme.Auris" />
 </resources>

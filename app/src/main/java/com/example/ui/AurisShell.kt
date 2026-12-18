@@ -10,13 +10,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -40,34 +41,49 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.ViewList
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -76,9 +92,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -129,6 +149,12 @@ import com.example.update.InAppUpdater
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 @Composable
 fun AurisShell(vm: AurisViewModel) {
@@ -284,6 +310,76 @@ fun AurisShell(vm: AurisViewModel) {
     val activeDetail = detailStack.lastOrNull()
     val currentTrackId = playback.currentTrack?.id
     val hasMiniPlayer = playback.currentTrack != null
+
+    val pagerState = rememberPagerState(
+        initialPage = selectedRoom.ordinal,
+        pageCount = { 4 },
+    )
+    val coroutineScope = rememberCoroutineScope()
+    val hapticFeedback = LocalHapticFeedback.current
+    val hapticsEnabled by rememberUpdatedState(LocalHapticsEnabled.current)
+    val currentRoomState by rememberUpdatedState(selectedRoom)
+    val isDetailOpenState by rememberUpdatedState(activeDetail != null)
+
+    var librarySubTabIndex by rememberSaveable { mutableIntStateOf(0) }
+    var libraryCreatePlaylistTrigger by remember { mutableIntStateOf(0) }
+
+    var lastSettledPage by remember { mutableIntStateOf(pagerState.settledPage) }
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }
+            .distinctUntilChanged()
+            .collect { settled ->
+                if (settled != lastSettledPage) {
+                    lastSettledPage = settled
+                    if (hapticsEnabled) {
+                        hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
+                    val room = RoomTab.entries.getOrNull(settled)
+                    if (room != null && room != currentRoomState) {
+                        vm.selectRoom(room)
+                    }
+                }
+            }
+    }
+
+    val navigateToRoom: (RoomTab) -> Unit = { target ->
+        if (target == currentRoomState && !isDetailOpenState && pagerState.currentPage != target.ordinal) {
+            coroutineScope.launch {
+                pagerState.animateScrollToPage(
+                    page = target.ordinal,
+                    animationSpec = spring(
+                        dampingRatio = 0.84f,
+                        stiffness = Spring.StiffnessMediumLow,
+                    ),
+                )
+            }
+        } else {
+            vm.selectRoom(target)
+            if (!isDetailOpenState) {
+                coroutineScope.launch {
+                    pagerState.animateScrollToPage(
+                        page = target.ordinal,
+                        animationSpec = spring(
+                            dampingRatio = 0.84f,
+                            stiffness = Spring.StiffnessMediumLow,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(activeDetail, selectedRoom) {
+        if (activeDetail == null && !pagerState.isScrollInProgress && pagerState.currentPage != selectedRoom.ordinal) {
+            pagerState.animateScrollToPage(
+                page = selectedRoom.ordinal,
+                animationSpec = spring(
+                    dampingRatio = 0.84f,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+            )
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -499,129 +595,151 @@ fun AurisShell(vm: AurisViewModel) {
                 )
             }
         } else {
-            AnimatedContent(
-                targetState = selectedRoom,
-                transitionSpec = {
-                    (fadeIn(animationSpec = AurisMotion.alyaSpring()) +
-                        scaleIn(initialScale = 0.985f, animationSpec = AurisMotion.alyaSpring()))
-                        .togetherWith(fadeOut(animationSpec = tween(140)))
-                },
-                label = "room_tab_transition",
-            ) { room ->
-                when (room) {
-                    RoomTab.LISTEN -> HomeScreen(
-                        homeState = homeState,
-                        activeMoodChip = activeMoodChip,
-                        localTracks = localTracks,
-                        recentTracks = recentTracks,
-                        playlists = playlists,
-                        currentTrackId = currentTrackId,
-                        remoteConfig = remoteConfig,
-                        remoteFeaturedShelf = remoteFeaturedShelf,
-                        onSelectChip = vm::loadHome,
-                        onRefresh = { vm.loadHome(activeMoodChip) },
-                        onLoadMore = vm::loadMoreHome,
-                        onPlayTrack = vm::playTrack,
-                        onTrackMore = vm::openTrackMenu,
-                        onOpenAlbum = { alb -> vm.openDetail(DetailRoute.Album(alb.id, alb.title)) },
-                        onOpenArtist = { art -> vm.openDetail(DetailRoute.Artist(art.id, art.name)) },
-                        onOpenPlaylist = { pl -> vm.openDetail(DetailRoute.Playlist(pl.id, pl.isLocal, pl.title)) },
-                        onOpenMood = { m -> vm.openDetail(DetailRoute.Browse(m.browseId, m.params, m.title)) },
-                        onOpenBrowse = { bid, p, t -> vm.openDetail(DetailRoute.Browse(bid, p, t)) },
-                        onOpenCharts = { vm.openDetail(DetailRoute.Charts) },
-                        onOpenMoods = { vm.openDetail(DetailRoute.Moods) },
-                        onOpenTheme = { vm.openDetail(DetailRoute.Theme) },
-                        onOpenSearch = { vm.selectRoom(RoomTab.DISCOVER) },
-                        onOpenSettings = { vm.openDetail(DetailRoute.Settings) },
-                        googleEmail = settings.googleEmail,
-                        googleDisplayName = settings.googleDisplayName,
-                        googlePhotoUrl = settings.googlePhotoUrl,
-                        likedIds = likedIds,
-                        hasMiniPlayer = hasMiniPlayer,
-                        onToggleLike = vm::toggleLike,
-                        onPlayQueue = { list, shuf -> vm.playQueue(list, 0, shuf) },
-                        onOpenProfile = { vm.selectRoom(RoomTab.PROFILE) },
-                    )
-                    RoomTab.DISCOVER -> DiscoverScreen(
-                        query = searchQuery,
-                        filter = searchFilter,
-                        suggestions = searchSuggestions,
-                        recentSearches = recentSearches,
-                        searchState = searchState,
-                        exploreShelves = exploreShelves,
-                        currentTrackId = currentTrackId,
-                        onQueryChange = vm::onSearchQueryChanged,
-                        onSubmitSearch = { q -> vm.submitSearch(q) },
-                        onSelectFilter = vm::setSearchFilter,
-                        onRemoveRecent = vm::removeRecentSearch,
-                        onClearRecent = vm::clearRecentSearches,
-                        onOpenCharts = { vm.openDetail(DetailRoute.Charts) },
-                        onOpenMoods = { vm.openDetail(DetailRoute.Moods) },
-                        onPlayTrack = vm::playTrack,
-                        onTrackMore = vm::openTrackMenu,
-                        onOpenAlbum = { alb -> vm.openDetail(DetailRoute.Album(alb.id, alb.title)) },
-                        onOpenArtist = { art -> vm.openDetail(DetailRoute.Artist(art.id, art.name)) },
-                        onOpenPlaylist = { pl -> vm.openDetail(DetailRoute.Playlist(pl.id, pl.isLocal, pl.title)) },
-                        onOpenMood = { m -> vm.openDetail(DetailRoute.Browse(m.browseId, m.params, m.title)) },
-                        onOpenBrowse = { bid, p, t -> vm.openDetail(DetailRoute.Browse(bid, p, t)) },
-                        onOpenTheme = { vm.openDetail(DetailRoute.Theme) },
-                        onOpenSettings = { vm.openDetail(DetailRoute.Settings) },
-                        hasMiniPlayer = hasMiniPlayer,
-                    )
-                    RoomTab.LIBRARY -> LibraryScreen(
-                        playlists = playlists,
-                        likedTracks = likedTracks,
-                        localTracks = localTracks,
-                        savedAlbums = savedAlbums,
-                        savedArtists = savedArtists,
-                        recentTracks = recentTracks,
-                        topTracks = listeningStats.topTracks.map { it.track },
-                        downloadedTracks = downloadedTracks,
-                        downloadedTracksCount = downloadedTracks.size,
-                        hasAudioPermission = hasAudioPermission,
-                        currentTrackId = currentTrackId,
-                        sortOrderId = settings.librarySortOrder,
-                        isGridView = settings.libraryGridView,
-                        isAlbumsGridView = settings.albumsGridView,
-                        onChangeSortOrder = { order -> vm.updateSettings { it.copy(librarySortOrder = order) } },
-                        onToggleGridView = { grid -> vm.updateSettings { it.copy(libraryGridView = grid) } },
-                        onToggleAlbumsGridView = { grid -> vm.updateSettings { it.copy(albumsGridView = grid) } },
-                        onRequestAudioPermission = requestAudioPerm,
-                        onCreatePlaylist = { title, note -> vm.createPlaylist(title, note) },
-                        onDeletePlaylist = vm::deletePlaylist,
-                        onOpenPlaylist = { pl -> vm.openDetail(DetailRoute.Playlist(pl.id, pl.isLocal, pl.title)) },
-                        onOpenSmartPlaylist = { kind -> vm.openDetail(DetailRoute.SmartPlaylist(kind)) },
-                        onOpenAlbum = { alb -> vm.openDetail(DetailRoute.Album(alb.id, alb.title)) },
-                        onOpenArtist = { art -> vm.openDetail(DetailRoute.Artist(art.id, art.name)) },
-                        onOpenFolder = { path, name -> vm.openDetail(DetailRoute.Folder(path, name)) },
-                        onOpenGenre = { genre -> vm.openDetail(DetailRoute.Genre(genre)) },
-                        onOpenMusicFolders = { vm.openDetail(DetailRoute.MusicFolders) },
-                        onOpenSpotifyBridge = vm::openSpotifyBridge,
-                        onOpenTheme = { vm.openDetail(DetailRoute.Theme) },
-                        onOpenSearch = { vm.selectRoom(RoomTab.DISCOVER) },
-                        onOpenSettings = { vm.openDetail(DetailRoute.Settings) },
-                        onPlayTrack = vm::playTrack,
-                        onPlayQueue = { list, shuf -> vm.playQueue(list, 0, shuf) },
-                        onTrackMore = vm::openTrackMenu,
-                        hasMiniPlayer = hasMiniPlayer,
-                    )
-                    RoomTab.PROFILE -> ProfileScreen(
-                        settings = settings,
-                        stats = listeningStats,
-                        currentTrackId = currentTrackId,
-                        onUpdateSettings = vm::updateSettings,
-                        onOpenArtist = { id, name -> vm.openDetail(DetailRoute.Artist(id, name)) },
-                        onPlayTrack = vm::playTrack,
-                        onTrackMore = vm::openTrackMenu,
-                        onOpenTheme = { vm.openDetail(DetailRoute.Theme) },
-                        onOpenSettings = { vm.openDetail(DetailRoute.Settings) },
-                        hasMiniPlayer = hasMiniPlayer,
-                    )
+            HorizontalPager(
+                state = pagerState,
+                beyondViewportPageCount = 1,
+                flingBehavior = PagerDefaults.flingBehavior(
+                    state = pagerState,
+                    snapAnimationSpec = spring(
+                        dampingRatio = 0.82f,
+                        stiffness = Spring.StiffnessMediumLow,
+                    ),
+                ),
+                modifier = Modifier.fillMaxSize(),
+            ) { page ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val offset = abs((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
+                                .coerceIn(0f, 1f)
+                            alpha = 1f - (offset * 0.22f)
+                            scaleX = 1f - (offset * 0.03f)
+                            scaleY = 1f - (offset * 0.03f)
+                        },
+                ) {
+                    when (RoomTab.entries[page]) {
+                        RoomTab.LISTEN -> HomeScreen(
+                            homeState = homeState,
+                            activeMoodChip = activeMoodChip,
+                            localTracks = localTracks,
+                            recentTracks = recentTracks,
+                            playlists = playlists,
+                            currentTrackId = currentTrackId,
+                            remoteConfig = remoteConfig,
+                            remoteFeaturedShelf = remoteFeaturedShelf,
+                            onSelectChip = vm::loadHome,
+                            onRefresh = { vm.loadHome(activeMoodChip) },
+                            onLoadMore = vm::loadMoreHome,
+                            onPlayTrack = vm::playTrack,
+                            onTrackMore = vm::openTrackMenu,
+                            onOpenAlbum = { alb -> vm.openDetail(DetailRoute.Album(alb.id, alb.title)) },
+                            onOpenArtist = { art -> vm.openDetail(DetailRoute.Artist(art.id, art.name)) },
+                            onOpenPlaylist = { pl -> vm.openDetail(DetailRoute.Playlist(pl.id, pl.isLocal, pl.title)) },
+                            onOpenMood = { m -> vm.openDetail(DetailRoute.Browse(m.browseId, m.params, m.title)) },
+                            onOpenBrowse = { bid, p, t -> vm.openDetail(DetailRoute.Browse(bid, p, t)) },
+                            onOpenCharts = { vm.openDetail(DetailRoute.Charts) },
+                            onOpenMoods = { vm.openDetail(DetailRoute.Moods) },
+                            onOpenTheme = { vm.openDetail(DetailRoute.Theme) },
+                            onOpenSearch = { navigateToRoom(RoomTab.DISCOVER) },
+                            onOpenSettings = { vm.openDetail(DetailRoute.Settings) },
+                            googleEmail = settings.googleEmail,
+                            googleDisplayName = settings.googleDisplayName,
+                            googlePhotoUrl = settings.googlePhotoUrl,
+                            showTopActions = false,
+                            likedIds = likedIds,
+                            hasMiniPlayer = hasMiniPlayer,
+                            onToggleLike = vm::toggleLike,
+                            onPlayQueue = { list, shuf -> vm.playQueue(list, 0, shuf) },
+                            onOpenProfile = { navigateToRoom(RoomTab.PROFILE) },
+                        )
+                        RoomTab.DISCOVER -> DiscoverScreen(
+                            query = searchQuery,
+                            filter = searchFilter,
+                            suggestions = searchSuggestions,
+                            recentSearches = recentSearches,
+                            searchState = searchState,
+                            exploreShelves = exploreShelves,
+                            currentTrackId = currentTrackId,
+                            onQueryChange = vm::onSearchQueryChanged,
+                            onSubmitSearch = { q -> vm.submitSearch(q) },
+                            onSelectFilter = vm::setSearchFilter,
+                            onRemoveRecent = vm::removeRecentSearch,
+                            onClearRecent = vm::clearRecentSearches,
+                            onOpenCharts = { vm.openDetail(DetailRoute.Charts) },
+                            onOpenMoods = { vm.openDetail(DetailRoute.Moods) },
+                            onPlayTrack = vm::playTrack,
+                            onTrackMore = vm::openTrackMenu,
+                            onOpenAlbum = { alb -> vm.openDetail(DetailRoute.Album(alb.id, alb.title)) },
+                            onOpenArtist = { art -> vm.openDetail(DetailRoute.Artist(art.id, art.name)) },
+                            onOpenPlaylist = { pl -> vm.openDetail(DetailRoute.Playlist(pl.id, pl.isLocal, pl.title)) },
+                            onOpenMood = { m -> vm.openDetail(DetailRoute.Browse(m.browseId, m.params, m.title)) },
+                            onOpenBrowse = { bid, p, t -> vm.openDetail(DetailRoute.Browse(bid, p, t)) },
+                            onOpenTheme = { vm.openDetail(DetailRoute.Theme) },
+                            onOpenSettings = { vm.openDetail(DetailRoute.Settings) },
+                            hasMiniPlayer = hasMiniPlayer,
+                            showTopActions = false,
+                        )
+                        RoomTab.LIBRARY -> LibraryScreen(
+                            playlists = playlists,
+                            likedTracks = likedTracks,
+                            localTracks = localTracks,
+                            savedAlbums = savedAlbums,
+                            savedArtists = savedArtists,
+                            recentTracks = recentTracks,
+                            topTracks = listeningStats.topTracks.map { it.track },
+                            downloadedTracks = downloadedTracks,
+                            downloadedTracksCount = downloadedTracks.size,
+                            hasAudioPermission = hasAudioPermission,
+                            currentTrackId = currentTrackId,
+                            sortOrderId = settings.librarySortOrder,
+                            isGridView = settings.libraryGridView,
+                            isAlbumsGridView = settings.albumsGridView,
+                            onChangeSortOrder = { order -> vm.updateSettings { it.copy(librarySortOrder = order) } },
+                            onToggleGridView = { grid -> vm.updateSettings { it.copy(libraryGridView = grid) } },
+                            onToggleAlbumsGridView = { grid -> vm.updateSettings { it.copy(albumsGridView = grid) } },
+                            onRequestAudioPermission = requestAudioPerm,
+                            onCreatePlaylist = { title, note -> vm.createPlaylist(title, note) },
+                            onDeletePlaylist = vm::deletePlaylist,
+                            onOpenPlaylist = { pl -> vm.openDetail(DetailRoute.Playlist(pl.id, pl.isLocal, pl.title)) },
+                            onOpenSmartPlaylist = { kind -> vm.openDetail(DetailRoute.SmartPlaylist(kind)) },
+                            onOpenAlbum = { alb -> vm.openDetail(DetailRoute.Album(alb.id, alb.title)) },
+                            onOpenArtist = { art -> vm.openDetail(DetailRoute.Artist(art.id, art.name)) },
+                            onOpenFolder = { path, name -> vm.openDetail(DetailRoute.Folder(path, name)) },
+                            onOpenGenre = { genre -> vm.openDetail(DetailRoute.Genre(genre)) },
+                            onOpenMusicFolders = { vm.openDetail(DetailRoute.MusicFolders) },
+                            onOpenSpotifyBridge = vm::openSpotifyBridge,
+                            onOpenTheme = { vm.openDetail(DetailRoute.Theme) },
+                            onOpenSearch = { navigateToRoom(RoomTab.DISCOVER) },
+                            onOpenSettings = { vm.openDetail(DetailRoute.Settings) },
+                            onPlayTrack = vm::playTrack,
+                            onPlayQueue = { list, shuf -> vm.playQueue(list, 0, shuf) },
+                            onTrackMore = vm::openTrackMenu,
+                            hasMiniPlayer = hasMiniPlayer,
+                            showTopActions = false,
+                            selectedTabIndexOverride = librarySubTabIndex,
+                            onSelectedTabIndexChange = { librarySubTabIndex = it },
+                            createPlaylistTrigger = libraryCreatePlaylistTrigger,
+                        )
+                        RoomTab.PROFILE -> ProfileScreen(
+                            settings = settings,
+                            stats = listeningStats,
+                            currentTrackId = currentTrackId,
+                            onUpdateSettings = vm::updateSettings,
+                            onOpenArtist = { id, name -> vm.openDetail(DetailRoute.Artist(id, name)) },
+                            onPlayTrack = vm::playTrack,
+                            onTrackMore = vm::openTrackMenu,
+                            onOpenTheme = { vm.openDetail(DetailRoute.Theme) },
+                            onOpenSettings = { vm.openDetail(DetailRoute.Settings) },
+                            hasMiniPlayer = hasMiniPlayer,
+                            showTopActions = false,
+                        )
+                    }
                 }
             }
         }
 
-        // Top Floating Editorial Chrome (hidden on Settings, Theme, and main tabs which provide their own headers)
+        // Top Floating Editorial Chrome (hidden on Settings and Theme)
         if (activeDetail != DetailRoute.Settings && activeDetail != DetailRoute.Theme) {
             if (activeDetail != null) {
                 Row(
@@ -633,17 +751,13 @@ fun AurisShell(vm: AurisViewModel) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    if (activeDetail != null) {
-                        GlassCircleButton(
-                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Back",
-                            onClick = { vm.popDetail() },
-                            size = 44.dp,
-                            testTag = "top_back_button",
-                        )
-                    } else {
-                        Spacer(Modifier.size(1.dp))
-                    }
+                    GlassCircleButton(
+                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back",
+                        onClick = { vm.popDetail() },
+                        size = 44.dp,
+                        testTag = "top_back_button",
+                    )
 
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -658,6 +772,28 @@ fun AurisShell(vm: AurisViewModel) {
                         )
                     }
                 }
+            } else {
+                val morphRoom = RoomTab.entries[pagerState.targetPage.coerceIn(0, RoomTab.entries.lastIndex)]
+                TopContextualActionsBar(
+                    room = morphRoom,
+                    librarySubTabIndex = librarySubTabIndex,
+                    libraryGridView = settings.libraryGridView,
+                    albumsGridView = settings.albumsGridView,
+                    onOpenSearch = { navigateToRoom(RoomTab.DISCOVER) },
+                    onOpenSettings = { vm.openDetail(DetailRoute.Settings) },
+                    onCreatePlaylist = { libraryCreatePlaylistTrigger += 1 },
+                    onToggleLibraryGrid = { isAlbums ->
+                        if (isAlbums) {
+                            vm.updateSettings { it.copy(albumsGridView = !it.albumsGridView) }
+                        } else {
+                            vm.updateSettings { it.copy(libraryGridView = !it.libraryGridView) }
+                        }
+                    },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .statusBarsPadding()
+                        .padding(top = 8.dp, end = 14.dp),
+                )
             }
 
             // Non-touchable Bottom Fade Scrim preventing list items from peeking below nav pill or gesture bar
@@ -669,8 +805,8 @@ fun AurisShell(vm: AurisViewModel) {
                         Brush.verticalGradient(
                             colors = listOf(
                                 Color.Transparent,
-                                Color(0xEB11162B),
-                                Color(0xFF11162B),
+                                Color(0xEB040711),
+                                Color(0xFF040711),
                             ),
                         ),
                     ),
@@ -683,7 +819,7 @@ fun AurisShell(vm: AurisViewModel) {
                 )
             }
 
-            // Floating Bottom Obsidian Dock (MiniPlayer + Floating Pill Nav Bar)
+            // Floating Bottom Obsidian Dock (Download Pill + MiniPlayer + Floating Pill Nav Bar)
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -694,6 +830,44 @@ fun AurisShell(vm: AurisViewModel) {
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
+                val activeDownload = downloadProgress.entries.firstOrNull()
+                val activeDownloadTitle = remember(
+                    activeDownload?.key,
+                    playback.currentTrack,
+                    playback.queue,
+                    recentTracks,
+                    likedTracks,
+                    localTracks,
+                    downloadedTracks,
+                    searchState.shelves,
+                ) {
+                    val id = activeDownload?.key ?: return@remember null
+                    playback.currentTrack?.takeIf { it.id == id }?.title
+                        ?: playback.queue.firstOrNull { it.id == id }?.title
+                        ?: recentTracks.firstOrNull { it.id == id }?.title
+                        ?: likedTracks.firstOrNull { it.id == id }?.title
+                        ?: localTracks.firstOrNull { it.id == id }?.title
+                        ?: downloadedTracks.firstOrNull { it.id == id }?.title
+                        ?: searchState.shelves.asSequence()
+                            .flatMap { it.items.asSequence() }
+                            .filterIsInstance<com.example.model.ShelfItem.SongItem>()
+                            .firstOrNull { it.track.id == id }
+                            ?.track?.title
+                }
+                AnimatedVisibility(
+                    visible = activeDownload != null,
+                    enter = fadeIn() + slideInVertically { it / 2 },
+                    exit = fadeOut() + slideOutVertically { it / 2 },
+                ) {
+                    activeDownload?.let { (trackId, progress) ->
+                        OfflineDownloadProgressPill(
+                            trackTitle = activeDownloadTitle ?: trackId.removePrefix("saavn_"),
+                            progress = progress,
+                            activeCount = downloadProgress.size,
+                        )
+                    }
+                }
+
                 if (hasMiniPlayer) {
                     MiniPlayerBar(
                         playback = playback,
@@ -704,8 +878,8 @@ fun AurisShell(vm: AurisViewModel) {
                 }
 
                 FloatingGlassDock(
-                    selectedRoom = selectedRoom,
-                    onSelectRoom = vm::selectRoom,
+                    pagerState = pagerState,
+                    onSelectRoom = navigateToRoom,
                 )
             }
         }
@@ -858,7 +1032,7 @@ fun AurisShell(vm: AurisViewModel) {
             )
         }
 
-        // Silent In-App APK Downloader & Updater Bottom Sheet (Root Composable)
+        // Centered Floating In-App APK Downloader & Updater Dialog (Root Composable)
         if (inAppUpdateState.dialogVisible && inAppUpdateState.availableUpdate != null) {
             UpdateAvailableOverlay(
                 state = inAppUpdateState,
@@ -871,6 +1045,75 @@ fun AurisShell(vm: AurisViewModel) {
         if (showLabs) {
             DynamicLabsScreen(onBack = { showLabs = false })
         }
+    }
+}
+
+@Composable
+private fun OfflineDownloadProgressPill(
+    trackTitle: String,
+    progress: Float,
+    activeCount: Int,
+) {
+    val clamped = progress.coerceIn(0f, 1f)
+    val pct = (clamped * 100f).roundToInt()
+    Row(
+        modifier = Modifier
+            .widthIn(max = 300.dp)
+            .liquidGlass(shape = CircleShape, highOpacityDock = true, activeRim = true)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(
+            modifier = Modifier.size(22.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (clamped <= 0.02f) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(20.dp),
+                    color = AurisColors.AlyaFrostBlue,
+                    trackColor = Color.White.copy(alpha = 0.14f),
+                    strokeWidth = 2.dp,
+                )
+            } else {
+                CircularProgressIndicator(
+                    progress = { clamped },
+                    modifier = Modifier.size(20.dp),
+                    color = AurisColors.AlyaFrostBlue,
+                    trackColor = Color.White.copy(alpha = 0.14f),
+                    strokeWidth = 2.dp,
+                )
+            }
+            Icon(
+                imageVector = Icons.Rounded.Download,
+                contentDescription = null,
+                tint = AurisColors.TextPrimary,
+                modifier = Modifier.size(11.dp),
+            )
+        }
+        Text(
+            text = if (activeCount > 1) {
+                "$trackTitle (+${activeCount - 1})"
+            } else {
+                trackTitle
+            },
+            style = AurisType.Caption.copy(
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = AurisColors.TextPrimary,
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        Text(
+            text = "$pct%",
+            style = AurisType.Caption.copy(
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = AurisColors.AlyaFrostBlue,
+            ),
+        )
     }
 }
 
@@ -1047,13 +1290,156 @@ private fun MiniPlayerBar(
     }
 }
 
+private data class TopContextualActionKey(
+    val room: RoomTab,
+    val libraryIsPlaylists: Boolean,
+)
+
+@Composable
+private fun TopContextualActionsBar(
+    room: RoomTab,
+    librarySubTabIndex: Int,
+    libraryGridView: Boolean,
+    albumsGridView: Boolean,
+    onOpenSearch: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onCreatePlaylist: () -> Unit,
+    onToggleLibraryGrid: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val isPlaylists = room == RoomTab.LIBRARY && librarySubTabIndex == 1
+    AnimatedContent(
+        targetState = TopContextualActionKey(room = room, libraryIsPlaylists = isPlaylists),
+        modifier = modifier,
+        transitionSpec = {
+            (scaleIn(initialScale = 0.84f, animationSpec = tween(180)) +
+                fadeIn(animationSpec = tween(180)))
+                .togetherWith(
+                    scaleOut(targetScale = 0.84f, animationSpec = tween(140)) +
+                        fadeOut(animationSpec = tween(140)),
+                )
+        },
+        label = "top_contextual_actions_morph",
+    ) { key ->
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            when (key.room) {
+                RoomTab.LISTEN -> {
+                    ShellHeaderCircleAction(
+                        icon = Icons.Rounded.Search,
+                        contentDescription = "Search",
+                        onClick = onOpenSearch,
+                        testTag = "home_search_button",
+                    )
+                    ShellHeaderCircleAction(
+                        icon = Icons.Rounded.Settings,
+                        contentDescription = "Settings",
+                        onClick = onOpenSettings,
+                        testTag = "top_settings_button",
+                    )
+                }
+                RoomTab.DISCOVER -> {
+                    ShellHeaderCircleAction(
+                        icon = Icons.Rounded.Settings,
+                        contentDescription = "Settings",
+                        onClick = onOpenSettings,
+                        testTag = "top_settings_button",
+                    )
+                }
+                RoomTab.LIBRARY -> {
+                    ShellHeaderCircleAction(
+                        icon = Icons.Rounded.Search,
+                        contentDescription = "Search",
+                        onClick = onOpenSearch,
+                        testTag = "library_search_button",
+                    )
+                    if (key.libraryIsPlaylists) {
+                        ShellHeaderCircleAction(
+                            icon = Icons.Rounded.Add,
+                            contentDescription = "New playlist",
+                            onClick = onCreatePlaylist,
+                            testTag = "library_create_playlist_button",
+                        )
+                    } else {
+                        val isAlbumsTab = librarySubTabIndex == 5
+                        val activeGrid = if (isAlbumsTab) albumsGridView else libraryGridView
+                        ShellHeaderCircleAction(
+                            icon = if (activeGrid) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
+                            contentDescription = if (activeGrid) "Switch to list view" else "Switch to grid view",
+                            onClick = { onToggleLibraryGrid(isAlbumsTab) },
+                            testTag = "library_view_toggle_button",
+                        )
+                    }
+                }
+                RoomTab.PROFILE -> {
+                    ShellHeaderCircleAction(
+                        icon = Icons.Rounded.Settings,
+                        contentDescription = "Settings",
+                        onClick = onOpenSettings,
+                        testTag = "top_settings_button",
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShellHeaderCircleAction(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    testTag: String,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.90f else 1f,
+        animationSpec = AurisMotion.alyaSpring(),
+        label = "shell_header_action_scale",
+    )
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(CircleShape)
+            .testTag(testTag)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .liquidGlass(shape = CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = AurisColors.TextPrimary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
 @Composable
 private fun FloatingGlassDock(
-    selectedRoom: RoomTab,
+    pagerState: PagerState,
     onSelectRoom: (RoomTab) -> Unit,
 ) {
     val view = LocalView.current
     val haptics = LocalHapticsEnabled.current
+    val density = LocalDensity.current
     val tabs = remember {
         listOf(
             RoomTab.LISTEN to Icons.Rounded.Headphones,
@@ -1071,30 +1457,33 @@ private fun FloatingGlassDock(
             .padding(5.dp),
     ) {
         val tabW = maxWidth / tabs.size
-        val pillOffset by animateDpAsState(
-            targetValue = tabW * selectedRoom.ordinal,
-            animationSpec = AurisMotion.alyaSpring(),
-            label = "dock_pill",
-        )
+        val tabWidthPx = with(density) { tabW.toPx() }
 
-        // Frost-Sakura gradient active pill
+        // Frost-Sakura gradient active pill: 1:1 swipe-synced via graphicsLayer with elastic mid-swipe stretch
         Box(
             modifier = Modifier
-                .offset(x = pillOffset)
                 .width(tabW)
                 .fillMaxHeight()
+                .graphicsLayer {
+                    val continuousPage = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                        .coerceIn(0f, 3f)
+                    val drag = abs(pagerState.currentPageOffsetFraction)
+                    translationX = continuousPage * tabWidthPx
+                    scaleX = 1f + sin(drag * PI).toFloat() * 0.20f
+                    scaleY = 1f - sin(drag * PI).toFloat() * 0.06f
+                }
                 .clip(CircleShape)
                 .background(AurisColors.AlyaAccentGradient, CircleShape)
                 .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape),
         )
 
         Row(modifier = Modifier.fillMaxSize()) {
-            tabs.forEach { (tab, icon) ->
-                val active = tab == selectedRoom
+            tabs.forEachIndexed { index, (tab, icon) ->
                 DockTabItem(
                     tab = tab,
                     icon = icon,
-                    active = active,
+                    index = index,
+                    pagerState = pagerState,
                     activeContentTint = AurisColors.OnAlyaAccent,
                     onClick = {
                         if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -1111,33 +1500,32 @@ private fun FloatingGlassDock(
 private fun DockTabItem(
     tab: RoomTab,
     icon: ImageVector,
-    active: Boolean,
+    index: Int,
+    pagerState: PagerState,
     activeContentTint: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val iconColor by animateColorAsState(
-        targetValue = if (active) activeContentTint else AurisColors.TextSecondary,
-        animationSpec = AurisMotion.alyaSpring(),
-        label = "dock_icon_tint",
-    )
-    val labelColor by animateColorAsState(
-        targetValue = if (active) activeContentTint else AurisColors.InkTertiary,
-        animationSpec = AurisMotion.alyaSpring(),
-        label = "dock_label_tint",
-    )
-    val scale by animateFloatAsState(
-        targetValue = if (active) 1.06f else 1.0f,
-        animationSpec = AurisMotion.alyaSpring(),
-        label = "dock_item_scale",
-    )
+    val proximity by remember(pagerState, index) {
+        derivedStateOf {
+            val continuousPage = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                .coerceIn(0f, 3f)
+            (1f - abs(continuousPage - index)).coerceIn(0f, 1f)
+        }
+    }
+    val iconColor = lerp(AurisColors.TextSecondary, activeContentTint, proximity)
+    val labelColor = lerp(AurisColors.InkTertiary, activeContentTint, proximity)
 
     Column(
         modifier = modifier
             .fillMaxHeight()
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                val continuousPage = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                    .coerceIn(0f, 3f)
+                val itemProximity = (1f - abs(continuousPage - index)).coerceIn(0f, 1f)
+                val s = 1f + itemProximity * 0.08f
+                scaleX = s
+                scaleY = s
             }
             .testTag("dock_tab_${tab.name.lowercase()}")
             .clickable(
@@ -1160,7 +1548,7 @@ private fun DockTabItem(
             style = AurisType.MicroCaps.copy(
                 fontSize = 8.sp,
                 letterSpacing = 0.8.sp,
-                fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
+                fontWeight = if (proximity > 0.5f) FontWeight.Bold else FontWeight.SemiBold,
                 color = labelColor,
             ),
             maxLines = 1,

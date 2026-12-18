@@ -120,6 +120,7 @@ fun ProfileScreen(
     @Suppress("UNUSED_PARAMETER") onOpenTheme: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     hasMiniPlayer: Boolean = false,
+    showTopActions: Boolean = true,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -178,42 +179,46 @@ fun ProfileScreen(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            val settingsInteraction = remember { MutableInteractionSource() }
-            val settingsPressed by settingsInteraction.collectIsPressedAsState()
-            val settingsScale by animateFloatAsState(
-                targetValue = if (settingsPressed) 0.90f else 1f,
-                animationSpec = AurisMotion.alyaSpring(),
-                label = "profile_settings_scale",
-            )
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .graphicsLayer {
-                        scaleX = settingsScale
-                        scaleY = settingsScale
-                    }
-                    .clip(CircleShape)
-                    .testTag("top_settings_button")
-                    .clickable(
-                        interactionSource = settingsInteraction,
-                        indication = null,
-                        onClick = onOpenSettings,
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
+            if (showTopActions) {
+                val settingsInteraction = remember { MutableInteractionSource() }
+                val settingsPressed by settingsInteraction.collectIsPressedAsState()
+                val settingsScale by animateFloatAsState(
+                    targetValue = if (settingsPressed) 0.90f else 1f,
+                    animationSpec = AurisMotion.alyaSpring(),
+                    label = "profile_settings_scale",
+                )
                 Box(
                     modifier = Modifier
-                        .size(42.dp)
-                        .liquidGlass(shape = CircleShape),
+                        .size(48.dp)
+                        .graphicsLayer {
+                            scaleX = settingsScale
+                            scaleY = settingsScale
+                        }
+                        .clip(CircleShape)
+                        .testTag("top_settings_button")
+                        .clickable(
+                            interactionSource = settingsInteraction,
+                            indication = null,
+                            onClick = onOpenSettings,
+                        ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Settings,
-                        contentDescription = "Settings",
-                        tint = AurisColors.TextPrimary,
-                        modifier = Modifier.size(20.dp),
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .liquidGlass(shape = CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Settings,
+                            contentDescription = "Settings",
+                            tint = AurisColors.TextPrimary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
+            } else {
+                Spacer(Modifier.size(48.dp))
             }
         }
 

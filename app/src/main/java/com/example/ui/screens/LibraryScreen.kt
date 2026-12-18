@@ -71,6 +71,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -202,9 +203,23 @@ fun LibraryScreen(
     onPlayQueue: (List<Track>, Boolean) -> Unit,
     onTrackMore: (Track) -> Unit,
     hasMiniPlayer: Boolean = false,
+    showTopActions: Boolean = true,
+    selectedTabIndexOverride: Int? = null,
+    onSelectedTabIndexChange: ((Int) -> Unit)? = null,
+    createPlaylistTrigger: Int = 0,
 ) {
-    var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
+    var localSelectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
+    val selectedTabIndex = selectedTabIndexOverride ?: localSelectedTabIndex
+    val selectTabIndex: (Int) -> Unit = { idx ->
+        localSelectedTabIndex = idx
+        onSelectedTabIndexChange?.invoke(idx)
+    }
     var showCreateDialog by remember { mutableStateOf(false) }
+    LaunchedEffect(createPlaylistTrigger) {
+        if (createPlaylistTrigger > 0) {
+            showCreateDialog = true
+        }
+    }
     var showSortMenu by remember { mutableStateOf(false) }
     val navBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val bottomContentPadding = (if (hasMiniPlayer) 168.dp else 104.dp) + navBottomPadding
@@ -413,25 +428,34 @@ fun LibraryScreen(
                 modifier = Modifier.align(Alignment.Center),
             )
 
-            Row(
-                modifier = Modifier.align(Alignment.CenterEnd),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                LibraryHeaderCircleAction(
-                    icon = Icons.Rounded.Search,
-                    contentDescription = "Search",
-                    onClick = onOpenSearch,
-                    testTag = "library_search_button",
-                )
-                if (selectedTab != LibraryTab.PLAYLISTS) {
+            if (showTopActions) {
+                Row(
+                    modifier = Modifier.align(Alignment.CenterEnd),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
                     LibraryHeaderCircleAction(
-                        icon = if (activeGridFlag) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
-                        contentDescription = if (activeGridFlag) "Switch to list view" else "Switch to grid view",
-                        onClick = toggleActiveGrid,
-                        testTag = "library_view_toggle_button",
+                        icon = Icons.Rounded.Search,
+                        contentDescription = "Search",
+                        onClick = onOpenSearch,
+                        testTag = "library_search_button",
                     )
+                    if (selectedTab != LibraryTab.PLAYLISTS) {
+                        LibraryHeaderCircleAction(
+                            icon = if (activeGridFlag) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
+                            contentDescription = if (activeGridFlag) "Switch to list view" else "Switch to grid view",
+                            onClick = toggleActiveGrid,
+                            testTag = "library_view_toggle_button",
+                        )
+                    }
                 }
+            } else {
+                Spacer(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .width(98.dp)
+                        .height(48.dp),
+                )
             }
         }
 
@@ -439,7 +463,7 @@ fun LibraryScreen(
         LibraryTabBar(
             tabs = LibraryTab.entries,
             selectedIndex = selectedTabIndex,
-            onSelectTab = { selectedTabIndex = it },
+            onSelectTab = selectTabIndex,
         )
 
         AnimatedContent(
@@ -572,17 +596,19 @@ fun LibraryScreen(
                                         color = AurisColors.TextSecondary,
                                     ),
                                 )
-                                IconButton(
-                                    onClick = { showCreateDialog = true },
-                                    modifier = Modifier
-                                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                        .testTag("library_create_playlist_button"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Add,
-                                        contentDescription = "New playlist",
-                                        tint = AurisColors.TextPrimary,
-                                    )
+                                if (showTopActions) {
+                                    IconButton(
+                                        onClick = { showCreateDialog = true },
+                                        modifier = Modifier
+                                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                            .testTag("library_create_playlist_button"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Add,
+                                            contentDescription = "New playlist",
+                                            tint = AurisColors.TextPrimary,
+                                        )
+                                    }
                                 }
                             }
                         }

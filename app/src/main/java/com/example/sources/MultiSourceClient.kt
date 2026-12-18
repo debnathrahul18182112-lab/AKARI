@@ -1,20 +1,28 @@
 package com.example.sources
 
 import com.example.model.ArtistRef
+import com.example.model.PlayableStream
 import com.example.model.Shelf
 import com.example.model.ShelfItem
 import com.example.model.ShelfStyle
 import com.example.model.SourceOrigin
+import com.example.model.StreamManifest
 import com.example.model.Track
+import com.example.ytmusic.YtStreamResolver
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.net.URLEncoder
 import java.text.Normalizer
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 
 /**
@@ -395,6 +403,11 @@ object OriginalTrackMatcher {
                     exactArtistOverlap > 0 -> 44
                     looseOverlap > 0 -> 34
                     albumMatched && titleScore >= 50 -> 40
+                    // Genuine originals often differ in YouTube uploader vs film soundtrack/featured singer naming;
+                    // if core title is an exact/strong match and knockoffs were already rejected, keep as fallback.
+                    titleScore == 72 && (!bothDurationsKnown || durationScore >= 12) -> 16
+                    titleScore >= 60 && overlapTarget >= 0.85f && overlapCand >= 0.65f &&
+                        (bothDurationsKnown && durationScore >= 20 || allowRelaxedArtist) -> 18
                     else -> return Int.MIN_VALUE
                 }
             }
@@ -481,7 +494,162 @@ object OriginalTrackMatcher {
  * alongside YouTube Music and JioSaavn, while PlaybackController resolves verified
  * original-artist full streams cleanly.
  */
-class MultiSourceClient(private val http: OkHttpClient) {
+class MultiSourceClient(
+    private val http: OkHttpClient,
+    private val ytStreamResolver: YtStreamResolver? = null,
+    private val saavnClient: SaavnClient? = null,
+) {
+    private val validationClient: OkHttpClient = http.newBuilder()
+        .connectTimeout(3_000, TimeUnit.MILLISECONDS)
+        .readTimeout(3_000, TimeUnit.MILLISECONDS)
+        .callTimeout(4_000, TimeUnit.MILLISECONDS)
+        .followRedirects(true)
+        .build()
+
+    /**
+     * Resolves playback with clean fallback order:
+     * Primary resolved stream (YouTube direct audio or JioSaavn 320kbps) -> HTTP validation ->
+     * Secondary source automatically if the primary returns null or fails HTTP validation.
+     */
+    suspend fun resolvePlaybackStream(
+        track: Track,
+        dataSaver: Boolean = false,
+        audioQuality: String = "high",
+        preferAlternateSource: Boolean = false,
+        bypassCache: Boolean = false,
+        secondaryQueryFallback: (suspend () -> PlayableStream?)? = null,
+    ): PlayableStream? = withContext(Dispatchers.IO) {
+        if (track.source == SourceOrigin.LOCAL && !track.localUri.isNullOrBlank()) {
+            return@withContext PlayableStream(
+                url = track.localUri,
+                mimeType = null,
+                isLocal = true,
+                resolvedSource = SourceOrigin.LOCAL,
+            )
+        }
+        val yt = ytStreamResolver
+        val saavn = saavnClient
+        val isExternal = isExternalCatalogId(track.id)
+
+        suspend fun resolvePrimary(): PlayableStream? = when {
+            isExternal -> null
+            track.source == SourceOrigin.SAAVN ->
+                withTimeoutOrNull(5_000L) {
+                    runCatching {
+                        saavn?.resolveStream(
+                            trackId = track.id,
+                            dataSaver = dataSaver,
+                            bypassCache = bypassCache,
+                            audioQuality = audioQuality,
+                        )
+                    }.getOrNull()
+                }?.takeIf(::validateStreamUrl)
+            else ->
+                withTimeoutOrNull(11_000L) {
+                    runCatching {
+                        yt?.resolve(
+                            videoId = track.id,
+                            dataSaver = dataSaver,
+                            bypassCache = bypassCache,
+                            audioQuality = audioQuality,
+                        )
+                    }.getOrNull()
+                }?.takeIf(::validateStreamUrl)
+        }
+
+        suspend fun resolveSecondary(): PlayableStream? {
+            if (track.source != SourceOrigin.SAAVN) {
+                val saavnAlt = withTimeoutOrNull(5_000L) {
+                    runCatching {
+                        saavn?.resolveByQuery(
+                            title = track.title,
+                            artist = track.artistText,
+                            durationMs = track.durationMs,
+                            dataSaver = dataSaver,
+                            bypassCache = bypassCache,
+                            audioQuality = audioQuality,
+                            targetAlbum = track.albumTitle,
+                        )
+                    }.getOrNull()
+                }
+                if (saavnAlt != null && validateStreamUrl(saavnAlt)) return saavnAlt
+            }
+            val queryStream = withTimeoutOrNull(7_500L) {
+                runCatching { secondaryQueryFallback?.invoke() }.getOrNull()
+            }
+            if (queryStream != null && validateStreamUrl(queryStream)) return queryStream
+            return null
+        }
+
+        if (isExternal) {
+            // External Deezer/Apple Music catalog tracks race YouTube query + JioSaavn query cleanly
+            val winner = CompletableDeferred<PlayableStream?>()
+            val remaining = AtomicInteger(2)
+            coroutineScope {
+                val saavnJob = launch {
+                    val s = withTimeoutOrNull(5_500L) {
+                        runCatching {
+                            saavn?.resolveByQuery(
+                                title = track.title,
+                                artist = track.artistText,
+                                durationMs = track.durationMs,
+                                dataSaver = dataSaver,
+                                bypassCache = bypassCache,
+                                audioQuality = audioQuality,
+                                targetAlbum = track.albumTitle,
+                            )
+                        }.getOrNull()
+                    }?.takeIf(::validateStreamUrl)
+                    if (s != null) winner.complete(s) else if (remaining.decrementAndGet() == 0) winner.complete(null)
+                }
+                val queryJob = launch {
+                    val q = withTimeoutOrNull(8_500L) {
+                        runCatching { secondaryQueryFallback?.invoke() }.getOrNull()
+                    }?.takeIf(::validateStreamUrl)
+                    if (q != null) winner.complete(q) else if (remaining.decrementAndGet() == 0) winner.complete(null)
+                }
+                val hit = winner.await()
+                saavnJob.cancel()
+                queryJob.cancel()
+                return@coroutineScope hit
+            }
+        }
+
+        if (!preferAlternateSource) {
+            resolvePrimary() ?: resolveSecondary()
+        } else {
+            resolveSecondary() ?: resolvePrimary()
+        }
+    }
+
+    fun validateStreamUrl(stream: PlayableStream): Boolean {
+        val url = stream.url.trim()
+        if (url.isBlank()) return false
+        if (stream.isLocal || url.startsWith("content://") || url.startsWith("file://")) return true
+        if (!url.startsWith("http")) return false
+
+        val ua = stream.headers["User-Agent"] ?: DEFAULT_VALIDATION_UA
+        return runCatching {
+            val builder = Request.Builder()
+                .url(url)
+                .header("User-Agent", ua)
+            if (stream.manifest != StreamManifest.HLS) {
+                builder.header("Range", "bytes=0-1")
+            }
+            stream.headers.forEach { (k, v) ->
+                if (!k.equals("User-Agent", ignoreCase = true)) builder.header(k, v)
+            }
+            validationClient.newCall(builder.get().build()).execute().use { resp ->
+                if (resp.code == 403 || resp.code == 410 || !resp.isSuccessful) return@use false
+                if (stream.manifest == StreamManifest.HLS) {
+                    val peek = resp.body?.string().orEmpty()
+                    peek.contains("#EXTM3U")
+                } else {
+                    resp.body?.source()?.request(1L) ?: true
+                }
+            }
+        }.getOrDefault(false)
+    }
 
     suspend fun globalChartShelves(): List<Shelf> = withContext(Dispatchers.IO) {
         coroutineScope {
@@ -669,6 +837,8 @@ class MultiSourceClient(private val http: OkHttpClient) {
     companion object {
         const val DEEZER_PREFIX = "dz:"
         const val APPLE_PREFIX = "am:"
+        private const val DEFAULT_VALIDATION_UA =
+            "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36"
 
         fun isExternalCatalogId(trackId: String): Boolean =
             trackId.startsWith(DEEZER_PREFIX) || trackId.startsWith(APPLE_PREFIX)

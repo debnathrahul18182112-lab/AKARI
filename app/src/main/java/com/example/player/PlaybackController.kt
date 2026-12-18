@@ -20,10 +20,10 @@ import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.SimpleCache
-import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.dash.DashMediaSource
 import androidx.media3.exoplayer.hls.HlsMediaSource
@@ -45,6 +45,7 @@ import com.example.model.SourceOrigin
 import com.example.model.StreamManifest
 import com.example.model.Track
 import com.example.remote.EclipseRemoteManager
+import com.example.sources.MultiSourceClient
 import com.example.sources.SaavnClient
 import com.example.ytmusic.YtMusicClient
 import com.example.ytmusic.YtStreamResolver
@@ -81,6 +82,7 @@ class PlaybackController(
     private val equaliserProcessor: EqualiserProcessor,
     private val offlineDownloadManager: OfflineDownloadManager,
     private val sponsorBlockClient: SponsorBlockClient,
+    private val multiSourceClient: MultiSourceClient? = null,
 ) {
     private val _state = MutableStateFlow(PlaybackState())
     val state: StateFlow<PlaybackState> = _state.asStateFlow()
@@ -149,6 +151,8 @@ class PlaybackController(
 
     /** Tracks automatic recovery attempts per track within [RECOVERY_WINDOW_MS]. */
     private var recoveryState: Triple<String, Int, Long>? = null
+    @Volatile
+    private var lastHandledException: PlaybackException? = null
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -205,111 +209,117 @@ class PlaybackController(
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            val player = exoPlayer
-            val failingMediaId = player?.currentMediaItem?.mediaId
-            val stagedId = stagedNextTrackId
-            val stagedIdx = stagedNextQueueIndex
+            handlePlaybackError(error)
+        }
+    }
 
-            // Case 1: Error occurred while advancing to the staged next track in ExoPlayer
-            if (failingMediaId != null && stagedId != null && failingMediaId == stagedId) {
-                val st = _state.value
-                val nextIdx = if (stagedIdx in st.queue.indices && st.queue[stagedIdx].id == stagedId) {
-                    stagedIdx
-                } else {
-                    st.queue.indexOfFirst { it.id == stagedId }
-                }
-                if (nextIdx in st.queue.indices) {
-                    val nextTrack = st.queue[nextIdx]
-                    clearStagedNextState()
-                    plannedShuffleNextIndex = -1
-                    evictStreamCache(nextTrack)
-                    _state.update {
-                        it.copy(
-                            currentIndex = nextIdx,
-                            positionMs = 0L,
-                            durationMs = nextTrack.durationMs,
-                            heardFormat = HeardFormat(),
-                            activeSource = if (nextTrack.source == SourceOrigin.LOCAL) SourceOrigin.LOCAL else null,
-                            isBuffering = true,
-                            error = null,
-                        )
-                    }
-                    persistQueue(st.queue, nextIdx)
-                    if (nextTrack.source != SourceOrigin.LOCAL) {
-                        val now = SystemClock.elapsedRealtime()
-                        recoveryState = Triple(nextTrack.id, 1, now)
-                        Log.w(TAG, "Transition error (${error.errorCodeName}) advancing to ${nextTrack.id}; force-refreshing stream", error)
-                        scope.launch {
-                            delay(80L)
-                            if (_state.value.currentTrack?.id == nextTrack.id) {
-                                loadCurrentTrack(
-                                    autoPlay = true,
-                                    startPositionMs = 0L,
-                                    isRecovery = true,
-                                    preferAlternateSource = false,
-                                    bypassCache = true,
-                                )
-                            }
-                        }
-                        return
-                    }
-                }
+    fun handlePlaybackError(error: PlaybackException) {
+        if (lastHandledException === error) return
+        lastHandledException = error
+
+        val player = exoPlayer
+        val failingMediaId = player?.currentMediaItem?.mediaId
+        val stagedId = stagedNextTrackId
+        val stagedIdx = stagedNextQueueIndex
+
+        // Case 1: Error occurred while advancing to the staged next track in ExoPlayer
+        if (failingMediaId != null && stagedId != null && failingMediaId == stagedId) {
+            val st = _state.value
+            val nextIdx = if (stagedIdx in st.queue.indices && st.queue[stagedIdx].id == stagedId) {
+                stagedIdx
+            } else {
+                st.queue.indexOfFirst { it.id == stagedId }
             }
-
-            // Case 2: Mid-song error (403/410 expired URL, stall, or PlaybackException)
-            val track = _state.value.currentTrack
-            if (track != null && track.source != SourceOrigin.LOCAL) {
-                val now = SystemClock.elapsedRealtime()
-                val last = recoveryState?.takeIf { it.first == track.id && now - it.third < RECOVERY_WINDOW_MS }
-                val attempts = last?.second ?: 0
-                val resumeMs = player?.currentPosition?.coerceAtLeast(0L) ?: _state.value.positionMs
-                val resumePlay = player?.playWhenReady ?: true
-                val expiredHttp = isExpiredOrForbiddenHttpError(error)
-                val recoverable = isRecoverableStreamError(error)
-
-                // Drop any pre-staged next item that could have triggered a pre-buffer exception
-                if (stagedId != null) {
-                    _state.value.queue.firstOrNull { it.id == stagedId }?.let { evictStreamCache(it) }
-                    clearStagedNextState()
+            if (nextIdx in st.queue.indices) {
+                val nextTrack = st.queue[nextIdx]
+                clearStagedNextState()
+                plannedShuffleNextIndex = -1
+                evictStreamCache(nextTrack)
+                _state.update {
+                    it.copy(
+                        currentIndex = nextIdx,
+                        positionMs = 0L,
+                        durationMs = nextTrack.durationMs,
+                        heardFormat = HeardFormat(),
+                        activeSource = if (nextTrack.source == SourceOrigin.LOCAL) SourceOrigin.LOCAL else null,
+                        isBuffering = true,
+                        error = null,
+                    )
                 }
-
-                if (recoverable && attempts < MAX_RECOVERIES) {
-                    recoveryState = Triple(track.id, attempts + 1, now)
-                    interruptedByNetwork = true
-                    networkResumePositionMs = resumeMs
-                    bufferingStallMs = 0L
-                    Log.w(TAG, "Playback error (${error.errorCodeName}) for ${track.id}; silent retry #${attempts + 1}/$MAX_RECOVERIES at ${resumeMs}ms", error)
-                    evictStreamCache(track)
+                persistQueue(st.queue, nextIdx)
+                if (nextTrack.source != SourceOrigin.LOCAL) {
+                    val now = SystemClock.elapsedRealtime()
+                    recoveryState = Triple(nextTrack.id, 1, now)
+                    Log.w(TAG, "Transition error (${error.errorCodeName}) advancing to ${nextTrack.id}; re-resolving via alternate source", error)
                     scope.launch {
-                        // Retry 1: immediate fallback client on same/primary resolver; Retry 2: cross-source JioSaavn <-> YT Music
-                        val backoffMs = if (attempts == 0 && expiredHttp) 60L else if (attempts == 0) 180L else 450L
-                        delay(backoffMs)
-                        if (_state.value.currentTrack?.id == track.id) {
-                            val tryAlternate = attempts >= 1
+                        delay(80L)
+                        if (_state.value.currentTrack?.id == nextTrack.id) {
                             loadCurrentTrack(
-                                autoPlay = resumePlay,
-                                startPositionMs = resumeMs,
+                                autoPlay = true,
+                                startPositionMs = 0L,
                                 isRecovery = true,
-                                preferAlternateSource = tryAlternate,
+                                preferAlternateSource = isAlternateRetryError(error),
                                 bypassCache = true,
                             )
                         }
                     }
                     return
                 }
+            }
+        }
 
-                // Mark for instant auto-resume once mobile/Wi-Fi signal returns
+        // Case 2: Mid-song error (HTTP 403/410, IO bad status/connection failed, or PlaybackException)
+        val track = _state.value.currentTrack
+        if (track != null && track.source != SourceOrigin.LOCAL) {
+            val now = SystemClock.elapsedRealtime()
+            val last = recoveryState?.takeIf { it.first == track.id && now - it.third < RECOVERY_WINDOW_MS }
+            val attempts = last?.second ?: 0
+            val resumeMs = player?.currentPosition?.coerceAtLeast(0L) ?: _state.value.positionMs
+            val resumePlay = player?.playWhenReady ?: true
+            val expiredOrIo = isAlternateRetryError(error)
+            val recoverable = isRecoverableStreamError(error)
+
+            // Drop any pre-staged next item that could have triggered a pre-buffer exception
+            if (stagedId != null) {
+                _state.value.queue.firstOrNull { it.id == stagedId }?.let { evictStreamCache(it) }
+                clearStagedNextState()
+            }
+
+            if (recoverable && attempts < MAX_RECOVERIES) {
+                recoveryState = Triple(track.id, attempts + 1, now)
                 interruptedByNetwork = true
                 networkResumePositionMs = resumeMs
+                bufferingStallMs = 0L
+                Log.w(TAG, "Playback error (${error.errorCodeName}) for ${track.id}; automatic retry #${attempts + 1}/$MAX_RECOVERIES at ${resumeMs}ms", error)
+                evictStreamCache(track)
+                scope.launch {
+                    val backoffMs = if (attempts == 0 && expiredOrIo) 60L else if (attempts == 0) 180L else 420L
+                    delay(backoffMs)
+                    if (_state.value.currentTrack?.id == track.id) {
+                        val tryAlternate = expiredOrIo || attempts >= 1
+                        loadCurrentTrack(
+                            autoPlay = resumePlay,
+                            startPositionMs = resumeMs,
+                            isRecovery = true,
+                            preferAlternateSource = tryAlternate,
+                            bypassCache = true,
+                        )
+                    }
+                }
+                return
             }
 
-            _state.update {
-                it.copy(
-                    isBuffering = false,
-                    isPlaying = false,
-                    error = friendlyError(error),
-                )
-            }
+            // Mark for instant auto-resume once mobile/Wi-Fi signal returns
+            interruptedByNetwork = true
+            networkResumePositionMs = resumeMs
+        }
+
+        _state.update {
+            it.copy(
+                isBuffering = false,
+                isPlaying = false,
+                error = friendlyError(error),
+            )
         }
     }
 
@@ -971,17 +981,24 @@ class PlaybackController(
                 return@launch
             }
 
-            if (track.source == SourceOrigin.LOCAL && !track.localUri.isNullOrBlank()) {
+            val localOrUri = track.localUri?.takeIf { it.isNotBlank() }
+            val isDirectLocalUri = track.source == SourceOrigin.LOCAL ||
+                localOrUri?.startsWith("content://") == true ||
+                localOrUri?.startsWith("file://") == true
+            if (isDirectLocalUri && localOrUri != null) {
                 val item = MediaItem.Builder()
                     .setMediaId(track.id)
-                    .setUri(Uri.parse(track.localUri))
+                    .setUri(Uri.parse(localOrUri))
                     .setMediaMetadata(metadata)
                     .build()
+                val extractors = DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)
+                val localSource = ProgressiveMediaSource.Factory(DefaultDataSource.Factory(context), extractors)
+                    .createMediaSource(item)
                 _state.update { it.copy(activeSource = SourceOrigin.LOCAL) }
                 withContext(Dispatchers.Main) {
                     if (_state.value.currentTrack?.id != track.id) return@withContext
                     ensureNormalVolumeIfNotFading()
-                    player.setMediaItem(item, startPositionMs)
+                    player.setMediaSource(localSource, startPositionMs)
                     player.prepare()
                     if (autoPlay) player.play()
                 }
@@ -1203,6 +1220,13 @@ class PlaybackController(
         return false
     }
 
+    private fun isAlternateRetryError(error: PlaybackException): Boolean {
+        if (isExpiredOrForbiddenHttpError(error)) return true
+        return error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
+            error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+            error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
+    }
+
     private fun isRecoverableStreamError(error: PlaybackException): Boolean {
         if (isExpiredOrForbiddenHttpError(error)) return true
         return when (error.errorCode) {
@@ -1242,6 +1266,35 @@ class PlaybackController(
 
         fun tag(stream: PlayableStream, defaultOrigin: SourceOrigin): PlayableStream =
             if (stream.resolvedSource == null) stream.copy(resolvedSource = defaultOrigin) else stream
+
+        if (multiSourceClient != null) {
+            val resolved = multiSourceClient.resolvePlaybackStream(
+                track = track,
+                dataSaver = dataSaver,
+                audioQuality = audioQuality,
+                preferAlternateSource = preferAlternateSource,
+                bypassCache = bypassCache,
+                secondaryQueryFallback = {
+                    resolveViaYoutubeQuery(
+                        title = track.title,
+                        artist = track.artistText,
+                        durationMs = track.durationMs,
+                        dataSaver = dataSaver,
+                        audioQuality = audioQuality,
+                        excludeId = if (!isExternal && track.source != SourceOrigin.SAAVN) track.id else null,
+                        preferOfficialAudio = true,
+                        targetAlbum = track.albumTitle,
+                        bypassCache = bypassCache,
+                    )
+                },
+            )
+            if (resolved != null) {
+                val tagged = tag(resolved, track.source)
+                cacheResolvedStream(track.id, tagged, dataSaver, audioQuality)
+                return@coroutineScope tagged
+            }
+            return@coroutineScope null
+        }
 
         if (isExternal) {
             // Deezer (dz:) / Apple Music (am:): race YouTube Official Audio + strict JioSaavn in parallel
@@ -1490,17 +1543,33 @@ class PlaybackController(
         stream: PlayableStream,
         metadata: MediaMetadata,
     ): androidx.media3.exoplayer.source.MediaSource {
-        val userAgent = stream.headers["User-Agent"]
-        val extraProps = stream.headers.filterKeys { !it.equals("User-Agent", ignoreCase = true) }
-        val okHttpFactory = OkHttpDataSource.Factory(httpClient).apply {
-            if (!userAgent.isNullOrBlank()) {
-                setUserAgent(userAgent)
-            }
-            if (extraProps.isNotEmpty()) {
-                setDefaultRequestProperties(extraProps)
-            }
+        val isLocalUri = stream.isLocal ||
+            stream.url.startsWith("content://") ||
+            stream.url.startsWith("file://")
+        if (isLocalUri) {
+            val localItem = MediaItem.Builder()
+                .setMediaId(mediaId)
+                .setUri(Uri.parse(stream.url))
+                .setMediaMetadata(metadata)
+                .build()
+            val extractors = DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)
+            return ProgressiveMediaSource.Factory(DefaultDataSource.Factory(context), extractors)
+                .createMediaSource(localItem)
         }
-        val upstreamFactory = DefaultDataSource.Factory(context, okHttpFactory)
+
+        val userAgent = stream.headers["User-Agent"]?.takeIf { it.isNotBlank() } ?: MEDIA3_USER_AGENT
+        val extraProps = stream.headers.filterKeys { !it.equals("User-Agent", ignoreCase = true) }
+        val httpFactory = DefaultHttpDataSource.Factory()
+            .setUserAgent(userAgent)
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(15_000)
+            .apply {
+                if (extraProps.isNotEmpty()) {
+                    setDefaultRequestProperties(extraProps)
+                }
+            }
+        val upstreamFactory = DefaultDataSource.Factory(context, httpFactory)
         val loadErrorPolicy = DefaultLoadErrorHandlingPolicy(6)
 
         return when (stream.manifest) {
@@ -2017,5 +2086,7 @@ class PlaybackController(
         const val STREAM_EXPIRY_SAFETY_MS = 90_000L
         const val MAX_SAAVN_CACHE_AGE_MS = 45 * 60_000L
         const val MAX_YT_CACHE_AGE_MS = 20 * 60_000L
+        const val MEDIA3_USER_AGENT =
+            "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36"
     }
 }

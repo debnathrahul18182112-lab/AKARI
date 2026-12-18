@@ -21,12 +21,13 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSourceBitmapLoader
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.cache.CacheDataSource
-import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -113,6 +114,10 @@ class PlaybackService : MediaSessionService() {
         override fun onAudioSessionIdChanged(audioSessionId: Int) {
             attachOrUpdateLoudnessEnhancer(audioSessionId)
         }
+
+        override fun onPlayerError(error: PlaybackException) {
+            (application as? AurisApp)?.playbackController?.handlePlaybackError(error)
+        }
     }
 
     override fun onCreate() {
@@ -177,8 +182,12 @@ class PlaybackService : MediaSessionService() {
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
 
-        val okHttpFactory = OkHttpDataSource.Factory(app.httpClient)
-        val dataSourceFactory = DefaultDataSource.Factory(this, okHttpFactory)
+        val httpDataSourceFactory = DefaultHttpDataSource.Factory()
+            .setUserAgent(MEDIA3_USER_AGENT)
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(15_000)
+        val dataSourceFactory = DefaultDataSource.Factory(this, httpDataSourceFactory)
         val playbackDataSourceFactory = if (app.isAudioCacheEnabled()) {
             CacheDataSource.Factory()
                 .setCache(app.audioCache)
@@ -565,5 +574,7 @@ class PlaybackService : MediaSessionService() {
 
     private companion object {
         const val PLAYBACK_CHANNEL_ID = "akari_playback_channel"
+        const val MEDIA3_USER_AGENT =
+            "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36"
     }
 }

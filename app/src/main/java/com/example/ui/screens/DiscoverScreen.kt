@@ -110,6 +110,7 @@ fun DiscoverScreen(
     @Suppress("UNUSED_PARAMETER") onOpenTheme: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     hasMiniPlayer: Boolean = false,
+    showTopActions: Boolean = true,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val isAmoled = AurisColors.theme == AurisPaletteTheme.AMOLED_BLACK ||
@@ -141,12 +142,16 @@ fun DiscoverScreen(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            DiscoverCircleAction(
-                icon = Icons.Rounded.Settings,
-                contentDescription = "Settings",
-                onClick = onOpenSettings,
-                testTag = "top_settings_button",
-            )
+            if (showTopActions) {
+                DiscoverCircleAction(
+                    icon = Icons.Rounded.Settings,
+                    contentDescription = "Settings",
+                    onClick = onOpenSettings,
+                    testTag = "top_settings_button",
+                )
+            } else {
+                Spacer(Modifier.size(48.dp))
+            }
         }
 
         // Capsule Liquid Glass Search Bar supporting song search & Spotify/YT/Saavn link resolution
