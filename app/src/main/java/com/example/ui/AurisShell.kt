@@ -831,6 +831,7 @@ fun AurisShell(vm: AurisViewModel) {
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 val activeDownload = downloadProgress.entries.firstOrNull()
+                val searchShelves = searchState.data?.shelves.orEmpty()
                 val activeDownloadTitle = remember(
                     activeDownload?.key,
                     playback.currentTrack,
@@ -839,7 +840,7 @@ fun AurisShell(vm: AurisViewModel) {
                     likedTracks,
                     localTracks,
                     downloadedTracks,
-                    searchState.shelves,
+                    searchShelves,
                 ) {
                     val id = activeDownload?.key ?: return@remember null
                     playback.currentTrack?.takeIf { it.id == id }?.title
@@ -848,7 +849,7 @@ fun AurisShell(vm: AurisViewModel) {
                         ?: likedTracks.firstOrNull { it.id == id }?.title
                         ?: localTracks.firstOrNull { it.id == id }?.title
                         ?: downloadedTracks.firstOrNull { it.id == id }?.title
-                        ?: searchState.shelves.asSequence()
+                        ?: searchShelves.asSequence()
                             .flatMap { it.items.asSequence() }
                             .filterIsInstance<com.example.model.ShelfItem.SongItem>()
                             .firstOrNull { it.track.id == id }

@@ -1,10 +1,10 @@
 {
-  "latestVersion": "4.1.1",
-  "latestVersionCode": 3810027,
+  "latestVersion": "4.1.2",
+  "latestVersionCode": 3810028,
   "releaseNotes": [
-    "Deep Midnight Frost global canvas (#09132B -> #060B1A -> #040711) with icy-cyan aurora wash and frost-cyan bordered glass cards",
-    "Centered opaque floating in-app update dialog and compact floating offline song download progress pill",
-    "Reliable multi-client YouTube resolver (ANDROID_VR, IOS, TVHTML5, Piped/Invidious), JioSaavn direct/decrypted fallback, and automatic Media3 403/IO stream recovery"
+    "Smart Vibe, Language & Era Autoplay (SmartRadioEngine) keeping Hindi, Bengali, Punjabi, English, and Anime cues locked with artist diversity",
+    "Resilient multi-client YouTube resolver (ANDROID_VR, IOS, TVHTML5, Piped/Invidious), JioSaavn direct/decrypted fallback, and automatic 403/IO stream recovery",
+    "Support for Alisa Beats Web 'Open in App' deep links (alisabeats://play?q=...)"
   ],
   "apkUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk",
   "downloadUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk"

@@ -16,6 +16,7 @@ import com.example.data.YtHistorySync
 import com.example.lyrics.LyricsRepository
 import com.example.player.EqualiserProcessor
 import com.example.player.PlaybackController
+import com.example.player.SmartRadioEngine
 import com.example.player.SponsorBlockClient
 import com.example.player.StudioAudioConfig
 import com.example.remote.EclipseRemoteManager
@@ -82,6 +83,8 @@ class AurisApp : Application() {
         private set
     lateinit var sponsorBlockClient: SponsorBlockClient
         private set
+    lateinit var smartRadioEngine: SmartRadioEngine
+        private set
     lateinit var offlineDownloadManager: OfflineDownloadManager
         private set
     lateinit var playbackController: PlaybackController
@@ -144,6 +147,7 @@ class AurisApp : Application() {
         remoteConfigClient = RemoteConfigClient(httpClient)
         lyricsRepository = LyricsRepository(this, httpClient, ytMusicClient)
         sponsorBlockClient = SponsorBlockClient()
+        smartRadioEngine = SmartRadioEngine(ytMusicClient, saavnClient)
         offlineDownloadManager = OfflineDownloadManager(
             context = this,
             scope = appScope,
@@ -158,6 +162,7 @@ class AurisApp : Application() {
             ytMusicClient = ytMusicClient,
             saavnClient = saavnClient,
             multiSourceClient = multiSourceClient,
+            smartRadioEngine = smartRadioEngine,
             libraryRepository = libraryRepository,
             settingsStore = settingsStore,
             equaliserProcessor = equaliserProcessor,

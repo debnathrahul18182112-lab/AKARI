@@ -1,9 +1,9 @@
 {
   "githubOwner": "eclipse-lab-dev",
   "githubRepo": "eclipse-lab-dev/AKARI",
-  "latestVersion": "4.1.1",
-  "latestVersionCode": 3810027,
-  "releaseNotes": "Alya Beat v4.1.1: Deep Midnight Frost canvas, centered floating update dialog, floating offline download pill, and resilient multi-client YouTube/JioSaavn playback recovery.",
+  "latestVersion": "4.1.2",
+  "latestVersionCode": 3810028,
+  "releaseNotes": "Alya Beat v4.1.2: Smart Language/Era/Vibe Autoplay engine, resilient multi-client YouTube/JioSaavn stream recovery, and alisabeats://play deep-link support.",
   "apkUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk",
   "downloadUrl": "https://github.com/eclipse-lab-dev/AKARI/releases/latest/download/AKARI-latest.apk",
   "noticeTitle": "",

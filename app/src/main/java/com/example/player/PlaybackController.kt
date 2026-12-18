@@ -83,6 +83,7 @@ class PlaybackController(
     private val offlineDownloadManager: OfflineDownloadManager,
     private val sponsorBlockClient: SponsorBlockClient,
     private val multiSourceClient: MultiSourceClient? = null,
+    private val smartRadioEngine: SmartRadioEngine? = null,
 ) {
     private val _state = MutableStateFlow(PlaybackState())
     val state: StateFlow<PlaybackState> = _state.asStateFlow()
@@ -153,6 +154,20 @@ class PlaybackController(
     private var recoveryState: Triple<String, Int, Long>? = null
     @Volatile
     private var lastHandledException: PlaybackException? = null
+
+    /** Session history & SmartRadio tracking for deduplicated, vibe-locked Autoplay. */
+    private val sessionPlayedIds = ConcurrentHashMap.newKeySet<String>()
+    private val sessionPlayedKeys = ConcurrentHashMap.newKeySet<String>()
+    private val autoRadioTrackIds = ConcurrentHashMap.newKeySet<String>()
+    @Volatile
+    private var activeRadioProfile: TrackVibeProfile? = null
+
+    private fun recordSessionTrack(track: Track) {
+        if (sessionPlayedIds.size > 450) sessionPlayedIds.clear()
+        if (sessionPlayedKeys.size > 450) sessionPlayedKeys.clear()
+        sessionPlayedIds.add(track.id)
+        sessionPlayedKeys.add(com.example.sources.OriginalTrackMatcher.dedupeKey(track))
+    }
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -413,6 +428,10 @@ class PlaybackController(
         recoveryState = null
         interruptedByNetwork = false
         plannedShuffleNextIndex = -1
+        autoRadioTrackIds.clear()
+        radioJob?.cancel()
+        recordSessionTrack(track)
+        activeRadioProfile = smartRadioEngine?.analyzeProfile(track)
         clearStagedNextState()
         _state.update {
             it.copy(
@@ -441,6 +460,10 @@ class PlaybackController(
         recoveryState = null
         interruptedByNetwork = false
         plannedShuffleNextIndex = -1
+        autoRadioTrackIds.clear()
+        radioJob?.cancel()
+        recordSessionTrack(ordered[idx])
+        activeRadioProfile = smartRadioEngine?.analyzeProfile(ordered[idx])
         clearStagedNextState()
         _state.update {
             it.copy(
@@ -676,8 +699,32 @@ class PlaybackController(
         plannedShuffleNextIndex = -1
         clearStagedNextState()
         val target = st.queue[index]
+        recordSessionTrack(target)
+
+        val wasAutoRadioTrack = autoRadioTrackIds.remove(target.id)
+        val newProfile = smartRadioEngine?.analyzeProfile(target)
+        val vibeChanged = !wasAutoRadioTrack &&
+            newProfile != null &&
+            newProfile.differsSignificantlyFrom(activeRadioProfile)
+
+        val updatedQueue = if (vibeChanged && index + 1 < st.queue.size) {
+            val head = st.queue.subList(0, index + 1)
+            val tailKept = st.queue.subList(index + 1, st.queue.size).filter { cand ->
+                val isStaleRadio = cand.id in autoRadioTrackIds
+                if (isStaleRadio) autoRadioTrackIds.remove(cand.id)
+                !isStaleRadio
+            }
+            head + tailKept
+        } else {
+            st.queue
+        }
+        if (!wasAutoRadioTrack || activeRadioProfile == null) {
+            activeRadioProfile = newProfile
+        }
+
         _state.update {
             it.copy(
+                queue = updatedQueue,
                 currentIndex = index,
                 positionMs = 0L,
                 durationMs = target.durationMs,
@@ -686,9 +733,13 @@ class PlaybackController(
                 error = null,
             )
         }
-        persistQueue(st.queue, index)
+        persistQueue(updatedQueue, index)
         loadCurrentTrack(autoPlay = true)
-        prefetchUpcomingTracks(force = true)
+        if (vibeChanged && target.source != SourceOrigin.LOCAL && index == updatedQueue.lastIndex) {
+            fetchAndAppendRadio(target, jumpToFirstNew = false)
+        } else {
+            prefetchUpcomingTracks(force = true)
+        }
     }
 
     fun toggleShuffle() {
@@ -788,6 +839,9 @@ class PlaybackController(
     fun clearQueue() {
         interruptedByNetwork = false
         plannedShuffleNextIndex = -1
+        autoRadioTrackIds.clear()
+        activeRadioProfile = null
+        radioJob?.cancel()
         clearStagedNextState()
         exoPlayer?.stop()
         exoPlayer?.clearMediaItems()
@@ -801,8 +855,9 @@ class PlaybackController(
     }
 
     /**
-     * Builds a curated, serial-wise Up Next Radio matching the exact language, artist & vibe
-     * (YouTube Music personalized AutoMix + JioSaavn Indian/Hindi curated recommendations).
+     * Builds a curated, vibe-, language-, and era-matched Up Next Radio via [SmartRadioEngine]
+     * (JioSaavn recommendations + YouTube Music AutoMix + targeted mood/era queries, with
+     * strict language/era scoring, session deduplication, and artist diversity).
      */
     private fun fetchAndAppendRadio(seedTrack: Track, jumpToFirstNew: Boolean) {
         radioJob?.cancel()
@@ -810,67 +865,42 @@ class PlaybackController(
             if (jumpToFirstNew) {
                 _state.update { it.copy(isBuffering = true) }
             }
-            val radio = coroutineScope {
-                when {
-                    com.example.sources.MultiSourceClient.isExternalCatalogId(seedTrack.id) -> {
-                        val saavnRec = async { saavnClient.recommendationsByQuery(seedTrack.title, seedTrack.artistText) }
-                        val ytSeed = async {
-                            val q = listOf(seedTrack.title, seedTrack.primaryArtist?.name.orEmpty())
-                                .filter { it.isNotBlank() }.joinToString(" ")
-                            val firstYt = ytMusicClient.search(q, SearchFilter.SONGS)
-                                .shelves.flatMap { it.items }
-                                .filterIsInstance<ShelfItem.SongItem>()
-                                .firstOrNull()?.track
-                            if (firstYt != null) ytMusicClient.upNextRadio(firstYt.id) else emptyList()
-                        }
-                        val ytList = ytSeed.await()
-                        val saavnList = saavnRec.await()
-                        if (ytList.size >= 6) ytList else (ytList + saavnList)
-                    }
-                    seedTrack.source == SourceOrigin.SAAVN -> {
-                        val rec = saavnClient.recommendations(seedTrack.id)
-                        val q = seedTrack.primaryArtist?.name?.takeIf { it.isNotBlank() } ?: seedTrack.title
-                        rec.ifEmpty { saavnClient.searchSongs(q, 14) }
-                            .ifEmpty {
-                                ytMusicClient.search(q, SearchFilter.SONGS)
-                                    .shelves.flatMap { it.items }
-                                    .filterIsInstance<ShelfItem.SongItem>()
-                                    .map { it.track }
-                            }
-                    }
-                    else -> {
-                        val ytDef = async { ytMusicClient.upNextRadio(seedTrack.id) }
-                        val saavnRecDef = async { saavnClient.recommendationsByQuery(seedTrack.title, seedTrack.artistText) }
-                        val ytList = ytDef.await()
-                        val saavnList = saavnRecDef.await()
-                        when {
-                            ytList.size >= 8 -> ytList
-                            ytList.isNotEmpty() -> ytList + saavnList
-                            saavnList.isNotEmpty() -> saavnList
-                            else -> {
-                                val q = seedTrack.primaryArtist?.name?.takeIf { it.isNotBlank() } ?: seedTrack.title
-                                ytMusicClient.search(q, SearchFilter.SONGS)
-                                    .shelves.flatMap { it.items }
-                                    .filterIsInstance<ShelfItem.SongItem>()
-                                    .map { it.track }
-                            }
-                        }
-                    }
+            recordSessionTrack(seedTrack)
+            activeRadioProfile = smartRadioEngine?.analyzeProfile(seedTrack)
+
+            val queueSnapshot = _state.value.queue
+            val existingIds = queueSnapshot.map { it.id }.toSet()
+            val radio = if (smartRadioEngine != null) {
+                smartRadioEngine.generateAutoplayTracks(
+                    seedTrack = seedTrack,
+                    sessionPlayedIds = sessionPlayedIds.toSet(),
+                    sessionPlayedKeys = sessionPlayedKeys.toSet(),
+                    queueExistingIds = existingIds,
+                    limit = 24,
+                )
+            } else {
+                coroutineScope {
+                    val ytDef = async { ytMusicClient.upNextRadio(seedTrack.id) }
+                    val saavnRecDef = async { saavnClient.recommendationsByQuery(seedTrack.title, seedTrack.artistText) }
+                    val combined = (ytDef.await() + saavnRecDef.await())
+                    val seenIds = existingIds.toHashSet()
+                    val seenKeys = queueSnapshot.map { com.example.sources.OriginalTrackMatcher.dedupeKey(it) }.toHashSet()
+                    combined.filter { cand ->
+                        seenIds.add(cand.id) && seenKeys.add(com.example.sources.OriginalTrackMatcher.dedupeKey(cand))
+                    }.take(24)
                 }
-            }.let { raw ->
-                val existingIds = _state.value.queue.map { it.id }.toHashSet()
-                val existingTitles = _state.value.queue.map { com.example.sources.OriginalTrackMatcher.dedupeKey(it) }.toHashSet()
-                raw.filter { cand ->
-                    existingIds.add(cand.id) && existingTitles.add(com.example.sources.OriginalTrackMatcher.dedupeKey(cand))
-                }.take(24)
             }
 
             if (radio.isNotEmpty()) {
                 var targetIdx = -1
                 _state.update { st ->
                     if (st.currentTrack?.id == seedTrack.id) {
+                        val dedupeIds = st.queue.map { it.id }.toHashSet()
+                        val filteredNew = radio.filter { dedupeIds.add(it.id) }
+                        if (filteredNew.isEmpty()) return@update st
+                        autoRadioTrackIds.addAll(filteredNew.map { it.id })
                         val firstNewIndex = st.queue.size
-                        val extended = st.queue + radio
+                        val extended = st.queue + filteredNew
                         if (jumpToFirstNew) targetIdx = firstNewIndex
                         persistQueue(extended, if (jumpToFirstNew) firstNewIndex else st.currentIndex)
                         st.copy(queue = extended)
@@ -1968,6 +1998,8 @@ class PlaybackController(
         }
         if (nextIdx !in st.queue.indices) return
         val nextTrack = st.queue[nextIdx]
+        recordSessionTrack(nextTrack)
+        autoRadioTrackIds.remove(nextTrack.id)
         val usedStream = stagedNextStream
         val isOfflineFile = offlineDownloadManager.getOfflineFile(nextTrack.id) != null
         val resolvedSource = when {

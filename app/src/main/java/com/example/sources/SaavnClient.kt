@@ -430,9 +430,21 @@ class SaavnClient(private val http: OkHttpClient) {
             .replace("http://", "https://")
             .takeIf { it.isNotBlank() }
         val explicit = obj.optString("explicit_content") == "1"
+        val languageHint = obj.optString("language").ifBlank { more?.optString("language").orEmpty() }.takeIf { it.isNotBlank() }
+        val yearHint = obj.optString("year").toIntOrNull()
+            ?: more?.optString("release_date")?.take(4)?.toIntOrNull()
+        val subtitleHint = unescapeHtml(obj.optString("subtitle").ifBlank { more?.optString("label").orEmpty() })
+            .takeIf { it.isNotBlank() }
+        val fullId = "$ID_PREFIX$rawId"
+        com.example.player.SmartRadioEngine.recordMetadata(
+            trackId = fullId,
+            language = languageHint,
+            year = yearHint,
+            subtitle = subtitleHint,
+        )
 
         return Track(
-            id = "$ID_PREFIX$rawId",
+            id = fullId,
             title = title,
             artists = artists,
             albumTitle = albumTitle,

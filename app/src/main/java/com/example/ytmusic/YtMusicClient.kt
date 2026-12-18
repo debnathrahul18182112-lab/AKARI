@@ -494,10 +494,11 @@ class YtMusicClient(
                 ?: findSectionList(root)
 
             val shelves = extractShelvesFromSectionList(secondary)
+            val yearInt = year?.toIntOrNull()
             val tracks = shelves.flatMap { it.items }
                 .filterIsInstance<ShelfItem.SongItem>()
                 .map { item ->
-                    item.track.copy(
+                    val updated = item.track.copy(
                         albumId = browseId,
                         albumTitle = title,
                         artworkUrl = item.track.artworkUrl ?: artworkUrl,
@@ -507,6 +508,14 @@ class YtMusicClient(
                             item.track.artists
                         },
                     )
+                    if (yearInt != null) {
+                        com.example.player.SmartRadioEngine.recordMetadata(
+                            trackId = updated.id,
+                            year = yearInt,
+                            subtitle = year,
+                        )
+                    }
+                    updated
                 }
             val otherVersions = shelves.flatMap { it.items }
                 .filterIsInstance<ShelfItem.AlbumItem>()
@@ -691,6 +700,15 @@ class YtMusicClient(
                 val artists = extractArtistsFromRuns(byline?.optJSONArray("runs"))
                 val durationMs = parseDurationMs(runsText(r.optJSONObject("lengthText")))
                 val thumb = bestThumbnail(r.optJSONObject("thumbnail"))
+                val bylineText = runsText(byline)
+                val yearMatch = Regex("""\b(19[5-9]\d|20[0-2]\d)\b""").find(bylineText)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                if (yearMatch != null || bylineText.isNotBlank()) {
+                    com.example.player.SmartRadioEngine.recordMetadata(
+                        trackId = id,
+                        year = yearMatch,
+                        subtitle = bylineText,
+                    )
+                }
                 add(
                     Track(
                         id = id,
@@ -1048,6 +1066,14 @@ class YtMusicClient(
             val artists = extractArtistsFromRuns(col1Runs)
             val albumRun = col1Runs?.let { findAlbumRun(it) }
             val explicit = row.optJSONArray("badges")?.toString()?.contains("EXPLICIT") == true
+            val yearHint = Regex("""\b(19[5-9]\d|20[0-2]\d)\b""").find(subtitle)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            if (yearHint != null || subtitle.isNotBlank()) {
+                com.example.player.SmartRadioEngine.recordMetadata(
+                    trackId = videoId,
+                    year = yearHint,
+                    subtitle = subtitle,
+                )
+            }
 
             return ShelfItem.SongItem(
                 Track(

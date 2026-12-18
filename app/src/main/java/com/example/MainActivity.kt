@@ -137,8 +137,8 @@ class MainActivity : ComponentActivity() {
         if (intent == null) return
         val extracted = when (intent.action) {
             Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
-            Intent.ACTION_VIEW -> intent.dataString
-            else -> null
+            Intent.ACTION_VIEW -> intent.dataString ?: intent.data?.toString()
+            else -> intent.dataString ?: intent.data?.toString()
         }
         if (!extracted.isNullOrBlank()) {
             pendingSharedLink.value = extracted

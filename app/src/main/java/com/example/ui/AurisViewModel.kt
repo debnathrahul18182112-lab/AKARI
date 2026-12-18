@@ -187,6 +187,7 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
     private val _spotifyBridgeState = MutableStateFlow(SpotifyBridgeState())
     val spotifyBridgeState: StateFlow<SpotifyBridgeState> = _spotifyBridgeState.asStateFlow()
     private var spotifyImportJob: Job? = null
+    private var deepLinkPlayJob: Job? = null
 
     // Live Remote Config & GitHub In-App Updates
     private val _remoteConfig = MutableStateFlow<RemoteConfigPayload?>(null)
@@ -1110,11 +1111,90 @@ class AurisViewModel(application: Application) : AndroidViewModel(application) {
     fun handleIncomingSharedText(text: String?) {
         val clean = text?.trim().orEmpty()
         if (clean.isBlank()) return
+
+        val parsedUri = runCatching { Uri.parse(clean) }.getOrNull()
+        if (parsedUri != null && parsedUri.scheme.equals("alisabeats", ignoreCase = true)) {
+            val host = parsedUri.host.orEmpty().lowercase()
+            val path = parsedUri.path.orEmpty().lowercase()
+            if (host == "play" || path.contains("play")) {
+                val queryParam = parsedUri.getQueryParameter("q")
+                    ?: parsedUri.getQueryParameter("query")
+                    ?: parsedUri.getQueryParameter("song")
+                val decodedQuery = queryParam?.trim().orEmpty()
+                if (decodedQuery.isNotBlank()) {
+                    if (!settings.value.welcomeDone) {
+                        app.settingsStore.update { it.copy(welcomeDone = true) }
+                    }
+                    playDeepLinkQuery(decodedQuery)
+                    return
+                }
+            }
+        }
+
         if (app.spotifyBridge.containsSpotifyLink(clean)) {
             if (!settings.value.welcomeDone) {
                 app.settingsStore.update { it.copy(welcomeDone = true) }
             }
             importSpotifyLink(clean, openModal = true)
+        }
+    }
+
+    fun playDeepLinkQuery(rawQuery: String) {
+        val query = rawQuery.trim()
+        if (query.isBlank()) return
+        deepLinkPlayJob?.cancel()
+        deepLinkPlayJob = viewModelScope.launch {
+            Toast.makeText(app, "Opening \"$query\"…", Toast.LENGTH_SHORT).show()
+            val candidates = withTimeoutOrNull(9_000L) {
+                withContext(Dispatchers.IO) {
+                    coroutineScope {
+                        val ytSongsDef = async {
+                            runCatching {
+                                app.ytMusicClient.search(query, SearchFilter.SONGS)
+                                    .shelves.flatMap { it.items }
+                                    .filterIsInstance<ShelfItem.SongItem>()
+                                    .map { it.track }
+                            }.getOrDefault(emptyList())
+                        }
+                        val saavnDef = async {
+                            runCatching { app.saavnClient.searchSongs(query, limit = 12) }.getOrDefault(emptyList())
+                        }
+                        val ytWebDef = async {
+                            runCatching { app.ytMusicClient.youtubeSearch(query, limit = 12) }.getOrDefault(emptyList())
+                        }
+                        (ytSongsDef.await() + saavnDef.await() + ytWebDef.await()).distinctBy { it.id }
+                    }
+                }
+            }.orEmpty()
+
+            val wantedOriginals = candidates.filterNot { track ->
+                com.example.sources.OriginalTrackMatcher.isUnwantedVariant(
+                    candidateTitle = track.title,
+                    candidateArtist = track.artistText,
+                    targetTitle = query,
+                    candidateAlbum = track.albumTitle,
+                )
+            }
+            val pool = wantedOriginals.ifEmpty { candidates }
+            val bestTrack = pool
+                .mapIndexed { idx, track ->
+                    val relevanceBonus = (28 - idx * 2).coerceAtLeast(0)
+                    val officialBonus = com.example.sources.OriginalTrackMatcher
+                        .officialVocalPriority(track, query)
+                        .takeIf { it > Int.MIN_VALUE } ?: 0
+                    track to (officialBonus + relevanceBonus)
+                }
+                .maxByOrNull { it.second }
+                ?.first
+
+            if (bestTrack != null) {
+                playTrack(bestTrack, listOf(bestTrack))
+                setNowPlayingOpen(true)
+            } else {
+                selectRoom(RoomTab.DISCOVER)
+                submitSearch(query, SearchFilter.ALL)
+                Toast.makeText(app, "Showing search results for \"$query\"", Toast.LENGTH_SHORT).show()
+            }
         }
     }
 

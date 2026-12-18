@@ -798,15 +798,26 @@ class MultiSourceClient(
                                 .replace("100x100bb", "600x600bb")
                                 .replace("http://", "https://")
                                 .ifBlank { null }
+                            val releaseYear = obj.optString("releaseDate").take(4).toIntOrNull()
+                            val genre = obj.optString("primaryGenreName").takeIf { it.isNotBlank() }
+                            val fullId = "${APPLE_PREFIX}$id"
+                            if (releaseYear != null || genre != null) {
+                                com.example.player.SmartRadioEngine.recordMetadata(
+                                    trackId = fullId,
+                                    year = releaseYear,
+                                    subtitle = genre,
+                                )
+                            }
                             add(
                                 Track(
-                                    id = "${APPLE_PREFIX}$id",
+                                    id = fullId,
                                     title = title,
                                     artists = listOf(ArtistRef(id = null, name = artistName)),
                                     albumTitle = albumTitle,
                                     durationMs = obj.optLong("trackTimeMillis", 0L),
                                     artworkUrl = art,
                                     source = SourceOrigin.YTMUSIC,
+                                    genre = genre,
                                 ),
                             )
                         }
