@@ -587,7 +587,7 @@ class SmartRadioEngine(
         )
 
         private val RAP_REGEX = Regex(
-            """\b(?:rap|hip[\s-]?hop|trap|drill|freestyle|cypher|eminem|kendrick|drake|travis\s+scott|krsna|kr\$na|raftaar|divine|seedhe\s+maut|mc\s+stan|emiway|sidhu\s+moose|karan\s+aujla|badshah|shubh|ap\s+dhillon)\b""",
+            """\b(?:rap|hip[\s-]?hop|trap|drill|freestyle|cypher|eminem|kendrick|drake|travis\s+scott|krsna|kr[$]na|raftaar|divine|seedhe\s+maut|mc\s+stan|emiway|sidhu\s+moose|karan\s+aujla|badshah|shubh|ap\s+dhillon)\b""",
             RegexOption.IGNORE_CASE,
         )
 
